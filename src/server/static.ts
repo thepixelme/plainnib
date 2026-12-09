@@ -99,12 +99,45 @@ export async function serveStatic(req: IncomingMessage, res: ServerResponse, opt
   }
 
   if (found) {
+    // A page's HTML has a Markdown copy beside it; a request that asks for Markdown first gets that.
+    const markdownPath = found.path === 'index.html' ? 'index.md' : found.path.replace(/\/index\.html$/, '.md');
+    if (markdownPath !== found.path) {
+      const markdown = await source.read(markdownPath);
+      if (markdown !== undefined) {
+        const vary = { ...headers, vary: 'Accept' };
+        if (prefersMarkdown(req.headers.accept)) send(res, req, 200, contentType(markdownPath), markdown, vary);
+        else send(res, req, 200, contentType(found.path), found.body, vary);
+        return;
+      }
+    }
     send(res, req, 200, contentType(found.path), found.body, headers);
     return;
   }
   const notFound = await source.read('404.html');
   if (notFound !== undefined) send(res, req, 404, TYPES['.html'] ?? '', notFound, headers);
   else send(res, req, 404, TYPES['.txt'] ?? '', 'Not found', headers);
+}
+
+/**
+ * Whether an `Accept` header asks for Markdown before HTML: it ranks `text/markdown` above
+ * `text/html`, or lists Markdown without HTML. A tie, or `*\/*` alone, means HTML.
+ */
+export function prefersMarkdown(accept: string | undefined): boolean {
+  if (!accept) return false;
+  const ranks = new Map<string, number>();
+  for (const part of accept.split(',')) {
+    const [type = '', ...params] = part.split(';').map((piece) => piece.trim().toLowerCase());
+    if (!type) continue;
+    let q = 1;
+    for (const param of params) {
+      const match = /^q=([\d.]+)$/.exec(param);
+      if (match) q = Number(match[1]);
+    }
+    if (Number.isFinite(q)) ranks.set(type, Math.max(ranks.get(type) ?? 0, q));
+  }
+  const markdown = ranks.get('text/markdown') ?? 0;
+  const html = ranks.get('text/html') ?? ranks.get('text/*') ?? ranks.get('*/*') ?? 0;
+  return markdown > 0 && markdown > html;
 }
 
 function send(

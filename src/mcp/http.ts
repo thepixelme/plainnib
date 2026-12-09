@@ -6,7 +6,7 @@ import {
   localhostAllowedOrigins,
   originValidationResponse,
 } from '@modelcontextprotocol/server';
-import { createDocsMcpServer } from './server.ts';
+import { docsMcpServerFactory } from './server.ts';
 import { openSource, type DocsSource } from './source.ts';
 
 /** Largest request body the MCP endpoint reads. */
@@ -48,7 +48,7 @@ export function createDocsMcpHandler(options: DocsMcpHandlerOptions): DocsMcpHan
           },
         }
       : site;
-  const handler = createMcpHandler(() => createDocsMcpServer(source), { maxRequestBodySize: MAX_BODY });
+  const handler = createMcpHandler(docsMcpServerFactory(source), { maxRequestBodySize: MAX_BODY });
   return {
     async fetch(request) {
       if (options.localOnly) {

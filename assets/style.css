@@ -142,6 +142,15 @@ kbd { padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .button.primary { border-color: var(--accent); background: var(--accent); color: var(--bg); }
 .button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
 
+/* Copy Markdown and the "Open in" links, under the page title */
+.page-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 28px; }
+.lead + .page-actions { margin-top: -10px; }
+.page-action { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--muted); font: inherit; font-size: 13px; text-decoration: none; cursor: pointer; }
+.page-action[hidden] { display: none; }
+.page-action:hover { background: var(--bg-soft); color: var(--fg); }
+.page-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.page-action svg { width: 15px; height: 15px; flex: none; }
+
 /* Breadcrumbs */
 .breadcrumbs ol { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 10px; padding: 0; list-style: none; color: var(--muted); font-size: 14px; }
 .breadcrumbs li + li::before { content: "›" / ""; margin-right: 6px; opacity: 0.7; }
@@ -273,6 +282,10 @@ dialog.search::backdrop { background: rgb(0 0 0 / 0.35); }
 .search-field { display: flex; align-items: center; gap: 10px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border); color: var(--muted); }
 .search-field input { flex: 1; min-width: 0; height: 52px; border: 0; outline: none; background: none; color: var(--fg); font: inherit; font-size: 16px; }
 .search-field input::-webkit-search-cancel-button { display: none; }
+.search-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.search-filters button { height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.search-filters button:hover { color: var(--fg); }
+.search-filters button[aria-pressed="true"] { border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .search-results { margin: 0; padding: 8px; overflow-y: auto; list-style: none; }
 .search-results:empty { display: none; }
 .search-results a { display: block; padding: 10px 12px; border-radius: 8px; color: inherit; text-decoration: none; }

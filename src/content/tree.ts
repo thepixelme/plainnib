@@ -221,6 +221,11 @@ export function pagesInOrder(root: TreeFolder, all: Page[]): Page[] {
 }
 
 /** The top-level folder a page sits in, or nothing for pages at the top level or in a bracketed group. */
+/** The name of the top-level folder a page sits in (its section), or `''` for pages outside one. */
+export function sectionNameOf(page: Page): string {
+  return topFolderName(page);
+}
+
 function topFolderName(page: Page): string {
   const top = page.file.includes('/') ? page.file.slice(0, page.file.indexOf('/')) : '';
   return isGroupFolder(top) ? '' : top;

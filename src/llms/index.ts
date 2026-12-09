@@ -5,6 +5,8 @@ export interface LlmsPage {
   description: string;
   /** Title of the top-level folder, `''` for pages at the top level. */
   section: string;
+  /** Name of the top-level folder, `''` for pages at the top level. */
+  sectionName: string;
   /** Full URL of the HTML page (a path when the site URL is unknown). */
   url: string;
   /** Full URL of the Markdown copy (a path when the site URL is unknown). */
@@ -13,23 +15,47 @@ export interface LlmsPage {
   markdown: string;
 }
 
+/** A top-level folder, with its own `llms-full.txt`. */
+export interface LlmsSection {
+  name: string;
+  title: string;
+  /** Path of its `llms-full.txt`, relative to the site root. */
+  file: string;
+}
+
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-/** `/llms.txt` as described on llmstxt.org: title, summary, then a list of pages per section. */
-export function buildLlmsTxt(config: SiteConfig, pages: LlmsPage[]): string {
+/** The sections of a site, in the order their pages come, each with the path of its own `llms-full.txt`. */
+export function llmsSections(pages: LlmsPage[]): LlmsSection[] {
+  const sections = new Map<string, LlmsSection>();
+  for (const page of pages) {
+    if (page.sectionName && !sections.has(page.sectionName)) {
+      sections.set(page.sectionName, { name: page.sectionName, title: page.section, file: `${page.sectionName}/llms-full.txt` });
+    }
+  }
+  return [...sections.values()];
+}
+
+/**
+ * `/llms.txt` as described on llmstxt.org: title, summary, then a list of pages per section.
+ * Each section starts with a link to its own `llms-full.txt`.
+ */
+export function buildLlmsTxt(config: SiteConfig, urls: SiteUrls, pages: LlmsPage[]): string {
   const lines = [`# ${oneLine(config.title)}`, ''];
   if (config.description) lines.push(`> ${oneLine(config.description)}`, '');
-  const sections = new Map<string, LlmsPage[]>();
-  for (const page of pages) {
-    const list = sections.get(page.section) ?? [];
-    list.push(page);
-    sections.set(page.section, list);
-  }
+  const groups = new Map<string, LlmsPage[]>();
+  for (const page of pages) groups.set(page.sectionName, [...(groups.get(page.sectionName) ?? []), page]);
+  const files = new Map(llmsSections(pages).map((section) => [section.name, section]));
   // Top-level pages come first, under "Docs".
-  const order = [...sections.keys()].sort((a, b) => Number(a !== '') - Number(b !== ''));
+  const order = [...groups.keys()].sort((a, b) => Number(a !== '') - Number(b !== ''));
   for (const name of order) {
-    lines.push(`## ${name || 'Docs'}`, '');
-    for (const page of sections.get(name) ?? []) {
+    const list = groups.get(name) ?? [];
+    const section = files.get(name);
+    lines.push(`## ${oneLine(section?.title ?? '') || 'Docs'}`, '');
+    if (section) {
+      lines.push(`- [${oneLine(section.title)}, every page in one file](${urls.absolute(section.file)}): the whole section as Markdown`);
+    }
+    for (const page of list) {
       const description = page.description ? `: ${oneLine(page.description)}` : '';
       lines.push(`- [${oneLine(page.title)}](${page.markdownUrl})${description}`);
     }
@@ -38,12 +64,18 @@ export function buildLlmsTxt(config: SiteConfig, pages: LlmsPage[]): string {
   return lines.join('\n');
 }
 
-/** `/llms-full.txt`: every page's Markdown in one file, in sidebar order. */
-export function buildLlmsFull(config: SiteConfig, urls: SiteUrls, pages: LlmsPage[]): string {
-  const intro = [`# ${oneLine(config.title)}`, ''];
+/** `/llms-full.txt`: every page's Markdown in one file, in sidebar order. With `section`, only that section's pages. */
+export function buildLlmsFull(config: SiteConfig, urls: SiteUrls, pages: LlmsPage[], section?: LlmsSection): string {
+  const chosen = section ? pages.filter((page) => page.sectionName === section.name) : pages;
+  const intro = [`# ${oneLine(config.title)}${section ? `: ${oneLine(section.title)}` : ''}`, ''];
   if (config.description) intro.push(`> ${oneLine(config.description)}`, '');
-  intro.push(`Every page of ${urls.absolutePage('')}, one after another.`, '');
-  const parts = pages.map((page) => {
+  intro.push(
+    section
+      ? `Every page of the "${oneLine(section.title)}" section of ${urls.absolutePage('')}, one after another.`
+      : `Every page of ${urls.absolutePage('')}, one after another.`,
+    '',
+  );
+  const parts = chosen.map((page) => {
     const newline = page.markdown.indexOf('\n');
     const heading = newline === -1 ? page.markdown : page.markdown.slice(0, newline);
     const rest = newline === -1 ? '' : page.markdown.slice(newline + 1);

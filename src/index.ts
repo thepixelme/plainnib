@@ -7,6 +7,6 @@ export type { BuildOptions, OutputFile, PageInfo, PagesFile, SiteBuild } from '.
 export type { SiteConfig } from './config.ts';
 export { createDocsMcpHandler } from './mcp/http.ts';
 export type { DocsMcpHandler, DocsMcpHandlerOptions } from './mcp/http.ts';
-export { createDocsMcpServer } from './mcp/server.ts';
+export { createDocsMcpServer, docsMcpServerFactory } from './mcp/server.ts';
 export { folderSource, openSource, urlSource } from './mcp/source.ts';
 export type { DocsSource, LoadedDocs } from './mcp/source.ts';

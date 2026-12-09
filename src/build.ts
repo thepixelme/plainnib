@@ -4,9 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
 import { loadContent, type Page } from './content/load.ts';
 import { gitDates } from './content/git.ts';
-import { buildTree, pagesInOrder, sectionOf, tabOf, type TreeFolder } from './content/tree.ts';
+import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, type TreeFolder } from './content/tree.ts';
 import { accentWarnings } from './theme/colour.ts';
-import { buildLlmsFull, buildLlmsTxt, type LlmsPage } from './llms/index.ts';
+import { buildLlmsFull, buildLlmsTxt, llmsSections, type LlmsPage } from './llms/index.ts';
 import { resolveLink, type LinkTargets } from './markdown/links.ts';
 import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown/render.ts';
 import { buildSearchFile, type SearchDoc } from './search/index.ts';
@@ -25,8 +25,10 @@ export interface PageInfo {
   path: string;
   title: string;
   description: string;
-  /** Title of the top-level folder, `''` for pages at the top level. */
+  /** Title of the top-level folder, as readers see it; `''` for pages at the top level. */
   section: string;
+  /** Name of the top-level folder, used to filter search; `''` for pages at the top level. */
+  sectionName: string;
   /** Full URL of the page, or a path from the domain root when the site URL is unknown. */
   url: string;
   /** Path of the page's Markdown copy, relative to the site root. */
@@ -154,6 +156,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         title: page.title,
         description: page.description,
         section: sectionOf(tree, page),
+        sectionName: sectionNameOf(page),
         url: urls.absolutePage(page.path),
         markdown: markdownPath,
         ...(lastUpdated ? { lastUpdated } : {}),
@@ -168,6 +171,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
           title: page.title,
           heading: section.heading,
           url: urls.pageHref(page.path) + (section.id ? `#${section.id}` : ''),
+          section: info.sectionName,
           text: section.text,
         });
       }
@@ -200,8 +204,11 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     pages,
   };
   generated('_plainnib/pages.json', { data: JSON.stringify(pagesFile, null, 2) });
-  generated('llms.txt', { data: buildLlmsTxt(config, llmsPages) });
+  generated('llms.txt', { data: buildLlmsTxt(config, urls, llmsPages) });
   generated('llms-full.txt', { data: buildLlmsFull(config, urls, llmsPages) });
+  for (const section of llmsSections(llmsPages)) {
+    generated(section.file, { data: buildLlmsFull(config, urls, llmsPages, section) });
+  }
 
   if (!config.url && !options.dev) {
     notes.push(

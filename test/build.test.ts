@@ -92,6 +92,7 @@ test('llms.txt has one section per top-level folder, with full Markdown URLs', (
       '',
       '## Guides',
       '',
+      '- [Guides, every page in one file](https://example.com/docs/guides/llms-full.txt): the whole section as Markdown',
       '- [Guides overview](https://example.com/docs/guides.md)',
       '- [Setup](https://example.com/docs/guides/setup.md): Set up the sample project.',
       '- [Deploy](https://example.com/docs/guides/deploy.md)',

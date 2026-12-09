@@ -49,7 +49,7 @@ function headScript(bannerId: string | undefined): string {
 }
 
 export function renderPage(view: PageView): string {
-  const { config, urls, page } = view;
+  const { config, urls, page, tree } = view;
   const title = page ? page.title : 'Page not found';
   const docTitle = page?.path === '' && title === config.title ? title : `${title} | ${config.title}`;
   const description = page ? page.description || config.description : '';
@@ -103,7 +103,7 @@ export function renderPage(view: PageView): string {
     '</main>',
     `<aside class="toc" aria-label="On this page">${tocList ? `<p class="toc-title">On this page</p>${tocList}` : ''}</aside>`,
     '</div>',
-    renderSearchDialog(),
+    renderSearchDialog(tabsOf(tree), page ? tabOf(tree, page) : undefined),
     view.dev ? `<script>new EventSource(${JSON.stringify(urls.href('_plainnib/live'))}).addEventListener("reload",()=>location.reload())</script>` : '',
   ];
 
@@ -126,7 +126,36 @@ function assetHref(value: string, urls: SiteUrls): string {
   return /^[a-z][a-z\d+.-]*:|^\/\//i.test(value) ? value : urls.href(value);
 }
 
-function renderTitle({ tree, page, urls }: PageView, title: string): string {
+/**
+ * Where "Open in" sends a page. Neither app documents these web addresses, so they live here,
+ * in one place, to be easy to change. `%s` is the prompt.
+ */
+export const OPEN_IN = [
+  { name: 'ChatGPT', url: 'https://chatgpt.com/?q=%s' },
+  { name: 'Claude', url: 'https://claude.ai/new?q=%s' },
+] as const;
+
+/** "Copy Markdown", which needs JavaScript and so starts hidden, and links that open the page in an AI app. */
+function renderPageActions({ config, urls, page }: PageView): string {
+  if (!page || !config.pageActions) return '';
+  const markdownPath = urls.markdownPath(page.path);
+  const actions = [
+    `<button type="button" class="page-action" data-copy-markdown="${esc(urls.href(markdownPath))}" hidden>${icons.copy}<span>Copy Markdown</span></button>`,
+  ];
+  // An app can only read the page if it is on the web, so the links need the site's address.
+  if (config.url) {
+    const prompt = encodeURIComponent(`Read ${urls.absolute(markdownPath)} so I can ask you about it.`);
+    for (const app of OPEN_IN) {
+      actions.push(
+        `<a class="page-action" href="${esc(app.url.replace('%s', prompt))}" target="_blank" rel="noopener">${icons.external}<span>Open in ${app.name}</span></a>`,
+      );
+    }
+  }
+  return `<div class="page-actions">${actions.join('')}</div>`;
+}
+
+function renderTitle(view: PageView, title: string): string {
+  const { tree, page, urls } = view;
   const crumbs = page ? breadcrumbsOf(tree, page) : [];
   const trail = crumbs.length
     ? `<nav class="breadcrumbs" aria-label="Breadcrumbs"><ol>${crumbs
@@ -141,6 +170,7 @@ function renderTitle({ tree, page, urls }: PageView, title: string): string {
     trail,
     `<h1>${esc(title)}</h1>`,
     page?.description ? `<p class="lead">${esc(page.description)}</p>` : '',
+    renderPageActions(view),
   ].join('');
 }
 
@@ -303,7 +333,16 @@ function renderFooter(config: SiteConfig): string {
   return '<footer class="footer">Built with <a href="https://github.com/thepixelme/plainnib">plainnib</a></footer>';
 }
 
-function renderSearchDialog(): string {
+/** The search dialog. With tabs, it has a filter button per tab, starting on the page's own tab. */
+function renderSearchDialog(tabs: TreeFolder[], current: TreeFolder | undefined): string {
+  const filter = (section: string, label: string, pressed: boolean) =>
+    `<button type="button" data-search-section="${esc(section)}" aria-pressed="${pressed}">${esc(label)}</button>`;
+  const filters = tabs.length
+    ? `<div class="search-filters" role="group" aria-label="Search in">${[
+        filter('', 'All', !current),
+        ...tabs.map((tab) => filter(tab.path, tab.title, tab === current)),
+      ].join('')}</div>`
+    : '';
   return [
     '<dialog class="search" aria-label="Search the docs">',
     '<div class="search-field">',
@@ -311,6 +350,7 @@ function renderSearchDialog(): string {
     '<input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list">',
     '<button type="button" class="icon-btn" data-search-close aria-label="Close search"><kbd>Esc</kbd></button>',
     '</div>',
+    filters,
     '<ul class="search-results" id="search-results" role="listbox" aria-label="Results"></ul>',
     '<p class="search-empty" aria-live="polite"></p>',
     '</dialog>',

@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import type { PageInfo, PagesFile } from '../build.ts';
 import { VERSION } from '../util.ts';
+import { OLD_SEARCH_FILE } from '../search/index.ts';
 import type { DocsSource, LoadedDocs } from './source.ts';
 
 export const MAX_QUERY = 200;
@@ -11,8 +12,56 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: 
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
 const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim();
 
+/** A top-level folder of the docs, which search can be limited to. */
+export interface DocsSection {
+  /** The folder name, passed as `section`. */
+  name: string;
+  /** The title readers see. */
+  title: string;
+}
+
+/**
+ * The sections of a site, in page order. `undefined` when the site was built before pages
+ * carried their section's folder name, so it can't be searched by section.
+ */
+export function sectionsOf(site: PagesFile): DocsSection[] | undefined {
+  const sections = new Map<string, DocsSection>();
+  for (const page of site.pages) {
+    const name = (page as Partial<PageInfo>).sectionName;
+    if (name === undefined) return undefined;
+    if (name && !sections.has(name)) sections.set(name, { name, title: page.section });
+  }
+  return [...sections.values()];
+}
+
+const sectionLabel = (section: DocsSection) => `${oneLine(section.title)} (\`${section.name}\`)`;
+
+export interface DocsMcpServerOptions {
+  /** The site's sections, named in the search tool's description so an agent knows what to pass. */
+  sections?: DocsSection[];
+}
+
+/**
+ * Makes a new server for each request or connection, after loading the docs so the search
+ * tool can name the sections. If the docs can't be loaded yet, the tools say why when called.
+ */
+export function docsMcpServerFactory(source: DocsSource): () => Promise<McpServer> {
+  return async () => {
+    let sections: DocsSection[] | undefined;
+    try {
+      sections = sectionsOf((await source.load()).site);
+    } catch {
+      // Each tool reports the problem itself.
+    }
+    return createDocsMcpServer(source, { sections });
+  };
+}
+
 /** An MCP server with three read-only tools over a site's docs: list, read and search. */
-export function createDocsMcpServer(source: DocsSource): McpServer {
+export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOptions = {}): McpServer {
+  const named = options.sections?.length
+    ? ` To search one part of the docs, pass section, one of: ${options.sections.map(sectionLabel).join(', ')}.`
+    : '';
   const server = new McpServer(
     { name: 'plainnib', version: VERSION, websiteUrl: 'https://github.com/thepixelme/plainnib' },
     {
@@ -36,7 +85,8 @@ export function createDocsMcpServer(source: DocsSource): McpServer {
       for (const page of site.pages) {
         if (page.section !== section) {
           section = page.section;
-          lines.push('', `## ${section || 'Docs'}`);
+          const name = (page as Partial<PageInfo>).sectionName;
+          lines.push('', `## ${section && name ? sectionLabel({ name, title: section }) : section || 'Docs'}`);
         }
         lines.push(`- ${oneLine(page.title)}: ${page.url}${page.description ? `\n  ${oneLine(page.description)}` : ''}`);
       }
@@ -75,19 +125,37 @@ export function createDocsMcpServer(source: DocsSource): McpServer {
     {
       title: 'Search the docs',
       description:
-        'Searches the docs and returns the best-matching sections: page title, heading, URL and a snippet. ' +
-        'Read a whole page with read_page.',
+        'Searches the docs and returns the best-matching parts of pages: page title, heading, URL and a snippet. ' +
+        `Read a whole page with read_page.${named}`,
       inputSchema: z.object({
         query: z.string().min(1).max(MAX_QUERY).describe('Words to search for'),
         limit: z.number().int().min(1).max(20).default(8).describe('How many results to return, 1 to 20'),
+        section: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe('Only search this top-level folder of the docs, by its folder name, as list_pages shows it'),
       }),
       annotations: READ_ONLY,
     },
-    async ({ query, limit }) => {
+    async ({ query, limit, section }) => {
       const { site, search } = await source.load();
+      if (section !== undefined) {
+        const sections = sectionsOf(site);
+        if (!sections || !search.sections) return { ...text(OLD_SEARCH_FILE), isError: true };
+        if (!sections.some((known) => known.name === section)) {
+          const valid = sections.length
+            ? `The sections are: ${sections.map(sectionLabel).join(', ')}.`
+            : 'These docs have no sections; search without one.';
+          return { ...text(`There is no section ${JSON.stringify(section)}. ${valid}`), isError: true };
+        }
+      }
       const byPath = new Map(site.pages.map((page) => [page.path, page]));
-      const hits = search.search(query, limit);
-      if (hits.length === 0) return text(`No results for ${JSON.stringify(query)}.`);
+      const hits = search.search(query, limit, section);
+      if (hits.length === 0) {
+        return text(`No results for ${JSON.stringify(query)}${section ? ` in the ${JSON.stringify(section)} section` : ''}.`);
+      }
       const lines = hits.map((hit, i) => {
         const page = byPath.get(hit.path);
         const url = (page?.url ?? hit.url) + (hit.anchor ? `#${hit.anchor}` : '');

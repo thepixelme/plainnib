@@ -53,7 +53,7 @@ test('list_pages, read_page and search_docs answer from a built folder', async (
   try {
     const list = toolText((await callTool(handler, 'list_pages', {})).message);
     assert.match(list, /^Sample Docs: 5 pages\./);
-    assert.match(list, /## Guides\n- Guides overview: https:\/\/example\.com\/docs\/guides\//);
+    assert.match(list, /## Guides \(`guides`\)\n- Guides overview: https:\/\/example\.com\/docs\/guides\//);
 
     const page = toolText((await callTool(handler, 'read_page', { url: 'guides/setup' })).message);
     assert.match(page, /^# Setup\n\nURL: https:\/\/example\.com\/docs\/guides\/setup\/\n/);

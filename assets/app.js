@@ -1,6 +1,7 @@
 // @ts-check
 // plainnib browser script: the theme switch, the banner, the menu drawer, tabs, the table of
-// contents that follows the reader, and search. Every part is optional: without it, pages still read fine.
+// contents that follows the reader, "Copy Markdown", and search. Every part is optional: without it,
+// pages still read fine.
 
 const root = document.documentElement;
 const base = root.dataset.base || '/';
@@ -16,6 +17,7 @@ setupDrawer();
 setupTabs();
 setupReveal();
 setupToc();
+setupCopyMarkdown();
 setupSearch();
 
 function setupTheme() {
@@ -245,9 +247,44 @@ function setupToc() {
 }
 
 /**
- * @typedef {{ title: string, heading: string, url: string, text: string, terms: string[] }} Result
+ * @typedef {{ title: string, heading: string, url: string, section?: string, text: string, terms: string[] }} Result
  * @typedef {{ search(query: string, options?: object): Result[] }} Index
  */
+
+/** "Copy Markdown" copies the page's Markdown copy. It is hidden until this script shows it. */
+function setupCopyMarkdown() {
+  for (const button of document.querySelectorAll('[data-copy-markdown]')) {
+    if (!(button instanceof HTMLButtonElement) || !navigator.clipboard) continue;
+    const label = /** @type {HTMLElement} */ (button.querySelector('span'));
+    const url = button.dataset.copyMarkdown || '';
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      const text = fetch(url).then((response) => {
+        if (!response.ok) throw new Error(`${url}: ${response.status}`);
+        return response.text();
+      });
+      let message = 'Copied';
+      try {
+        // Safari only lets a click copy if the copy starts during the click, so the text is passed as a promise.
+        if (typeof ClipboardItem !== 'undefined' && ClipboardItem.supports?.('text/plain')) {
+          const blob = text.then((value) => new Blob([value], { type: 'text/plain' }));
+          await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+        } else {
+          await navigator.clipboard.writeText(await text);
+        }
+      } catch {
+        message = "Couldn't copy";
+      }
+      label.textContent = message;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        label.textContent = 'Copy Markdown';
+      }, 2000);
+    });
+  }
+}
 
 function setupSearch() {
   const dialog = document.querySelector('dialog.search');
@@ -255,6 +292,9 @@ function setupSearch() {
   const input = /** @type {HTMLInputElement} */ (dialog.querySelector('input'));
   const list = /** @type {HTMLElement} */ (dialog.querySelector('.search-results'));
   const status = /** @type {HTMLElement} */ (dialog.querySelector('.search-empty'));
+  const filters = /** @type {HTMLButtonElement[]} */ ([...dialog.querySelectorAll('[data-search-section]')]);
+  /** The tab searched, `''` for all of them. It starts on the page's own tab. */
+  let section = filters.find((button) => button.getAttribute('aria-pressed') === 'true')?.dataset.searchSection ?? '';
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   for (const key of document.querySelectorAll('[data-search-key]')) key.textContent = isMac ? '⌘ K' : 'Ctrl K';
 
@@ -301,15 +341,17 @@ function setupSearch() {
     let results;
     try {
       const index = await load();
-      results = index.search(query, { combineWith: 'AND' });
-      if (results.length === 0) results = index.search(query);
+      const filter = section ? (/** @type {Result} */ result) => result.section === section : undefined;
+      results = index.search(query, { combineWith: 'AND', filter });
+      if (results.length === 0) results = index.search(query, { filter });
     } catch {
       if (mine === run) status.textContent = 'Search is not available right now.';
       return;
     }
     if (mine !== run) return;
     list.replaceChildren(...results.slice(0, 10).map(resultItem));
-    status.textContent = results.length === 0 ? `No results for “${query}”` : '';
+    const where = section ? filters.find((button) => button.dataset.searchSection === section)?.textContent : '';
+    status.textContent = results.length === 0 ? `No results for “${query}”${where ? ` in ${where}` : ''}` : '';
     input.setAttribute('aria-expanded', String(results.length > 0));
     select(0);
   };
@@ -322,6 +364,14 @@ function setupSearch() {
   };
 
   input.addEventListener('input', search);
+  for (const button of filters) {
+    button.addEventListener('click', () => {
+      section = button.dataset.searchSection ?? '';
+      for (const other of filters) other.setAttribute('aria-pressed', String(other === button));
+      search();
+      input.focus();
+    });
+  }
   input.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();

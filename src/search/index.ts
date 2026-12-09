@@ -1,4 +1,4 @@
-import MiniSearch, { type AsPlainObject, type Options, type SearchOptions } from 'minisearch';
+import MiniSearch, { type AsPlainObject, type Options, type SearchOptions, type SearchResult } from 'minisearch';
 
 /** One search record: the text under one heading of one page. */
 export interface SearchDoc {
@@ -11,12 +11,15 @@ export interface SearchDoc {
   heading: string;
   /** Link for the browser, relative to the domain root, with the `#anchor`. */
   url: string;
+  /** The page's top-level folder (its section), `''` for pages outside one. Used to filter. */
+  section: string;
   text: string;
 }
 
 /** The file written to `/_plainnib/search.json`, read by both the browser and the MCP server. */
 export interface SearchFile {
-  version: 1;
+  /** Version 1 had no `section`; it is still read, but can't be filtered. */
+  version: 1 | 2;
   options: Pick<Options<SearchDoc>, 'fields' | 'storeFields'>;
   searchOptions: Pick<SearchOptions, 'boost' | 'prefix' | 'fuzzy'>;
   index: AsPlainObject;
@@ -36,7 +39,7 @@ const MAX_TEXT = 2000;
 
 const OPTIONS: SearchFile['options'] = {
   fields: ['title', 'heading', 'text'],
-  storeFields: ['path', 'anchor', 'title', 'heading', 'url', 'text'],
+  storeFields: ['path', 'anchor', 'title', 'heading', 'url', 'section', 'text'],
 };
 
 const SEARCH_OPTIONS: SearchFile['searchOptions'] = { boost: { title: 3, heading: 2 }, prefix: true, fuzzy: 0.2 };
@@ -44,21 +47,33 @@ const SEARCH_OPTIONS: SearchFile['searchOptions'] = { boost: { title: 3, heading
 export function buildSearchFile(docs: SearchDoc[]): SearchFile {
   const search = new MiniSearch<SearchDoc>(OPTIONS);
   search.addAll(docs.map((doc) => ({ ...doc, text: doc.text.slice(0, MAX_TEXT) })));
-  return { version: 1, options: OPTIONS, searchOptions: SEARCH_OPTIONS, index: search.toJSON() };
+  return { version: 2, options: OPTIONS, searchOptions: SEARCH_OPTIONS, index: search.toJSON() };
 }
 
 export interface SearchIndex {
-  search(query: string, limit: number): SearchHit[];
+  /** Whether results can be limited to one section (search.json version 2 and later). */
+  sections: boolean;
+  /** The best matches; with `section`, only matches in that top-level folder. */
+  search(query: string, limit: number, section?: string): SearchHit[];
 }
 
+export const OLD_SEARCH_FILE =
+  "This site was built by an older version of plainnib, so its search can't be limited to a section. Rebuild the site.";
+
 export function loadSearchFile(file: SearchFile): SearchIndex {
-  if (file?.version !== 1) throw new Error('search.json was made by a different version of plainnib. Rebuild the site.');
+  if (file?.version !== 1 && file?.version !== 2) {
+    throw new Error('search.json was made by a different version of plainnib. Rebuild the site.');
+  }
   const search = MiniSearch.loadJS<SearchDoc>(file.index, { ...file.options, searchOptions: file.searchOptions });
   return {
-    search(query, limit) {
+    sections: file.version >= 2,
+    search(query, limit, section) {
+      if (section !== undefined && file.version < 2) throw new Error(OLD_SEARCH_FILE);
+      // The filter runs inside the search, so `limit` counts only matching results.
+      const filter = section === undefined ? undefined : (result: SearchResult) => result.section === section;
       // Every word must match; if nothing does, any word may.
-      let results = search.search(query, { combineWith: 'AND' });
-      if (results.length === 0) results = search.search(query);
+      let results = search.search(query, { combineWith: 'AND', filter });
+      if (results.length === 0) results = search.search(query, { filter });
       return results.slice(0, limit).map((result) => ({
         path: String(result.path),
         anchor: String(result.anchor),

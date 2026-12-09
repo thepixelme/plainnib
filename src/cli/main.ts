@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { buildSite, writeSite, type SiteBuild } from '../build.ts';
 import { checkLinks } from '../check/links.ts';
-import { createDocsMcpServer } from '../mcp/server.ts';
+import { docsMcpServerFactory } from '../mcp/server.ts';
 import { openSource } from '../mcp/source.ts';
 import { startDev } from '../server/dev.ts';
 import { startServe } from '../server/serve.ts';
@@ -119,7 +119,7 @@ async function main(argv: string[]): Promise<number> {
       console.log = console.error;
       const source = await openSource(target ?? '.');
       const { site } = await source.load();
-      const handle = serveStdio(() => createDocsMcpServer(source));
+      const handle = serveStdio(docsMcpServerFactory(source));
       console.error(`plainnib MCP server: ${site.pages.length} pages from ${source.label}`);
       await untilStopped(true);
       await handle.close();

@@ -24,3 +24,10 @@ Decisions that shape the project, newest last. Each entry says what was decided 
 - **`<Accordions>` is `single` unless set**, as in Fumadocs: opening one closes the others.
 - **An attribute a component doesn't have is a warning, not an error**, so pages moved from Fumadocs with `className` and the like still build.
 - **Tabs are drawn by the build and made to work by the browser script.** The build marks the open tab, so the page doesn't jump when the script runs; without the script, every panel shows under its label.
+- **Outside links count as broken only on 404 or 410.** A 403, a 429, a timeout or a refused HEAD says nothing about the page, so those are "couldn't check" and never fail `--strict`.
+- **The link checker refuses private addresses when it connects**, not just by looking at the link, so neither a redirect nor a name that points to `127.0.0.1` or a home network gets a request.
+- **A site without `url` gets a note, not a warning**, so a site meant only for a local folder still passes `--strict`.
+- **"Last updated" comes from one `git log` over the content folder**, not one per page, and the day is in UTC so every machine builds the same page.
+- **The "Open in ChatGPT" and "Open in Claude" addresses are kept in one place (`OPEN_IN`)**, because neither app documents a web address for starting a chat with a prompt.
+- **The page buttons sit in a row under the title and description**, not beside the title, so long titles keep the full width.
+- **The MCP server loads the docs before it answers**, so the search tool's description can list the sections an agent may pass.

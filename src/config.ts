@@ -43,6 +43,8 @@ export interface SiteConfig {
   credit: boolean;
   /** Show when each page was last changed, from git. Default: false. */
   lastUpdated: boolean;
+  /** Show "Copy Markdown" and the "Open in" links by each page's title. Default: true. */
+  pageActions: boolean;
 }
 
 const STRING_FIELDS = ['title', 'description', 'url', 'github'] as const;
@@ -67,7 +69,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
       throw new Error(`${CONFIG_FILE}: "${key}" must be a string.`);
     }
   }
-  for (const key of ['credit', 'lastUpdated'] as const) {
+  for (const key of ['credit', 'lastUpdated', 'pageActions'] as const) {
     if (input[key] !== undefined && typeof input[key] !== 'boolean') {
       throw new Error(`${CONFIG_FILE}: "${key}" must be true or false.`);
     }
@@ -88,6 +90,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     links: readLinks(input.links, 'links'),
     credit: (input.credit as boolean | undefined) ?? true,
     lastUpdated: (input.lastUpdated as boolean | undefined) ?? false,
+    pageActions: (input.pageActions as boolean | undefined) ?? true,
   };
   if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');
   if (input.banner !== undefined) config.banner = readBanner(input.banner);
