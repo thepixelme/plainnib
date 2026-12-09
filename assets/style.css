@@ -176,3 +176,22 @@ dialog.search::backdrop { background: rgb(0 0 0 / 0.35); }
 .search-results mark { background: none; color: var(--accent); font-weight: 600; }
 .search-empty { margin: 0; padding: 20px; color: var(--muted); font-size: 14px; text-align: center; }
 .search-empty:empty { display: none; }
+
+/* Sidebar: icons, separators, links to other sites, and tabs */
+.icon { display: inline-block; flex: none; width: 1.1em; height: 1.1em; margin-right: 8px; vertical-align: -0.18em; line-height: 1.1; text-align: center; object-fit: contain; }
+.icon-mask { background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+.sidebar-sep { display: flex; align-items: center; margin: 18px 8px 6px !important; color: var(--fg); font-size: 12.5px; font-weight: 650; letter-spacing: 0.03em; text-transform: uppercase; }
+.sidebar-sep:first-child { margin-top: 2px !important; }
+.sidebar-sep:empty { height: 1px; margin: 12px 8px !important; background: var(--border); }
+.ext-mark { margin-left: 4px; font-size: 0.85em; opacity: 0.7; }
+.tab-link, .tab-entry { display: flex !important; align-items: center; gap: 2px; }
+.tab-link { margin: 6px 0; border: 1px solid var(--border); }
+.tab-link .icon, .tab-entry .icon, .tab-switcher summary .icon { width: 1.5em; height: 1.5em; margin-right: 10px; font-size: 1.05em; }
+.tab-text { display: block; min-width: 0; color: var(--fg); font-weight: 600; }
+.tab-text small { display: block; overflow: hidden; color: var(--muted); font-size: 12.5px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.tab-switcher { margin: 0 0 14px; border: 1px solid var(--border); border-radius: 10px; }
+.sidebar .tab-switcher > summary { padding: 2px; }
+.sidebar .tab-current { display: flex; align-items: center; }
+.tab-switcher[open] > summary { border-bottom: 1px solid var(--border); border-radius: 10px 10px 0 0; }
+.tab-switcher ul { padding: 4px; }
+.tab-entry[aria-current="true"] { background: var(--accent-soft); }

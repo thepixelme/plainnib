@@ -1,0 +1,7 @@
+{
+  "title": "Help center",
+  "description": "For store owners",
+  "icon": "/img/help.svg",
+  "root": true,
+  "pages": ["...faq", "...", "!old"]
+}

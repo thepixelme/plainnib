@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
 import { loadContent, type Page } from './content/load.ts';
-import { buildTree, pagesInOrder, sectionOf } from './content/tree.ts';
+import { buildTree, pagesInOrder, sectionOf, tabOf } from './content/tree.ts';
 import { buildLlmsFull, buildLlmsTxt, type LlmsPage } from './llms/index.ts';
 import type { LinkTargets } from './markdown/links.ts';
 import { MarkdownRenderer } from './markdown/render.ts';
@@ -70,7 +70,13 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const tree = buildTree(content);
   const warnings = content.warnings;
   const ordered = pagesInOrder(tree, content.pages);
-  const inSidebar = pagesInOrder(tree, []);
+  // Previous and next links stay inside a page's tab; outside the tabs, they skip the tabs' pages.
+  const sequences = new Map<string, Page[]>();
+  for (const page of pagesInOrder(tree, [])) {
+    const scope = tabOf(tree, page)?.path ?? '';
+    sequences.set(scope, [...(sequences.get(scope) ?? []), page]);
+  }
+  const sequenceOf = (page: Page) => sequences.get(tabOf(tree, page)?.path ?? '') ?? [];
   const targets: LinkTargets = {
     byFile: new Map(content.pages.map((page) => [page.file, page])),
     byPath: new Map(content.pages.map((page) => [page.path, page])),
@@ -94,6 +100,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   try {
     for (const page of ordered) {
       const rendered = await renderer.render(page, targets, (message) => warnings.push(message));
+      const inSidebar = sequenceOf(page);
       const position = inSidebar.indexOf(page);
       const html = renderPage({
         config,

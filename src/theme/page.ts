@@ -1,6 +1,6 @@
 import type { SiteConfig, SiteUrls } from '../config.ts';
 import type { Page } from '../content/load.ts';
-import type { TreeFolder, TreeNode } from '../content/tree.ts';
+import { firstPage, tabOf, tabsOf, type Icon, type TreeFolder, type TreeNode } from '../content/tree.ts';
 import type { TocHeading } from '../markdown/render.ts';
 import { esc } from '../util.ts';
 import { icons } from './icons.ts';
@@ -49,7 +49,7 @@ export function renderPage(view: PageView): string {
     '<a class="skip" href="#content">Skip to content</a>',
     renderHeader(view),
     '<div class="layout">',
-    `<aside class="sidebar" id="sidebar"><nav aria-label="Pages">${renderFolder(view.tree, page, urls)}`,
+    `<aside class="sidebar" id="sidebar"><nav aria-label="Pages">${renderSidebar(view)}`,
     config.github ? `<a class="sidebar-extra" href="${esc(config.github)}">GitHub</a>` : '',
     '</nav></aside>',
     '<div class="backdrop" data-menu-close></div>',
@@ -109,23 +109,97 @@ function renderHeader({ config, urls }: PageView): string {
   ].join('');
 }
 
-function renderFolder(folder: TreeFolder, current: Page | undefined, urls: SiteUrls): string {
-  const items = folder.children.map((node) => `<li>${renderNode(node, current, urls)}</li>`);
+/**
+ * Inside a tab, the sidebar shows that tab's pages under a switcher. Elsewhere it shows the
+ * top-level pages and folders, with one link for each tab.
+ */
+function renderSidebar(view: PageView): string {
+  const { tree, page, urls } = view;
+  const tab = page ? tabOf(tree, page) : undefined;
+  if (tab) {
+    const items = [
+      tab.index ? `<li>${pageLink(tab.index, page, urls)}</li>` : '',
+      ...tab.children.map((node) => renderItem(node, page, urls)),
+    ];
+    return `${renderTabSwitcher(view, tab)}<ul>${items.join('')}</ul>`;
+  }
+  const items = tree.children.map((node) =>
+    node.type === 'folder' && node.tab ? `<li>${tabLink(node, urls, 'tab-link')}</li>` : renderItem(node, page, urls),
+  );
   return `<ul>${items.join('')}</ul>`;
 }
 
-function renderNode(node: TreeNode, current: Page | undefined, urls: SiteUrls): string {
-  if (node.type === 'page') return pageLink(node.page, current, urls);
-  const open = current !== undefined && (current === node.index || current.file.startsWith(`${node.path}/`));
-  const label = node.index
-    ? pageLink(node.index, current, urls, node.title)
-    : `<span>${esc(node.title)}</span>`;
-  return `<details${open ? ' open' : ''}><summary>${label}</summary>${renderFolder(node, current, urls)}</details>`;
+function renderTabSwitcher({ tree, urls, config }: PageView, current: TreeFolder): string {
+  const entries = tabsOf(tree).map((tab) => `<li>${tabLink(tab, urls, 'tab-entry', tab === current)}</li>`);
+  entries.push(
+    `<li><a class="tab-entry" href="${esc(urls.base)}"><span class="tab-text">${esc(config.title)}<small>All other pages</small></span></a></li>`,
+  );
+  return [
+    '<details class="tab-switcher">',
+    `<summary aria-label="Switch section: ${esc(current.title)}"><span class="tab-current">${tabLabel(current, urls)}</span></summary>`,
+    `<ul>${entries.join('')}</ul>`,
+    '</details>',
+  ].join('');
 }
 
-function pageLink(page: Page, current: Page | undefined, urls: SiteUrls, label = page.title): string {
+function tabLink(tab: TreeFolder, urls: SiteUrls, className: string, current = false): string {
+  const target = firstPage(tab);
+  const href = target ? urls.pageHref(target.path) : urls.base;
+  return `<a class="${className}" href="${esc(href)}"${current ? ' aria-current="true"' : ''}>${tabLabel(tab, urls)}</a>`;
+}
+
+function tabLabel(tab: TreeFolder, urls: SiteUrls): string {
+  const description = tab.description ? `<small>${esc(tab.description)}</small>` : '';
+  return `${iconHtml(tab.icon, urls)}<span class="tab-text">${esc(tab.title)}${description}</span>`;
+}
+
+function renderItem(node: TreeNode, current: Page | undefined, urls: SiteUrls): string {
+  switch (node.type) {
+    case 'page':
+      return `<li>${pageLink(node.page, current, urls, node.page.title, node.icon)}</li>`;
+    case 'separator':
+      return node.title
+        ? `<li class="sidebar-sep">${esc(node.title)}</li>`
+        : '<li class="sidebar-sep" role="separator"></li>';
+    case 'link': {
+      const href = node.external ? node.href : linkHref(node.href, urls);
+      const external = node.external
+        ? ' target="_blank" rel="noopener"'
+        : '';
+      const mark = node.external ? '<span class="ext-mark" aria-hidden="true">↗</span><span class="sr-only"> (opens in a new tab)</span>' : '';
+      return `<li><a href="${esc(href)}"${external}>${esc(node.title)}${mark}</a></li>`;
+    }
+    case 'folder': {
+      const open =
+        node.defaultOpen ||
+        (current !== undefined && (current === node.index || current.file.startsWith(`${node.path}/`)));
+      const label = node.index
+        ? pageLink(node.index, current, urls, node.title, node.icon)
+        : `<span>${iconHtml(node.icon, urls)}${esc(node.title)}</span>`;
+      const items = node.children.map((child) => renderItem(child, current, urls));
+      return `<li><details${open ? ' open' : ''}><summary>${label}</summary><ul>${items.join('')}</ul></details></li>`;
+    }
+  }
+}
+
+/** A path inside the site from `_meta.json` (`/guides/setup/`), with the site's sub-path added. */
+function linkHref(path: string, urls: SiteUrls): string {
+  const split = /^([^?#]*)(.*)$/.exec(path.replace(/^\/+/, ''));
+  return urls.href(split?.[1] ?? '') + (split?.[2] ?? '');
+}
+
+function pageLink(page: Page, current: Page | undefined, urls: SiteUrls, label = page.title, icon?: Icon): string {
   const currentAttr = page === current ? ' aria-current="page"' : '';
-  return `<a href="${esc(urls.pageHref(page.path))}"${currentAttr}>${esc(label)}</a>`;
+  return `<a href="${esc(urls.pageHref(page.path))}"${currentAttr}>${iconHtml(icon, urls)}${esc(label)}</a>`;
+}
+
+/** An icon: text as it is, an SVG drawn in the text colour, or any other image as it is. */
+export function iconHtml(icon: Icon | undefined, urls: SiteUrls): string {
+  if (!icon) return '';
+  if (icon.kind === 'text') return `<span class="icon" aria-hidden="true">${esc(icon.text)}</span>`;
+  const href = urls.href(icon.path);
+  if (icon.mask) return `<span class="icon icon-mask" aria-hidden="true" style="--icon:url(&quot;${esc(href)}&quot;)"></span>`;
+  return `<img class="icon" src="${esc(href)}" alt="">`;
 }
 
 function renderToc(toc: TocHeading[]): string {

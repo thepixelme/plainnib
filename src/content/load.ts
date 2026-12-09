@@ -13,6 +13,8 @@ export interface Page {
   path: string;
   title: string;
   description: string;
+  /** `icon` from the frontmatter: a path to an image, or short text such as an emoji. */
+  icon?: string;
   /** Markdown after the frontmatter, and without a leading `#` title taken as the page title. */
   body: string;
 }
@@ -20,7 +22,15 @@ export interface Page {
 export interface FolderMeta {
   title?: string;
   pages?: string[];
+  icon?: string;
+  description?: string;
+  /** The folder starts open in the sidebar. */
+  defaultOpen?: boolean;
+  /** A top-level folder that is a tab of its own in the sidebar. */
+  root?: boolean;
 }
+
+const META_KEYS = new Set(['title', 'pages', 'icon', 'description', 'defaultOpen', 'root', '$schema']);
 
 export interface Content {
   root: string;
@@ -58,7 +68,7 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
         if (rel === CONFIG_FILE) continue;
         if (entry.name === META_FILE) {
           const folderPath = rel.slice(0, -META_FILE.length).replace(/\/$/, '');
-          content.metas.set(folderPath, await readMeta(full, rel));
+          content.metas.set(folderPath, await readMeta(full, rel, (message) => content.warnings.push(message)));
         } else if (entry.name.toLowerCase().endsWith('.md')) {
           const page = parsePage(rel, await readFile(full, 'utf8'));
           if (!page) continue;
@@ -79,7 +89,7 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
   return content;
 }
 
-async function readMeta(file: string, rel: string): Promise<FolderMeta> {
+async function readMeta(file: string, rel: string, warn: (message: string) => void): Promise<FolderMeta> {
   let raw: unknown;
   try {
     raw = JSON.parse(await readFile(file, 'utf8'));
@@ -90,13 +100,31 @@ async function readMeta(file: string, rel: string): Promise<FolderMeta> {
   if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) {
     throw new Error(`${rel} must hold a JSON object.`);
   }
-  if (meta.title !== undefined && typeof meta.title !== 'string') {
-    throw new Error(`${rel}: "title" must be a string.`);
+  for (const key of ['title', 'icon', 'description'] as const) {
+    if (meta[key] !== undefined && typeof meta[key] !== 'string') throw new Error(`${rel}: "${key}" must be a string.`);
+  }
+  for (const key of ['defaultOpen', 'root'] as const) {
+    if (meta[key] !== undefined && typeof meta[key] !== 'boolean') throw new Error(`${rel}: "${key}" must be true or false.`);
   }
   if (meta.pages !== undefined && !(Array.isArray(meta.pages) && meta.pages.every((p) => typeof p === 'string'))) {
     throw new Error(`${rel}: "pages" must be a list of names.`);
   }
-  return { title: meta.title as string | undefined, pages: meta.pages as string[] | undefined };
+  for (const key of Object.keys(meta)) {
+    if (!META_KEYS.has(key)) warn(`${rel}: "${key}" isn't a setting plainnib knows, so it is ignored.`);
+  }
+  return {
+    title: meta.title as string | undefined,
+    pages: meta.pages as string[] | undefined,
+    icon: meta.icon as string | undefined,
+    description: meta.description as string | undefined,
+    defaultOpen: meta.defaultOpen as boolean | undefined,
+    root: meta.root as boolean | undefined,
+  };
+}
+
+/** A folder named in brackets, such as `(start)`, groups pages without adding to their URL. */
+export function isGroupFolder(name: string): boolean {
+  return /^\(.+\)$/.test(name);
 }
 
 /** Splits frontmatter from Markdown and works out the page's URL path and title. Returns nothing for drafts. */
@@ -120,7 +148,7 @@ export function parsePage(file: string, source: string): Page | undefined {
     text = text.slice(fm[0].length);
   }
   if (data.draft === true) return undefined;
-  for (const key of ['title', 'description'] as const) {
+  for (const key of ['title', 'description', 'icon'] as const) {
     if (data[key] !== undefined && typeof data[key] !== 'string') {
       throw new Error(`${file}: "${key}" in the frontmatter must be text.`);
     }
@@ -136,7 +164,7 @@ export function parsePage(file: string, source: string): Page | undefined {
   }
 
   const withoutExt = file.replace(/\.md$/i, '');
-  const segments = withoutExt.split('/');
+  const segments = withoutExt.split('/').filter((segment, i, all) => i === all.length - 1 || !isGroupFolder(segment));
   const name = segments.at(-1) ?? '';
   const isIndex = name.toLowerCase() === 'index';
   if (isIndex) segments.pop();
@@ -147,6 +175,7 @@ export function parsePage(file: string, source: string): Page | undefined {
     path: segments.join('/'),
     title: title ?? fallbackTitle,
     description: (data.description as string | undefined) ?? '',
+    icon: data.icon as string | undefined,
     body: text,
   };
 }

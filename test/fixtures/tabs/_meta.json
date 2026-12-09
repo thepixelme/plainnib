@@ -1,0 +1,4 @@
+{
+  "$schema": "https://example.com/meta.schema.json",
+  "pages": ["index", "status", "---Start---", "(start)", "help", "developers", "[Blog](https://example.com/blog)", "..."]
+}
