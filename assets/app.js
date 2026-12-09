@@ -5,8 +5,10 @@
 const root = document.documentElement;
 const base = root.dataset.base || '/';
 const THEME_KEY = 'plainnib-theme';
+const BANNER_KEY = 'plainnib-banner';
 
 setupTheme();
+setupBanner();
 setupDrawer();
 setupToc();
 setupSearch();
@@ -37,12 +39,28 @@ function setupTheme() {
   show();
 }
 
+function setupBanner() {
+  const banner = document.querySelector('[data-banner]');
+  const button = banner?.querySelector('[data-banner-close]');
+  if (!(banner instanceof HTMLElement) || !button) return;
+  button.addEventListener('click', () => {
+    root.classList.add('banner-closed');
+    try {
+      localStorage.setItem(BANNER_KEY, banner.dataset.banner || '');
+    } catch {
+      // Storage can be blocked; the banner then comes back on the next page.
+    }
+  });
+}
+
 function setupDrawer() {
   const button = document.querySelector('[data-menu]');
   const sidebar = document.querySelector('.sidebar');
   if (!(button instanceof HTMLElement) || !sidebar) return;
   /** @param {boolean} open */
   const set = (open) => {
+    // The drawer starts below the header, wherever the header is (a banner can push it down).
+    if (open) root.style.setProperty('--drawer-top', `${document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0}px`);
     root.classList.toggle('drawer-open', open);
     button.setAttribute('aria-expanded', String(open));
     button.setAttribute('aria-label', open ? 'Close the menu' : 'Open the menu');

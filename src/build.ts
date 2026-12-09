@@ -4,8 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
 import { loadContent, type Page } from './content/load.ts';
 import { buildTree, pagesInOrder, sectionOf, tabOf } from './content/tree.ts';
+import { accentWarnings } from './theme/colour.ts';
 import { buildLlmsFull, buildLlmsTxt, type LlmsPage } from './llms/index.ts';
-import type { LinkTargets } from './markdown/links.ts';
+import { resolveLink, type LinkTargets } from './markdown/links.ts';
 import { MarkdownRenderer } from './markdown/render.ts';
 import { buildSearchFile, type SearchDoc } from './search/index.ts';
 import { notFoundHtml, renderPage } from './theme/page.ts';
@@ -69,6 +70,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const content = await loadContent(root, { ignore: options.ignore });
   const tree = buildTree(content);
   const warnings = content.warnings;
+  warnings.push(...accentWarnings(config.accent));
   const ordered = pagesInOrder(tree, content.pages);
   // Previous and next links stay inside a page's tab; outside the tabs, they skip the tabs' pages.
   const sequences = new Map<string, Page[]>();
@@ -100,6 +102,12 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   try {
     for (const page of ordered) {
       const rendered = await renderer.render(page, targets, (message) => warnings.push(message));
+      // A home page's buttons are checked like any other link in the page.
+      const actions = page.actions.map((action) => {
+        const resolved = resolveLink(action.href, page.file, targets);
+        if (resolved?.broken) warnings.push(`${page.file}: a button ${resolved.broken}.`);
+        return { text: action.text, href: resolved?.html ?? action.href };
+      });
       const inSidebar = sequenceOf(page);
       const position = inSidebar.indexOf(page);
       const html = renderPage({
@@ -109,6 +117,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         page,
         html: rendered.html,
         toc: rendered.toc,
+        actions,
         prev: position > 0 ? inSidebar[position - 1] : undefined,
         next: position !== -1 ? inSidebar[position + 1] : undefined,
         dev: options.dev,

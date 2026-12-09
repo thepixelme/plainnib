@@ -1,5 +1,12 @@
 {
   "title": "Tabs Site",
   "description": "The phase 2a test site.",
-  "url": "https://example.com/"
+  "url": "https://example.com/",
+  "logo": { "light": "img/logo-light.svg", "dark": "img/logo-dark.svg" },
+  "links": [
+    { "text": "Blog", "href": "https://example.com/blog" },
+    { "text": "Status", "href": "/status/" }
+  ],
+  "banner": { "text": "Version 2 is out.", "href": "/changelog/", "id": "v2" },
+  "theme": { "accent": { "light": "#0b6bcb", "dark": "#58a6ff" } }
 }

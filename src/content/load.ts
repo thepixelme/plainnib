@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { CONFIG_FILE } from '../config.ts';
+import { CONFIG_FILE, readLinks, type NavLink } from '../config.ts';
 import { humanize } from '../util.ts';
 
 export const META_FILE = '_meta.json';
@@ -15,6 +15,10 @@ export interface Page {
   description: string;
   /** `icon` from the frontmatter: a path to an image, or short text such as an emoji. */
   icon?: string;
+  /** `layout: home` makes a landing page, without the sidebar or the table of contents. */
+  layout: 'docs' | 'home';
+  /** Buttons under the title of a home page, as written in the frontmatter. */
+  actions: NavLink[];
   /** Markdown after the frontmatter, and without a leading `#` title taken as the page title. */
   body: string;
 }
@@ -154,6 +158,11 @@ export function parsePage(file: string, source: string): Page | undefined {
     }
   }
 
+  if (data.layout !== undefined && data.layout !== 'home' && data.layout !== 'docs') {
+    throw new Error(`${file}: "layout" in the frontmatter must be "home" or "docs".`);
+  }
+  const actions = readLinks(data.actions, 'actions', file);
+
   let title = data.title as string | undefined;
   if (title === undefined) {
     const heading = /^(?:[ \t]*\r?\n)*[ \t]{0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/.exec(text);
@@ -176,6 +185,8 @@ export function parsePage(file: string, source: string): Page | undefined {
     title: title ?? fallbackTitle,
     description: (data.description as string | undefined) ?? '',
     icon: data.icon as string | undefined,
+    layout: data.layout === 'home' ? 'home' : 'docs',
+    actions,
     body: text,
   };
 }

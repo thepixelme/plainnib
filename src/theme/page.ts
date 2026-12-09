@@ -1,6 +1,15 @@
-import type { SiteConfig, SiteUrls } from '../config.ts';
+import type { NavLink, SiteConfig, SiteUrls } from '../config.ts';
 import type { Page } from '../content/load.ts';
-import { firstPage, tabOf, tabsOf, type Icon, type TreeFolder, type TreeNode } from '../content/tree.ts';
+import {
+  breadcrumbsOf,
+  firstPage,
+  tabOf,
+  tabsOf,
+  type Icon,
+  type SiteTree,
+  type TreeFolder,
+  type TreeNode,
+} from '../content/tree.ts';
 import type { TocHeading } from '../markdown/render.ts';
 import { esc } from '../util.ts';
 import { icons } from './icons.ts';
@@ -8,7 +17,7 @@ import { icons } from './icons.ts';
 export interface PageView {
   config: SiteConfig;
   urls: SiteUrls;
-  tree: TreeFolder;
+  tree: SiteTree;
   /** The page shown; absent on the "not found" page. */
   page?: Page;
   /** Rendered body HTML. */
@@ -16,20 +25,33 @@ export interface PageView {
   toc: TocHeading[];
   prev?: Page;
   next?: Page;
+  /** A home page's buttons, with their links already worked out. */
+  actions?: NavLink[];
   /** Adds the live-reload script used by `plainnib dev`. */
   dev?: boolean;
 }
 
 export const THEME_KEY = 'plainnib-theme';
+export const BANNER_KEY = 'plainnib-banner';
 
-/** Runs before the page draws: applies a saved light/dark choice, so the page never flashes. */
-const THEME_SCRIPT = `(()=>{const d=document.documentElement;d.classList.add("js");try{const t=localStorage.getItem(${JSON.stringify(THEME_KEY)});if(t==="light"||t==="dark")d.dataset.theme=t}catch{}})()`;
+/**
+ * Runs before the page draws: applies a saved light/dark choice and hides a banner the reader
+ * closed, so the page never flashes.
+ */
+function headScript(bannerId: string | undefined): string {
+  const banner = bannerId
+    ? `if(localStorage.getItem(${JSON.stringify(BANNER_KEY)})===${JSON.stringify(bannerId)})d.classList.add("banner-closed");`
+    : '';
+  return `(()=>{const d=document.documentElement;d.classList.add("js");try{const t=localStorage.getItem(${JSON.stringify(THEME_KEY)});if(t==="light"||t==="dark")d.dataset.theme=t;${banner}}catch{}})()`.replaceAll('<', '\\u003c');
+}
 
 export function renderPage(view: PageView): string {
   const { config, urls, page } = view;
   const title = page ? page.title : 'Page not found';
   const docTitle = page?.path === '' && title === config.title ? title : `${title} | ${config.title}`;
   const description = page ? page.description || config.description : '';
+  const home = page?.layout === 'home';
+  const logo = config.logo;
   const head = [
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -38,29 +60,39 @@ export function renderPage(view: PageView): string {
     config.credit && '<meta name="generator" content="plainnib">',
     page && config.url && `<link rel="canonical" href="${esc(urls.absolutePage(page.path))}">`,
     page && `<link rel="alternate" type="text/markdown" href="${esc(urls.href(urls.markdownPath(page.path)))}">`,
-    config.logo && `<link rel="icon" href="${esc(assetHref(config.logo, urls))}">`,
+    logo && logo.light === logo.dark && `<link rel="icon" href="${esc(assetHref(logo.light, urls))}">`,
+    logo &&
+      logo.light !== logo.dark &&
+      `<link rel="icon" href="${esc(assetHref(logo.light, urls))}" media="(prefers-color-scheme: light)">\n` +
+        `<link rel="icon" href="${esc(assetHref(logo.dark, urls))}" media="(prefers-color-scheme: dark)">`,
     `<link rel="stylesheet" href="${esc(urls.href('_plainnib/style.css'))}">`,
-    `<script>${THEME_SCRIPT}</script>`,
+    config.accent &&
+      `<style>:root{--accent:light-dark(${config.accent.light},${config.accent.dark});--accent-soft:color-mix(in srgb,var(--accent) 14%,var(--bg))}</style>`,
+    `<script>${headScript(config.banner?.id)}</script>`,
     `<script type="module" src="${esc(urls.href('_plainnib/app.js'))}"></script>`,
   ];
 
-  const tocList = renderToc(view.toc);
+  const tocList = home ? '' : renderToc(view.toc);
+  const extras = [
+    ...config.links.map((link) => `<li><a href="${esc(urls.link(link.href))}">${esc(link.text)}</a></li>`),
+    config.github ? `<li><a href="${esc(config.github)}">GitHub</a></li>` : '',
+  ].join('');
   const body = [
     '<a class="skip" href="#content">Skip to content</a>',
+    renderBanner(view),
     renderHeader(view),
-    '<div class="layout">',
+    `<div class="layout${home ? ' home' : ''}">`,
     `<aside class="sidebar" id="sidebar"><nav aria-label="Pages">${renderSidebar(view)}`,
-    config.github ? `<a class="sidebar-extra" href="${esc(config.github)}">GitHub</a>` : '',
+    extras ? `<ul class="sidebar-extra">${extras}</ul>` : '',
     '</nav></aside>',
     '<div class="backdrop" data-menu-close></div>',
     '<main id="content" class="content">',
     '<article>',
-    `<h1>${esc(title)}</h1>`,
-    page?.description ? `<p class="lead">${esc(page.description)}</p>` : '',
+    home ? renderHero(view, title) : renderTitle(view, title),
     tocList ? `<details class="toc-inline"><summary>On this page</summary>${tocList}</details>` : '',
     `<div class="prose">${view.html}</div>`,
     '</article>',
-    renderPager(view),
+    home ? '' : renderPager(view),
     renderFooter(config),
     '</main>',
     `<aside class="toc" aria-label="On this page">${tocList ? `<p class="toc-title">On this page</p>${tocList}` : ''}</aside>`,
@@ -88,15 +120,64 @@ function assetHref(value: string, urls: SiteUrls): string {
   return /^[a-z][a-z\d+.-]*:|^\/\//i.test(value) ? value : urls.href(value);
 }
 
+function renderTitle({ tree, page, urls }: PageView, title: string): string {
+  const crumbs = page ? breadcrumbsOf(tree, page) : [];
+  const trail = crumbs.length
+    ? `<nav class="breadcrumbs" aria-label="Breadcrumbs"><ol>${crumbs
+        .map((folder) =>
+          folder.index
+            ? `<li><a href="${esc(urls.pageHref(folder.index.path))}">${esc(folder.title)}</a></li>`
+            : `<li><span>${esc(folder.title)}</span></li>`,
+        )
+        .join('')}</ol></nav>`
+    : '';
+  return [
+    trail,
+    `<h1>${esc(title)}</h1>`,
+    page?.description ? `<p class="lead">${esc(page.description)}</p>` : '',
+  ].join('');
+}
+
+function renderHero({ page, actions }: PageView, title: string): string {
+  const buttons = (actions ?? []).map(
+    (action, i) => `<a class="button${i === 0 ? ' primary' : ''}" href="${esc(action.href)}">${esc(action.text)}</a>`,
+  );
+  return [
+    '<header class="hero">',
+    `<h1>${esc(title)}</h1>`,
+    page?.description ? `<p class="lead">${esc(page.description)}</p>` : '',
+    buttons.length ? `<p class="hero-actions">${buttons.join('')}</p>` : '',
+    '</header>',
+  ].join('');
+}
+
+function renderBanner({ config, urls }: PageView): string {
+  const banner = config.banner;
+  if (!banner) return '';
+  const text = banner.href ? `<a href="${esc(urls.link(banner.href))}">${esc(banner.text)}</a>` : esc(banner.text);
+  const close = banner.id
+    ? `<button type="button" class="icon-btn" data-banner-close aria-label="Close this message">${icons.close}</button>`
+    : '';
+  return `<div class="banner"${banner.id ? ` data-banner="${esc(banner.id)}"` : ''}><p>${text}</p>${close}</div>`;
+}
+
 function renderHeader({ config, urls }: PageView): string {
-  const logo = config.logo ? `<img src="${esc(assetHref(config.logo, urls))}" alt="">` : '';
+  const logo = config.logo;
+  const logoHtml = !logo
+    ? ''
+    : logo.light === logo.dark
+      ? `<img src="${esc(assetHref(logo.light, urls))}" alt="">`
+      : `<img class="logo-light" src="${esc(assetHref(logo.light, urls))}" alt=""><img class="logo-dark" src="${esc(assetHref(logo.dark, urls))}" alt="">`;
   const themeButton = (choice: 'light' | 'system' | 'dark', label: string, icon: string) =>
     `<button type="button" data-theme-choice="${choice}" aria-pressed="false" aria-label="${label}" title="${label}">${icon}</button>`;
   return [
     '<header class="topbar">',
     `<button class="icon-btn menu-btn" type="button" data-menu aria-controls="sidebar" aria-expanded="false" aria-label="Open the menu">${icons.menu}</button>`,
-    `<a class="brand" href="${esc(urls.base)}">${logo}<span>${esc(config.title)}</span></a>`,
+    `<a class="brand" href="${esc(urls.base)}">${logoHtml}<span>${esc(config.title)}</span></a>`,
     '<div class="topbar-end">',
+    config.links.length
+      ? `<nav class="nav-links" aria-label="Links">${config.links.map((link) => `<a href="${esc(urls.link(link.href))}">${esc(link.text)}</a>`).join('')}</nav>`
+      : '',
     `<button class="search-btn" type="button" data-search-open aria-label="Search">${icons.search}<span>Search</span><kbd data-search-key>Ctrl K</kbd></button>`,
     config.github ? `<a class="icon-btn github-link" href="${esc(config.github)}">GitHub</a>` : '',
     '<div class="theme-switch" role="group" aria-label="Colour theme">',
@@ -162,7 +243,7 @@ function renderItem(node: TreeNode, current: Page | undefined, urls: SiteUrls): 
         ? `<li class="sidebar-sep">${esc(node.title)}</li>`
         : '<li class="sidebar-sep" role="separator"></li>';
     case 'link': {
-      const href = node.external ? node.href : linkHref(node.href, urls);
+      const href = node.external ? node.href : urls.link(node.href);
       const external = node.external
         ? ' target="_blank" rel="noopener"'
         : '';
@@ -180,12 +261,6 @@ function renderItem(node: TreeNode, current: Page | undefined, urls: SiteUrls): 
       return `<li><details${open ? ' open' : ''}><summary>${label}</summary><ul>${items.join('')}</ul></details></li>`;
     }
   }
-}
-
-/** A path inside the site from `_meta.json` (`/guides/setup/`), with the site's sub-path added. */
-function linkHref(path: string, urls: SiteUrls): string {
-  const split = /^([^?#]*)(.*)$/.exec(path.replace(/^\/+/, ''));
-  return urls.href(split?.[1] ?? '') + (split?.[2] ?? '');
 }
 
 function pageLink(page: Page, current: Page | undefined, urls: SiteUrls, label = page.title, icon?: Icon): string {

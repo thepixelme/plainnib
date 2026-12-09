@@ -90,7 +90,8 @@ test('inside a tab, the sidebar shows that tab under a switcher', () => {
   assert.match(page, /<a class="tab-entry" href="\/help\/" aria-current="true">/);
   assert.match(page, /<a class="tab-entry" href="\/developers\/sdk\/">/);
   assert.match(page, /<a class="tab-entry" href="\/"><span class="tab-text">Tabs Site<small>All other pages/);
-  assert.doesNotMatch(page, /href="\/status\/"/);
+  const sidebar = /<nav aria-label="Pages">[^]*?<\/nav><\/aside>/.exec(page)?.[0] ?? '';
+  assert.doesNotMatch(sidebar.replace(/<ul class="sidebar-extra">[^]*/, ''), /href="\/status\/"/);
   assert.match(page, /<a href="\/help\/faq\/q1\/">Question one<\/a>/);
   assert.doesNotMatch(page, /help\/old\//);
 });

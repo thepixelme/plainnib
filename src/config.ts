@@ -4,21 +4,47 @@ import { encodePath } from './util.ts';
 
 export const CONFIG_FILE = 'plainnib.json';
 
+/** A value with one form for light mode and one for dark mode. */
+export interface LightDark {
+  light: string;
+  dark: string;
+}
+
+/** A link in the header, or a button on a home page: a full address or a path in the site. */
+export interface NavLink {
+  text: string;
+  href: string;
+}
+
+export interface Banner {
+  text: string;
+  href?: string;
+  /** With an id, readers can close the banner; a new id shows it again. */
+  id?: string;
+}
+
 /** Settings from `plainnib.json`, next to the content. Every field is optional. */
 export interface SiteConfig {
   title: string;
   description: string;
   /** Where the site will live, e.g. `https://example.com/docs/`. Sets full URLs and the sub-path. */
   url?: string;
-  /** Path or URL of a logo image, shown before the title. */
-  logo?: string;
+  /** Path or URL of a logo image, shown before the title; it can differ in dark mode. */
+  logo?: LightDark;
   /** Link to the project's GitHub repository, shown in the header. */
   github?: string;
+  /** Links shown in the header, and in the menu on phones. */
+  links: NavLink[];
+  /** A message shown above the header on every page. */
+  banner?: Banner;
+  /** The accent colour, as `#rrggbb` for each mode. */
+  accent?: LightDark;
   /** Show "Built with plainnib" in the footer. Default: true. */
   credit: boolean;
 }
 
-const STRING_FIELDS = ['title', 'description', 'url', 'logo', 'github'] as const;
+const STRING_FIELDS = ['title', 'description', 'url', 'github'] as const;
+const HEX_COLOUR = /^#(?:[\da-f]{3}|[\da-f]{6})$/i;
 
 export async function loadConfig(folder: string): Promise<SiteConfig> {
   const file = join(folder, CONFIG_FILE);
@@ -50,14 +76,68 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
       throw new Error(`${CONFIG_FILE}: "url" must be a full http(s) address, such as https://example.com/docs/.`);
     }
   }
-  return {
+  const config: SiteConfig = {
     title: (input.title as string | undefined) ?? 'Documentation',
     description: (input.description as string | undefined) ?? '',
     url: input.url as string | undefined,
-    logo: input.logo as string | undefined,
     github: input.github as string | undefined,
+    links: readLinks(input.links, 'links'),
     credit: (input.credit as boolean | undefined) ?? true,
   };
+  if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');
+  if (input.banner !== undefined) config.banner = readBanner(input.banner);
+  if (input.theme !== undefined) {
+    if (typeof input.theme !== 'object' || input.theme === null || Array.isArray(input.theme)) {
+      throw new Error(`${CONFIG_FILE}: "theme" must be an object, such as {"accent": "#0b6bcb"}.`);
+    }
+    const accent = (input.theme as Record<string, unknown>).accent;
+    if (accent !== undefined) {
+      config.accent = readLightDark(accent, 'theme.accent', 'a colour such as "#0b6bcb"');
+      for (const colour of [config.accent.light, config.accent.dark]) {
+        if (!HEX_COLOUR.test(colour)) {
+          throw new Error(`${CONFIG_FILE}: "theme.accent" must use colours written as #rgb or #rrggbb, not ${colour}.`);
+        }
+      }
+    }
+  }
+  return config;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Reads `"value"` or `{"light": "value", "dark": "value"}`. */
+function readLightDark(value: unknown, key: string, what: string): LightDark {
+  if (typeof value === 'string') return { light: value, dark: value };
+  if (isObject(value) && typeof value.light === 'string' && typeof value.dark === 'string') {
+    return { light: value.light, dark: value.dark };
+  }
+  throw new Error(`${CONFIG_FILE}: "${key}" must be ${what}, or {"light": …, "dark": …}.`);
+}
+
+/** Reads a list of `{"text": …, "href": …}`. */
+export function readLinks(value: unknown, key: string, file = CONFIG_FILE): NavLink[] {
+  if (value === undefined) return [];
+  const ok =
+    Array.isArray(value) &&
+    value.every((item) => isObject(item) && typeof item.text === 'string' && typeof item.href === 'string');
+  if (!ok) throw new Error(`${file}: "${key}" must be a list of {"text": …, "href": …}.`);
+  return (value as Record<string, string>[]).map((item) => ({ text: item.text ?? '', href: item.href ?? '' }));
+}
+
+function readBanner(value: unknown): Banner {
+  if (!isObject(value) || typeof value.text !== 'string') {
+    throw new Error(`${CONFIG_FILE}: "banner" must be {"text": …}, with an optional "href" and "id".`);
+  }
+  for (const key of ['href', 'id'] as const) {
+    if (value[key] !== undefined && typeof value[key] !== 'string') {
+      throw new Error(`${CONFIG_FILE}: "banner.${key}" must be a string.`);
+    }
+  }
+  const banner: Banner = { text: value.text };
+  if (typeof value.href === 'string') banner.href = value.href;
+  if (typeof value.id === 'string') banner.id = value.id;
+  return banner;
 }
 
 /** Turns site paths into links, honouring the sub-path in the site URL. */
@@ -74,6 +154,8 @@ export interface SiteUrls {
   absolutePage(pagePath: string): string;
   /** Site path of a page's Markdown copy: `guides/setup.md`, `index.md` for the home page. */
   markdownPath(pagePath: string): string;
+  /** A link from the settings or `_meta.json`: full addresses stay, `/paths` get the sub-path. */
+  link(href: string): string;
 }
 
 export function siteUrls(config: SiteConfig): SiteUrls {
@@ -90,5 +172,10 @@ export function siteUrls(config: SiteConfig): SiteUrls {
     absolute: (sitePath) => origin + href(sitePath),
     absolutePage: (pagePath) => origin + pageHref(pagePath),
     markdownPath: (pagePath) => (pagePath === '' ? 'index.md' : `${pagePath}.md`),
+    link: (value) => {
+      if (!value.startsWith('/') || value.startsWith('//')) return value;
+      const split = /^([^?#]*)(.*)$/.exec(value.replace(/^\/+/, ''));
+      return href(split?.[1] ?? '') + (split?.[2] ?? '');
+    },
   };
 }

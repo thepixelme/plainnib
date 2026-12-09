@@ -41,11 +41,16 @@ export interface TreeLink {
 
 export type TreeNode = TreePage | TreeFolder | TreeSeparator | TreeLink;
 
+/** The root of the sidebar, plus every folder by its path (including folders moved by `...folder`). */
+export interface SiteTree extends TreeFolder {
+  folders: Map<string, TreeFolder>;
+}
+
 const REST = '...';
 const REST_REVERSED = 'z...a';
 
 /** Builds the sidebar from the folders, ordered by each folder's `_meta.json`, otherwise by title. */
-export function buildTree(content: Content): TreeFolder {
+export function buildTree(content: Content): SiteTree {
   const folderOf = (file: string) => (file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '');
   const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
   const assets = new Set(content.assets);
@@ -168,7 +173,7 @@ export function buildTree(content: Content): TreeFolder {
 
   const root = getFolder('');
   order(root);
-  return root;
+  return Object.assign(root, { folders });
 }
 
 function hasPages(folder: TreeFolder): boolean {
@@ -243,4 +248,15 @@ export function tabOf(root: TreeFolder, page: Page): TreeFolder | undefined {
 /** The page a folder's link opens: its index page, or else its first page. */
 export function firstPage(folder: TreeFolder): Page | undefined {
   return pagesInOrder(folder, [])[0];
+}
+
+/** The folders above a page, outermost first, for its breadcrumbs. A folder's own page doesn't list the folder. */
+export function breadcrumbsOf(tree: SiteTree, page: Page): TreeFolder[] {
+  const parts = page.file.split('/').slice(0, -1);
+  const crumbs: TreeFolder[] = [];
+  for (let i = 1; i <= parts.length; i++) {
+    const folder = tree.folders.get(parts.slice(0, i).join('/'));
+    if (folder && folder.index !== page) crumbs.push(folder);
+  }
+  return crumbs;
 }
