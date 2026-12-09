@@ -1,0 +1,83 @@
+---
+title: Components
+description: Callouts, cards, steps, tabs, accordions and file trees, in an .mdx page.
+---
+
+An `.mdx` page can use these components as well as everything Markdown does. Each one starts on a line of its own.
+
+<Callout title="Good to know">
+Components are drawn when the site is built. AI tools and search get the same content as plain Markdown.
+</Callout>
+
+## Cards
+
+<Cards>
+<Card title="Getting started" href="../getting-started.md" icon="🚀">
+Preview, write and publish.
+</Card>
+<Card title="Writing pages" href="./writing.md" icon="✏️">
+Headings, links, code and notes.
+</Card>
+</Cards>
+
+## Steps
+
+<Steps>
+<Step>
+
+### Write a page
+
+Add a `.md` or `.mdx` file to the folder.
+
+</Step>
+<Step>
+
+### Preview it
+
+Run `npx plainnib dev` and open the page.
+
+</Step>
+</Steps>
+
+## Tabs
+
+<Tabs items={['npm', 'pnpm']} groupId="package-manager" persist>
+<Tab>
+
+```bash
+npx plainnib build
+```
+
+</Tab>
+<Tab>
+
+```bash
+pnpm dlx plainnib build
+```
+
+</Tab>
+</Tabs>
+
+## Accordions
+
+<Accordions>
+<Accordion title="Can a page use its own components?">
+Not yet. Pages can use the components on this page, and plain HTML.
+</Accordion>
+<Accordion title="Do readers need JavaScript?">
+No. Without it, the tabs show one after another, and accordions still open and close.
+</Accordion>
+</Accordions>
+
+## Files
+
+<Files>
+<Folder name="guides" defaultOpen>
+<File name="_meta.json" />
+<File name="writing.md" />
+<File name="components.mdx" />
+</Folder>
+<File name="getting-started.md" />
+<File name="index.md" />
+<File name="plainnib.json" />
+</Files>

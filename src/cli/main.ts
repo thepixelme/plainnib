@@ -4,6 +4,7 @@ import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { buildSite, writeSite, type SiteBuild } from '../build.ts';
 import { checkLinks } from '../check/links.ts';
+import { initSite } from './init.ts';
 import { docsMcpServerFactory } from '../mcp/server.ts';
 import { openSource } from '../mcp/source.ts';
 import { startDev } from '../server/dev.ts';
@@ -13,6 +14,7 @@ import { VERSION } from '../util.ts';
 const HELP = `plainnib ${VERSION}: turn a folder of Markdown into a docs website.
 
 Usage:
+  plainnib init [folder]    Start a new site in an empty folder
   plainnib dev [folder]     Preview the site at http://localhost:4180, reloading on save
   plainnib build [folder]   Write the static site to dist/
   plainnib check [folder]   Check the links to other sites, as well as the build's own checks
@@ -72,6 +74,15 @@ async function main(argv: string[]): Promise<number> {
       const shown = relative(process.cwd(), out);
       const where = shown === '' ? '.' : shown.startsWith('..') ? out : shown;
       console.log(`Built ${build.pages.length} pages into ${where} in ${ms} ms.`);
+      return 0;
+    }
+    case 'init': {
+      const folder = target ?? '.';
+      const files = await initSite(folder);
+      console.log(`Started a site in ${resolve(folder)}:`);
+      for (const file of files) console.log(`  ${file}`);
+      const into = folder === '.' ? '' : `cd ${/\s/.test(folder) ? JSON.stringify(folder) : folder} && `;
+      console.log(`\nPreview it with: ${into}npx plainnib dev`);
       return 0;
     }
     case 'check': {

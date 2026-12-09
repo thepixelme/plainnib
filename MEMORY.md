@@ -31,3 +31,4 @@ Decisions that shape the project, newest last. Each entry says what was decided 
 - **The "Open in ChatGPT" and "Open in Claude" addresses are kept in one place (`OPEN_IN`)**, because neither app documents a web address for starting a chat with a prompt.
 - **The page buttons sit in a row under the title and description**, not beside the title, so long titles keep the full width.
 - **The MCP server loads the docs before it answers**, so the search tool's description can list the sections an agent may pass.
+- **`init` writes into a new or empty folder only**, but allows a folder that holds just `.git` or `.DS_Store`, so a repository made first still works. The starter lives in `starter/` as real files, with `.gitignore` kept as `_gitignore` because npm leaves `.gitignore` files out of packages.

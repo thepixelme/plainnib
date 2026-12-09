@@ -31,6 +31,7 @@
     "lib",
     "assets/app.js",
     "assets/style.css",
+    "starter",
     "README.md",
     "LICENSE"
   ],
