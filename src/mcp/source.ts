@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
-import { buildSite, type PageInfo, type PagesFile, type SiteBuild } from '../build.ts';
+import type { PageInfo, PagesFile, SiteBuild } from '../build.ts';
 import { loadSearchFile, type SearchFile, type SearchIndex } from '../search/index.ts';
 import { encodePath, VERSION } from '../util.ts';
 
@@ -128,5 +128,7 @@ export async function openSource(spec: string): Promise<DocsSource> {
   if (built?.isFile()) return folderSource(spec);
   const info = await stat(spec).catch(() => undefined);
   if (!info?.isDirectory()) throw new Error(`${spec} is not a folder or a site address.`);
+  // Loaded only here, so a server reading a built site doesn't load the Markdown pipeline.
+  const { buildSite } = await import('../build.ts');
   return buildSource(await buildSite(spec));
 }
