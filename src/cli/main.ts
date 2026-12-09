@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-import { relative, resolve } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { buildSite, writeSite, type SiteBuild } from '../build.ts';
 import { checkLinks } from '../check/links.ts';
 import { initSite } from './init.ts';
+import { headersFromEnv, labelOf, listTools, type McpTarget } from '../mcp/client.ts';
 import { docsMcpServerFactory } from '../mcp/server.ts';
 import { openSource } from '../mcp/source.ts';
 import { startDev } from '../server/dev.ts';
@@ -21,26 +23,37 @@ Usage:
   plainnib serve [dist]     Serve a built site, with the MCP endpoint at /mcp
   plainnib mcp [source]     MCP server over stdio; the source is a content folder,
                             a built site folder, or a site's URL
+  plainnib tools <url>      Save the tools an MCP server lists (tools/list) as JSON
+  plainnib tools -- <command> [args...]
+                            The same, from a server that command starts (stdio)
 
 Options:
-  -o, --out <dir>    Output folder for build (default: dist)
+  -o, --out <path>   Output folder for build (default: dist), or the file for tools
+                     (default: standard output)
   -p, --port <n>     Port for dev and serve (default: 4180, or the next free one)
       --host         Let other machines reach serve (listens on all addresses)
       --strict       Fail build or check on any warning, such as a broken link
+      --header-env <Name=VAR>
+                     For tools: send the header Name with the value of the environment
+                     variable VAR, so a token stays out of the command line. Repeatable
   -h, --help         Show this help
   -v, --version      Show the version
 
 Settings go in plainnib.json next to the content. Docs: https://github.com/thepixelme/plainnib`;
 
 async function main(argv: string[]): Promise<number> {
+  // What follows `--` is a command for `tools` to start, so its options aren't read as ours.
+  const dash = argv.indexOf('--');
+  const after = dash === -1 ? undefined : argv.slice(dash + 1);
   const { values, positionals } = parseArgs({
-    args: argv,
+    args: dash === -1 ? argv : argv.slice(0, dash),
     allowPositionals: true,
     options: {
       out: { type: 'string', short: 'o' },
       port: { type: 'string', short: 'p' },
       host: { type: 'boolean' },
       strict: { type: 'boolean' },
+      'header-env': { type: 'string', multiple: true },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -55,6 +68,7 @@ async function main(argv: string[]): Promise<number> {
     return values.help ? 0 : 1;
   }
   if (extra.length > 0) throw new Error(`Unexpected arguments: ${extra.join(' ')}`);
+  if (after && command !== 'tools') throw new Error(`Only tools takes a command after --.`);
   const port = values.port === undefined ? 4180 : Number(values.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port must be a number from 1 to 65535.`);
 
@@ -134,6 +148,27 @@ async function main(argv: string[]): Promise<number> {
       console.error(`plainnib MCP server: ${site.pages.length} pages from ${source.label}`);
       await untilStopped(true);
       await handle.close();
+      return 0;
+    }
+    case 'tools': {
+      const [program, ...args] = after ?? [];
+      if ((target === undefined) === (program === undefined)) {
+        throw new Error(
+          "Give the server's address, as in plainnib tools https://example.com/mcp, " +
+            'or the command that starts it after --, as in plainnib tools -- node server.js',
+        );
+      }
+      const server: McpTarget = target !== undefined ? { url: target } : { command: program!, args };
+      const tools = await listTools(server, { headers: headersFromEnv(values['header-env'] ?? []) });
+      const json = `${JSON.stringify({ tools }, null, 2)}\n`;
+      if (values.out) {
+        const file = resolve(values.out);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, json);
+      } else {
+        process.stdout.write(json);
+      }
+      console.error(`Saved ${count(tools.length, 'tool')} from ${labelOf(server)}${values.out ? ` to ${values.out}` : ''}.`);
       return 0;
     }
     default:
