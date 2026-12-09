@@ -305,13 +305,13 @@ test('src and file $refs must stay inside the content folder; what can\'t be rea
   assert.deepEqual(build.warnings, [
     'page.mdx:5:1: <Schema src="../outside.json"> points outside the content folder.',
     'page.mdx:7:1: <Schema src="/etc/hosts"> is an absolute path. Write it relative to page.mdx, inside the content folder.',
-    'page.mdx:9:1: <Schema src="https://example.com/s.json"> is a web address, and plainnib reads schemas only from the content folder.',
+    'page.mdx:9:1: <Schema src="https://example.com/s.json"> is a web address, and plainnib reads these files only from the content folder.',
     'page.mdx:11:1: <Schema src="./missing.json"> points to missing.json, which isn\'t there.',
     'page.mdx:13:1: <Schema src="linked.json"> points to linked.json, which is a link to a file outside the content folder.',
     'page.mdx:17:1: <Schema src="#/x"> needs a file, such as ./order.schema.json.',
     'refs.json:5: the $ref "../outside.json" points outside the content folder (shown at page.mdx:19:1).',
     'refs.json:8: the $ref "sub/../../outside.json#/x" points outside the content folder (shown at page.mdx:19:1).',
-    'refs.json:11: the $ref "https://example.com/s.json" is a web address, and plainnib reads schemas only from the content folder (shown at page.mdx:19:1).',
+    'refs.json:11: the $ref "https://example.com/s.json" is a web address, and plainnib reads these files only from the content folder (shown at page.mdx:19:1).',
     'refs.json:14: the $ref "#/$defs/Gone" points to nothing in refs.json (shown at page.mdx:19:1).',
     'refs.json:17: the $ref "missing.yaml" points to missing.yaml, which isn\'t there (shown at page.mdx:19:1).',
     'refs.json: the schema of "odd" is "string", which isn\'t a schema: it should be an object, or true or false (shown at page.mdx:19:1).',
@@ -408,7 +408,7 @@ test('refs resolve JSON pointers by own keys only, and data files refuse paths t
   assert.deepEqual(resolveRef('#/__proto__', source, files), { problem: 'points to nothing in a.json' });
   assert.deepEqual(files.locate('..\\x.json', 'a.json'), { problem: 'points outside the content folder' });
   assert.deepEqual(files.locate('sub/', 'a.json'), { problem: 'names a folder, not a file' });
-  assert.deepEqual(files.locate('C:/x.json', 'a.json'), { problem: 'is a web address, and plainnib reads schemas only from the content folder' });
+  assert.deepEqual(files.locate('C:/x.json', 'a.json'), { problem: 'is a web address, and plainnib reads these files only from the content folder' });
   assert.deepEqual(files.locate('x%2Fy.json', 'dir/a.json'), { file: 'dir/x/y.json' });
 });
 

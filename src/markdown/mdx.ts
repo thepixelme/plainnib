@@ -6,7 +6,9 @@ import type { Page } from '../content/load.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { readSchemaFile, schemaPlaceholder, schemaView, schemaViewHtml, schemaViewMarkdown } from '../schema/view.ts';
 import { icons } from '../theme/icons.ts';
+import type { Expander } from './expand.ts';
 import { resolveLink, type LinkTargets, type ResolvedLink } from './links.ts';
+import { expandMcpTools } from './mcp-tools.ts';
 import type { CalloutType, DataValue, EsNode, MdNode, MdxAttribute, Position, PropValue, Props } from './nodes.ts';
 import { el, paragraph, strong, text, walk } from './nodes.ts';
 import { readTypeTable, typeTableHtml, typeTableMarkdown } from './type-table.ts';
@@ -29,6 +31,8 @@ interface ComponentSpec {
   within?: string;
   /** It holds nothing, and is written `<Name … />`. */
   empty?: boolean;
+  /** It becomes ordinary Markdown, headings included, in its own place (see `src/markdown/expand.ts`). */
+  expand?: Expander;
 }
 
 export const COMPONENTS: Record<string, ComponentSpec> = {
@@ -46,6 +50,7 @@ export const COMPONENTS: Record<string, ComponentSpec> = {
   File: { attributes: { name: 'text' }, required: ['name'] },
   TypeTable: { attributes: { type: 'object' }, required: ['type'], empty: true },
   Schema: { attributes: { src: 'text', title: 'text' }, required: ['src'], empty: true },
+  McpTools: { attributes: { src: 'text', depth: 'number' }, required: ['src'], empty: true, expand: expandMcpTools },
 };
 
 const CALLOUT_TYPES: Record<string, CalloutType> = {
@@ -175,7 +180,8 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
     return resolved;
   };
 
-  const prepareElement = (node: MdNode, parentName: string | undefined) => {
+  /** Checks an element and reads its attributes. Returns the blocks that take its place, for a component that expands. */
+  const prepareElement = (node: MdNode, parentName: string | undefined): MdNode[] | undefined => {
     const name = node.name;
     if (!name) fail(page, node, 'fragments (<>…</>) have no use in plainnib pages. Leave out the empty tags.');
     const values: Props = {};
@@ -263,8 +269,13 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
     node.data = { ...node.data, props, copyProps };
     if (!isHtmlTag(name) && COMPONENTS[name]?.empty) {
       if ((node.children ?? []).length > 0) fail(page, node, `<${name}> holds nothing. Write it as <${name} … />.`);
+      const expand = COMPONENTS[name]?.expand;
+      if (expand) {
+        const at = where(page, node);
+        return expand(props, { page, at, position: node.position, files: check.files, warn: check.warn, fail: (message) => fail(page, node, message) });
+      }
       node.children = name === 'TypeTable' ? typeTable(node, props) : [schema(node, props)];
-      return;
+      return undefined;
     }
     prepareChildren(node, name);
     const holds = isHtmlTag(name) ? undefined : COMPONENTS[name]?.holds;
@@ -275,6 +286,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
         }
       }
     }
+    return undefined;
   };
 
   /** Where a value inside an attribute is written, as `file:line:column`, or the element's place. */
@@ -335,8 +347,13 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
         queue.unshift(...elements);
         continue;
       }
-      if (isElement(node)) prepareElement(node, parentName);
-      else if (node.children) prepareChildren(node, undefined);
+      if (isElement(node)) {
+        const blocks = prepareElement(node, parentName);
+        if (blocks) {
+          kept.push(...blocks);
+          continue;
+        }
+      } else if (node.children) prepareChildren(node, undefined);
       // A dropped comment can leave a space at either end of a paragraph, or leave it empty.
       if (node.type === 'paragraph' && node.children) {
         const first = node.children[0];
@@ -632,6 +649,8 @@ export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) =>
     const alert = node.data?.alert;
     if (alert) return [{ type: 'blockquote', children: [paragraph([strong(alert.label)]), ...all(node.children)] }];
     if (node.type === 'schemaView') return schemaViewMarkdown(node, all);
+    // An element a component made shows its copy, or else what it holds.
+    if (node.type === 'lgElement') return node.data?.copy ? all(node.data.copy) : all(node.children);
     // A code block's title goes on a line of its own above it, like a tab's label.
     const title = node.type === 'code' ? node.data?.code?.title : undefined;
     if (title) return [paragraph([strong(title)]), node];

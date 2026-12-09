@@ -9,6 +9,8 @@ export interface SchemaSource {
    * file, such as an MCP tool's `inputSchema`, that schema alone.
    */
   document: unknown;
+  /** What a `$ref` to the document's root calls it, when the document isn't the whole file. Default: the file's name. */
+  name?: string;
 }
 
 /** A `$ref` followed to its target. */
@@ -56,7 +58,7 @@ export function resolveRef(ref: string, from: SchemaSource, files: DataFiles | u
     const schema = pointTo(source.document, parts);
     if (schema === undefined) return { problem: `points to nothing in ${source.file}` };
     const key = `${source.file}#${parts.map((part) => `/${part.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('')}`;
-    return { schema, source, key, name: parts.at(-1) ?? fileName };
+    return { schema, source, key, name: parts.at(-1) ?? source.name ?? fileName };
   }
   const anchored = findAnchor(source.document, decoded);
   if (anchored === undefined) return { problem: `points to nothing in ${source.file}: no schema there has "$anchor": "${decoded}"` };

@@ -41,7 +41,7 @@ export class DataFiles {
    */
   locate(path: string, fromFile: string): Located {
     if (HAS_SCHEME.test(path) || path.startsWith('//')) {
-      return { problem: 'is a web address, and plainnib reads schemas only from the content folder' };
+      return { problem: 'is a web address, and plainnib reads these files only from the content folder' };
     }
     let decoded = path;
     try {

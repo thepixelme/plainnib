@@ -312,6 +312,21 @@ h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.25; letter-spacing: -0.015
 .schema-field:target > .schema-row, .schema-field:target > details > .schema-row, .schema:target > .schema-top { background: var(--accent-soft); }
 @media (prefers-reduced-motion: reduce) { .schema summary.schema-row::before { transition: none; } }
 
+/* MCP tools: a tool's title under its name, then its hints as pills. Each pill says what the hint
+   means in words, so colour only helps. */
+.prose :is(h2, h3) code { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.prose :is(h2, h3) + .mcp-tool-title { margin-top: -0.3em; }
+.prose .mcp-tool-title { color: var(--muted); }
+.prose .mcp-tool-title strong { font-weight: 500; }
+.prose .mcp-hints { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; list-style: none; }
+.prose .mcp-hints > li { margin: 0; }
+.mcp-hint { --c: var(--muted); padding: 0 9px; border: 1px solid color-mix(in srgb, var(--c) 35%, var(--border)); border-radius: 999px; background: color-mix(in srgb, var(--c) 8%, var(--bg)); color: var(--c); font: 500 13px/24px var(--font); }
+.mcp-hint-read-only { --c: light-dark(#15803d, #4ade80); }
+.mcp-hint-changes { --c: light-dark(#b45309, #fbbf24); }
+.mcp-hint-destructive { --c: light-dark(#b91c1c, #f87171); }
+/* In place of what a component couldn't show, such as a file it couldn't read. */
+.prose .placeholder { color: var(--muted); font-style: italic; }
+
 /* Code blocks: a title, line numbers, marked lines and words, and a copy button. Each line is a
    row of a grid, so a marked line's colour spans the block even when it scrolls sideways. */
 :root {

@@ -55,6 +55,14 @@ export interface NodeData {
   schemaField?: SchemaFieldFacts;
   schemaFact?: { label: string };
   schemaChoice?: { label: string };
+  /**
+   * An element (`el`) made before the Markdown copy is written: the copy shows these nodes in its
+   * place. Without it, the copy shows the element's children. Links in it aren't resolved, so a
+   * copy holds only plain words.
+   */
+  copy?: MdNode[];
+  /** A heading a component made (see `src/markdown/expand.ts`). Its id moves past ids set by hand instead of clashing. */
+  made?: boolean;
 }
 
 /** A field of a `<TypeTable>`, apart from its description. */

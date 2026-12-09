@@ -120,7 +120,9 @@ export class MarkdownRenderer {
     walk(tree, (node) => {
       if (node.type === 'heading') {
         const text = mdText(node);
-        const id = slug(text);
+        let id = slug(text);
+        // A heading a component made, such as an MCP tool's, moves past ids set by hand as it moves past repeats.
+        if (node.data?.made) while (idsByHand.has(id)) id = slug(text);
         const taken = idsByHand.get(id);
         if (taken) {
           throw new Error(
