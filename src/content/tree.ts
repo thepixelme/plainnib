@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { compareTitles, humanize } from '../util.ts';
+import { compareTitles, humanize, isScriptUrl } from '../util.ts';
 import { isGroupFolder, META_FILE, type Content, type Page } from './load.ts';
 
 /** An icon from `_meta.json` or frontmatter: text such as an emoji, or an image in the content folder. */
@@ -141,6 +141,10 @@ export function buildTree(content: Content): SiteTree {
       const link = /^\[([^\]]+)\]\((\S+)\)$/.exec(entry);
       if (link) {
         const href = link[2] ?? '';
+        if (isScriptUrl(href)) {
+          warn(`${where}: the link "${link[1]}" is a javascript: link, which would run code, so it is left out.`);
+          continue;
+        }
         const external = /^[a-z][a-z\d+.-]*:/i.test(href);
         if (!external && !href.startsWith('/')) {
           warn(`${where}: the link "${entry}" needs a full address, or a path starting with /.`);

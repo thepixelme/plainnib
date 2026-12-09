@@ -64,3 +64,13 @@ export function encodePath(path: string): string {
 export function compareTitles(a: string, b: string): number {
   return a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
 }
+
+/**
+ * Whether following this address would run code: a `javascript:` address in any case. Browsers
+ * ignore spaces and control characters before it, and tabs and line breaks inside it, so this does too.
+ * Pass the address as the browser sees it, with any HTML character references already decoded.
+ */
+export function isScriptUrl(url: string): boolean {
+  const seen = url.replace(/[\t\n\r]/g, '').replace(/^[\u0000- ]+/, '');
+  return /^javascript:/i.test(seen);
+}

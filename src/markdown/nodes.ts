@@ -17,6 +17,8 @@ export interface MdNode {
   alt?: string | null;
   depth?: number;
   lang?: string | null;
+  /** What follows the language on a code fence's first line. */
+  meta?: string | null;
   ordered?: boolean;
   spread?: boolean;
   /** The tag name of an MDX element; `null` for a fragment (`<>`). */
@@ -38,6 +40,33 @@ export interface NodeData {
   copyProps?: Props;
   /** A GitHub alert (`> [!NOTE]`), turned into a callout. */
   alert?: { type: CalloutType; label: string };
+  /** A code block, read: its code as shown, its title and its marks. */
+  code?: CodeBlock;
+  /** A tab set made from code blocks rather than written as `<Tabs>`. */
+  codeTabs?: boolean;
+  /** A link that would run code (`javascript:`), so it is left out. */
+  refused?: boolean;
+}
+
+/** What `[!code …]` marks asked for on one line. */
+export interface LineMarks {
+  highlight?: boolean;
+  add?: boolean;
+  remove?: boolean;
+  focus?: boolean;
+  /** Words marked in the line. */
+  words?: string[];
+}
+
+/** A code block as shown: the code with its marks taken out, and what the fence and the marks asked for. */
+export interface CodeBlock {
+  lang: string;
+  code: string;
+  title?: string;
+  /** The number of the first line, when the lines are numbered. */
+  lineNumbers?: number;
+  /** The marks on each line; the first line is 0. Lines without marks may be missing. */
+  lines: LineMarks[];
 }
 
 export type CalloutType = 'info' | 'idea' | 'warn' | 'error' | 'success';

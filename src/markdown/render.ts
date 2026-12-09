@@ -1,12 +1,13 @@
 import { gfmToMarkdown } from 'mdast-util-gfm';
-import { toMarkdown } from 'mdast-util-to-markdown';
+import { toMarkdown, type Options as ToMarkdownOptions } from 'mdast-util-to-markdown';
 import rehypeStringify from 'rehype-stringify';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
 import type { Page } from '../content/load.ts';
-import { createSlugger } from '../util.ts';
+import { createSlugger, isScriptUrl } from '../util.ts';
+import { prepareCode } from './code.ts';
 import { CodeHighlighter } from './highlight.ts';
 import { resolveLink, rewriteHtmlLinks, type LinkTargets, type ResolvedLink } from './links.ts';
 import { componentsToHtml, componentsToMarkdown, markAlerts, parseMdx, prepareMdx } from './mdx.ts';
@@ -53,11 +54,19 @@ export interface ExternalLink extends LinkPlace {
   url: string;
 }
 
+export interface RenderOptions {
+  /** Give every code block a button that copies its code. Default: true. */
+  codeCopy?: boolean;
+}
+
 interface Edit {
   start: number;
   end: number;
   text: string;
 }
+
+/** How the Markdown copies are written out. */
+const TO_MARKDOWN: ToMarkdownOptions = { extensions: [gfmToMarkdown()], bullet: '-', rule: '-', listItemIndent: 'one' };
 
 /**
  * Turns a page's Markdown or MDX into HTML, its table of contents, search sections and a clean
@@ -69,7 +78,12 @@ export class MarkdownRenderer {
   #html = unified().use(remarkRehype, { allowDangerousHtml: true }).use(rehypeStringify, { allowDangerousHtml: true });
   #code = new CodeHighlighter();
 
-  async render(page: Page, targets: LinkTargets, warn: (message: string) => void): Promise<RenderedPage> {
+  async render(
+    page: Page,
+    targets: LinkTargets,
+    warn: (message: string) => void,
+    options: RenderOptions = {},
+  ): Promise<RenderedPage> {
     const body = page.body;
     const mdx = page.format === 'mdx';
     const anchors: AnchorLink[] = [];
@@ -93,6 +107,7 @@ export class MarkdownRenderer {
     };
     const tree = mdx ? parseMdx(page) : (this.#parser.parse(body) as unknown as MdNode);
     const idsByHand = mdx ? prepareMdx(tree, { page, targets, warn, noteLink }) : new Map<string, string>();
+    const codeRuns = prepareCode(tree, page, warn);
     const slug = createSlugger();
     const toc: TocHeading[] = [];
     const ids = new Set<string>();
@@ -117,6 +132,14 @@ export class MarkdownRenderer {
         const resolved = resolveLink(node.url, page.file, targets);
         noteLink(node.url, resolved, `${page.file}:${lineOf(node)}`);
         if (!resolved) return;
+        if (resolved.refused) {
+          // Not linked in the page, and only the words are kept in the Markdown copy.
+          const property = node.type === 'image' ? 'src' : 'href';
+          node.data = { ...node.data, refused: true, hProperties: { ...node.data?.hProperties, [property]: null } };
+          const edit = refusedEdit(node, body);
+          if (edit) edits.push(edit);
+          return;
+        }
         const edit = urlEdit(node, body, resolved.markdown);
         if (edit) edits.push(edit);
         node.url = resolved.html;
@@ -136,20 +159,18 @@ export class MarkdownRenderer {
     });
 
     markAlerts(tree);
-    let sections: PageSection[];
+    // Search reads the page as its Markdown copy has it: tabs labelled, titles on their own line.
+    const copy = structuredClone(tree);
+    componentsToMarkdown(copy, (node) => this.#fragment(node));
+    const sections = splitSections(copy);
     let markdown: string;
     if (mdx) {
-      const copy = structuredClone(tree);
-      componentsToMarkdown(copy, (node) => this.#fragment(node));
-      sections = splitSections(copy);
-      markdown = toMarkdown(copy as never, {
-        extensions: [gfmToMarkdown()],
-        bullet: '-',
-        rule: '-',
-        listItemIndent: 'one',
-      });
+      markdown = toMarkdown(copy as never, TO_MARKDOWN);
     } else {
-      sections = splitSections(tree);
+      // A code block whose words, marks or tabs change it is written out again; the rest of the source stays.
+      for (const run of codeRuns) {
+        if (run.changed) edits.push({ start: run.start, end: run.end, text: this.#codeMarkdown(run.node, body, run.start) });
+      }
       markdown = body;
       for (const edit of edits.sort((a, b) => b.start - a.start)) {
         markdown = markdown.slice(0, edit.start) + edit.text + markdown.slice(edit.end);
@@ -159,9 +180,10 @@ export class MarkdownRenderer {
     markdown = `# ${page.title}\n\n${lead}${markdown.trim()}\n`;
     componentsToHtml(tree);
 
-    await this.#code.prepare(code.map((node) => node.lang ?? ''));
+    await this.#code.prepare(code.map((node) => node.data?.code?.lang ?? node.lang ?? ''));
     for (const node of code) {
-      const html = await this.#code.toHtml(node.value ?? '', node.lang ?? '');
+      const block = node.data?.code ?? { lang: node.lang ?? '', code: node.value ?? '', lines: [] };
+      const html = await this.#code.toHtml(block, { copy: options.codeCopy !== false });
       node.type = 'html';
       node.value = html;
     }
@@ -171,6 +193,22 @@ export class MarkdownRenderer {
     const html = this.#html.stringify(hast as never);
     const pageIds = new Set([...html.matchAll(/\sid="([^"]*)"/g)].map((match) => decodeEntities(match[1] ?? '')));
     return { html, toc, sections, markdown, ids: pageIds, anchors, external };
+  }
+
+  /**
+   * A code block or tab set as Markdown, for a `.md` page's copy. Inside a list or a quote, the
+   * lines after the first get the same lead the block's first line had.
+   */
+  #codeMarkdown(node: MdNode, body: string, start: number): string {
+    const root: MdNode = { type: 'root', children: [structuredClone(node)] };
+    componentsToMarkdown(root, (element) => this.#fragment(element));
+    const lineStart = body.lastIndexOf('\n', start - 1) + 1;
+    const lead = body.slice(lineStart, start).replace(/[^>\s]/g, ' ');
+    return toMarkdown(root as never, TO_MARKDOWN)
+      .trimEnd()
+      .split('\n')
+      .map((line, i) => (i === 0 ? line : line === '' ? lead.trimEnd() : lead + line))
+      .join('\n');
   }
 
   /** One element as HTML, for kept HTML tags in an MDX page's Markdown copy. */
@@ -198,6 +236,23 @@ function urlEdit(node: MdNode, body: string, replacement: string): Edit | undefi
 }
 
 /**
+ * For a link that would run code, the edit that keeps only its words in a `.md` page's copy:
+ * `[words](javascript:…)` becomes `words`, an image its alt text, and a definition gets no address.
+ */
+function refusedEdit(node: MdNode, body: string): Edit | undefined {
+  const start = node.position?.start.offset;
+  const end = node.position?.end.offset;
+  if (start === undefined || end === undefined) return undefined;
+  if (node.type === 'definition') return urlEdit(node, body, '<>');
+  const slice = body.slice(start, end);
+  const close = slice.lastIndexOf('](');
+  if (node.type === 'link' && slice.startsWith('[') && close !== -1) return { start, end, text: slice.slice(1, close) };
+  if (node.type === 'link' && slice.startsWith('<')) return { start, end, text: slice.slice(1, -1) };
+  if (node.type === 'image' && slice.startsWith('![') && close !== -1) return { start, end, text: slice.slice(2, close) };
+  return undefined;
+}
+
+/**
  * One section per heading, plus one for the text before the first heading. Headings inside
  * quotes, lists and components split the page too.
  */
@@ -222,8 +277,19 @@ function splitSections(tree: MdNode): PageSection[] {
   return sections.filter((section) => section.heading || section.text);
 }
 
-/** Adds a link to each heading and wraps tables so they scroll sideways on narrow screens. */
+/** Attributes that hold an address, as rehype names them. */
+const URL_PROPERTIES = new Set(['href', 'src', 'action', 'formAction', 'formaction', 'xLinkHref', 'poster', 'cite']);
+
+/**
+ * Adds a link to each heading, wraps tables so they scroll sideways on narrow screens, and takes
+ * out any `javascript:` address left, such as one a reference link got from its definition.
+ */
 function decorate(tree: HastNode, ids: Set<string>): void {
+  walk(tree, (node) => {
+    for (const [key, value] of Object.entries(node.properties ?? {})) {
+      if (URL_PROPERTIES.has(key) && typeof value === 'string' && isScriptUrl(value)) delete node.properties?.[key];
+    }
+  });
   walk(tree, (node) => {
     const children = node.children;
     const isWrap = (node.properties?.className as string[] | undefined)?.includes('table-wrap');

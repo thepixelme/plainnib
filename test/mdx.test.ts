@@ -142,3 +142,18 @@ test('attribute values can be text, numbers, true or false, a bare name, and lis
   assert.match(html, /data-value="b" data-selected=""/);
   assert.match(html, /<details class="files-folder" open>/);
 });
+
+test('javascript: links in tags and components are left out, with a warning', async () => {
+  const site = await buildPage(
+    `${FRONT}<a href="javascript:alert(1)">a</a> [b](javascript:x)\n\n<Cards>\n<Card title="C" href=" JavaScript:void(0)">c</Card>\n</Cards>\n`,
+  );
+  const refused = 'has a javascript: link, which would run code, so it is not linked';
+  assert.deepEqual(site.warnings, [`page.mdx:5:1: <a> ${refused}.`, `page.mdx:8:1: the card ${refused}.`, `page.mdx:5 ${refused}`]);
+  const html = String(site.files.get('page/index.html')?.data);
+  assert.match(html, /<p><a>a<\/a> <a>b<\/a><\/p>/);
+  assert.match(html, /<div class="card"><p class="card-title">C<\/p>/, 'the card is no longer a link');
+  assert.doesNotMatch(html, /javascript/i);
+  const copy = String(site.files.get('page.md')?.data);
+  assert.match(copy, /<a>a<\/a> b\n/);
+  assert.match(copy, /- \*\*C\*\*: c\n/);
+});

@@ -255,6 +255,60 @@ h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.25; letter-spacing: -0.015
 .files-children { margin-left: 15px; padding-left: 8px; border-left: 1px solid var(--border); }
 @media (prefers-reduced-motion: reduce) { .accordion > summary::after { transition: none; } }
 
+/* Code blocks: a title, line numbers, marked lines and words, and a copy button. Each line is a
+   row of a grid, so a marked line's colour spans the block even when it scrolls sideways. */
+:root {
+  --code-mark: color-mix(in srgb, var(--accent) 12%, transparent);
+  --code-add: light-dark(#15803d, #4ade80);
+  --code-remove: light-dark(#b91c1c, #f87171);
+  --icon-copy: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='11' height='11' rx='2'/%3E%3Cpath d='M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1'/%3E%3C/svg%3E");
+  --icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+.prose .code-block { position: relative; margin: 1em 0; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--code-bg); }
+.prose .code-block pre { margin: 0; padding: 14px 0; border: 0; border-radius: 0; }
+.prose .code-block pre:focus-visible { outline-offset: -2px; }
+.code-block code { display: grid; width: max-content; min-width: 100%; }
+.code-block .line { position: relative; min-height: 1.6em; min-height: 1lh; padding: 0 16px; }
+.code-title { margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--bg-soft); color: var(--muted); font: 13px/1.5 var(--mono); overflow-wrap: anywhere; }
+.code-block:has(> .code-copy:not([hidden])) .code-title { padding-right: 48px; }
+/* Without a title the button sits over the code, so lines leave room for it at their end. */
+.code-block:not(:has(> .code-title)):has(> .code-copy:not([hidden])) .line { padding-right: 48px; }
+
+.code-block .line-numbers code { counter-reset: line var(--line-start, 0); }
+.code-block .line-numbers .line::before { counter-increment: line; content: counter(line); display: inline-block; width: calc(var(--line-digits, 2) * 1ch); margin-right: 16px; color: var(--muted); text-align: right; user-select: none; }
+
+.code-block .line.highlighted { background: var(--code-mark); box-shadow: inset 2px 0 var(--accent); }
+.code-block .line.added { background: color-mix(in srgb, var(--code-add) 13%, transparent); box-shadow: inset 2px 0 var(--code-add); }
+.code-block .line.removed { background: color-mix(in srgb, var(--code-remove) 12%, transparent); box-shadow: inset 2px 0 var(--code-remove); }
+/* A sign in the left padding, so added and removed lines don't rely on colour alone. */
+.code-block .line:is(.added, .removed)::after { position: absolute; top: 0; left: 5px; font-weight: 600; user-select: none; }
+.code-block .line.added::after { content: "+"; color: var(--code-add); }
+.code-block .line.removed::after { content: "−"; color: var(--code-remove); }
+.code-block .marked-word { border-radius: 3px; background: var(--code-mark); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+/* Focus: the other lines fade until the reader points at the block or moves into it. */
+.code-block .has-focus .line { transition: opacity 0.2s; }
+.code-block .has-focus .line:not(.focused) { opacity: 0.4; }
+.code-block:is(:hover, :focus-within) .has-focus .line { opacity: 1; }
+
+.code-copy { position: absolute; top: 4px; right: 6px; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); color: var(--muted); cursor: pointer; opacity: 0; transition: opacity 0.15s; }
+.code-copy[hidden] { display: none; }
+.code-copy::before { content: ""; width: 15px; height: 15px; background: currentColor; -webkit-mask: var(--icon-copy) center / contain no-repeat; mask: var(--icon-copy) center / contain no-repeat; }
+.code-copy[data-copied] { color: var(--code-add); }
+.code-copy[data-copied]::before { -webkit-mask-image: var(--icon-check); mask-image: var(--icon-check); }
+.code-copy:hover { color: var(--fg); }
+.code-block:is(:hover, :focus-within) .code-copy, .code-copy[data-copied], .code-title ~ .code-copy { opacity: 1; }
+.code-title ~ .code-copy { border-color: transparent; background: none; }
+@media (hover: none) { .code-copy { opacity: 1; } }
+
+/* Code tabs: the block fills its tab. */
+.code-tabs { background: var(--code-bg); }
+.code-tabs .tab-panel { padding: 0; }
+.prose .code-tabs .code-block { margin: 0; border: 0; border-radius: 0; }
+.prose .code-tabs .tab-label { margin: 0; padding: 10px 16px 0; }
+@media (prefers-reduced-motion: reduce) {
+  .code-block .has-focus .line, .code-copy { transition: none; }
+}
+
 /* Table of contents */
 .toc-title { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
 .toc-list { margin: 0; padding: 0; border-left: 1px solid var(--border); font-size: 13.5px; line-height: 1.4; list-style: none; }

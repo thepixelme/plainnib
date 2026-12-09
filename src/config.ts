@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { encodePath } from './util.ts';
+import { encodePath, isScriptUrl } from './util.ts';
 
 export const CONFIG_FILE = 'plainnib.json';
 
@@ -45,6 +45,8 @@ export interface SiteConfig {
   lastUpdated: boolean;
   /** Show "Copy Markdown" and the "Open in" links by each page's title. Default: true. */
   pageActions: boolean;
+  /** Give every code block a button that copies its code. Default: true. */
+  codeCopy: boolean;
 }
 
 const STRING_FIELDS = ['title', 'description', 'url', 'github'] as const;
@@ -69,7 +71,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
       throw new Error(`${CONFIG_FILE}: "${key}" must be a string.`);
     }
   }
-  for (const key of ['credit', 'lastUpdated', 'pageActions'] as const) {
+  for (const key of ['credit', 'lastUpdated', 'pageActions', 'codeCopy'] as const) {
     if (input[key] !== undefined && typeof input[key] !== 'boolean') {
       throw new Error(`${CONFIG_FILE}: "${key}" must be true or false.`);
     }
@@ -91,9 +93,15 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     credit: (input.credit as boolean | undefined) ?? true,
     lastUpdated: (input.lastUpdated as boolean | undefined) ?? false,
     pageActions: (input.pageActions as boolean | undefined) ?? true,
+    codeCopy: (input.codeCopy as boolean | undefined) ?? true,
   };
   if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');
   if (input.banner !== undefined) config.banner = readBanner(input.banner);
+  // These links are on every page, so one that would run code stops the build.
+  const links = [...config.links.map((link) => link.href), config.banner?.href, config.github];
+  if (links.some((href) => href !== undefined && isScriptUrl(href))) {
+    throw new Error(`${CONFIG_FILE}: a link in the settings is a javascript: link, which would run code. Use a web address or a path.`);
+  }
   if (input.theme !== undefined) {
     if (typeof input.theme !== 'object' || input.theme === null || Array.isArray(input.theme)) {
       throw new Error(`${CONFIG_FILE}: "theme" must be an object, such as {"accent": "#0b6bcb"}.`);

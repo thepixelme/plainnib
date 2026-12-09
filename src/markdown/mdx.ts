@@ -180,7 +180,10 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
         copyProps[key] = value;
         if (key === 'href' || key === 'src') {
           const resolved = linkProp(value, node, `<${name}>`);
-          if (resolved) {
+          if (resolved?.refused) {
+            delete props[key];
+            delete copyProps[key];
+          } else if (resolved) {
             props[key] = resolved.html;
             copyProps[key] = resolved.markdown;
           }
@@ -223,14 +226,19 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
       Object.assign(copyProps, props);
       if (name === 'Card') {
         const href = linkProp(props.href, node, 'the card');
-        if (href) {
+        if (href?.refused) {
+          delete props.href;
+          delete copyProps.href;
+        } else if (href) {
           props.href = href.html;
           copyProps.href = href.markdown;
         }
         if (typeof props.icon === 'string' && IMAGE_PATH.test(props.icon)) {
           const icon = linkProp(props.icon, node, 'the card icon');
-          props.iconSrc = icon?.html ?? props.icon;
-          props.iconMask = /\.svg$/i.test(props.icon) && !/\.color\.svg$/i.test(props.icon);
+          if (!icon?.refused) {
+            props.iconSrc = icon?.html ?? props.icon;
+            props.iconMask = /\.svg$/i.test(props.icon) && !/\.color\.svg$/i.test(props.icon);
+          }
           delete props.icon;
         }
       }
@@ -430,7 +438,11 @@ export function componentsToHtml(tree: MdNode): void {
         );
         return el(
           'div',
-          { className: ['tabs'], dataGroupId: props.groupId, dataPersist: props.persist === true ? '' : undefined },
+          {
+            className: node.data?.codeTabs ? ['tabs', 'code-tabs'] : ['tabs'],
+            dataGroupId: props.groupId,
+            dataPersist: props.persist === true ? '' : undefined,
+          },
           [el('div', { className: ['tab-list'] }, buttons), ...panels],
           node,
         );
@@ -482,6 +494,16 @@ export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) =>
   const convert = (node: MdNode): MdNode[] => {
     const alert = node.data?.alert;
     if (alert) return [{ type: 'blockquote', children: [paragraph([strong(alert.label)]), ...all(node.children)] }];
+    // A code block's title goes on a line of its own above it, like a tab's label.
+    const title = node.type === 'code' ? node.data?.code?.title : undefined;
+    if (title) return [paragraph([strong(title)]), node];
+    // A link that would run code keeps its words and loses its address.
+    if (node.data?.refused) {
+      if (node.type === 'link') return all(node.children);
+      if (node.type === 'image') return node.alt ? [text(node.alt)] : [];
+      node.url = '';
+      return [node];
+    }
     if (!isElement(node)) {
       if (node.data?.copyUrl !== undefined) node.url = node.data.copyUrl;
       if (node.children) node.children = all(node.children);

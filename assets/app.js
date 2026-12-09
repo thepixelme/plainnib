@@ -1,7 +1,7 @@
 // @ts-check
 // plainnib browser script: the theme switch, the banner, the menu drawer, tabs, the table of
-// contents that follows the reader, "Copy Markdown", and search. Every part is optional: without it,
-// pages still read fine.
+// contents that follows the reader, "Copy Markdown", the code blocks' copy buttons, and search.
+// Every part is optional: without it, pages still read fine.
 
 const root = document.documentElement;
 const base = root.dataset.base || '/';
@@ -18,6 +18,7 @@ setupTabs();
 setupReveal();
 setupToc();
 setupCopyMarkdown();
+setupCodeCopy();
 setupSearch();
 
 function setupTheme() {
@@ -90,7 +91,8 @@ function setupDrawer() {
 
 /**
  * Tab groups: arrow keys move between tabs, as the accessibility pattern for tabs expects. Groups
- * with the same `groupId` switch together, and `persist` remembers the choice.
+ * with the same `groupId` switch together, and `persist` remembers the choice. Code tabs with a
+ * `tab-group` are built with `persist`, so their choice is always remembered.
  */
 function setupTabs() {
   const groups = /** @type {HTMLElement[]} */ ([...document.querySelectorAll('.tabs')]);
@@ -281,6 +283,35 @@ function setupCopyMarkdown() {
       clearTimeout(timer);
       timer = setTimeout(() => {
         label.textContent = 'Copy Markdown';
+      }, 2000);
+    });
+  }
+}
+
+/** Each code block's button copies its code as shown. It is hidden until this script shows it. */
+function setupCodeCopy() {
+  if (!navigator.clipboard) return;
+  for (const button of document.querySelectorAll('[data-code-copy]')) {
+    const code = button.parentElement?.querySelector('pre code');
+    const label = button.querySelector('span');
+    if (!(button instanceof HTMLButtonElement) || !code || !label) continue;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      let copied = true;
+      try {
+        // Line numbers are drawn by CSS, so the text holds only the code.
+        await navigator.clipboard.writeText(code.textContent ?? '');
+      } catch {
+        copied = false;
+      }
+      label.textContent = copied ? 'Copied' : "Couldn't copy";
+      button.toggleAttribute('data-copied', copied);
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        label.textContent = 'Copy code';
+        button.removeAttribute('data-copied');
       }, 2000);
     });
   }

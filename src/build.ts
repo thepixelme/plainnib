@@ -122,16 +122,18 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const externalLinks: ExternalLink[] = navLinks.filter((link) => isWeb(link.url));
   try {
     for (const page of ordered) {
-      const rendered = await renderer.render(page, targets, (message) => warnings.push(message));
+      const rendered = await renderer.render(page, targets, (message) => warnings.push(message), {
+        codeCopy: config.codeCopy,
+      });
       idsByPath.set(page.path, rendered.ids);
       anchors.push(...rendered.anchors);
       externalLinks.push(...rendered.external);
       const lastUpdated = dates.get(page.file);
       // A home page's buttons are checked like any other link in the page.
-      const actions = page.actions.map((action) => {
+      const actions = page.actions.flatMap((action) => {
         const resolved = resolveLink(action.href, page.file, targets);
         if (resolved?.broken) warnings.push(`${page.file}: a button ${resolved.broken}.`);
-        return { text: action.text, href: resolved?.html ?? action.href };
+        return resolved?.refused ? [] : [{ text: action.text, href: resolved?.html ?? action.href }];
       });
       const inSidebar = sequenceOf(page);
       const position = inSidebar.indexOf(page);

@@ -166,3 +166,10 @@ test('--strict makes build and check fail on any warning; a missing url is only 
   assert.equal(checked.code, 1);
   assert.match(checked.stdout, /1 page: 1 warning\. Links to other sites: 0 fine, 0 broken, 0 not checked\./);
 });
+
+test('--strict fails on a javascript: link', async () => {
+  const dir = await site({ 'index.md': '# Home\n\n[Run](javascript:alert(1))\n' });
+  const failed = await run(['build', dir, '--out', join(dir, 'dist'), '--strict']);
+  assert.equal(failed.code, 1);
+  assert.match(failed.stderr, /warning: index\.md:3 has a javascript: link, which would run code, so it is not linked/);
+});

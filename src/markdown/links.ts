@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import type { SiteUrls } from '../config.ts';
 import type { Page } from '../content/load.ts';
+import { isScriptUrl } from '../util.ts';
 
 /** What a link can point to: the site's pages and other files. */
 export interface LinkTargets {
@@ -24,7 +25,12 @@ export interface ResolvedLink {
   page?: Page;
   /** The part after `#`, decoded, when there is one. */
   fragment?: string;
+  /** Set when following the link would run code (`javascript:`), so it is left out. `broken` says why. */
+  refused?: boolean;
 }
+
+/** Why a `javascript:` link is left out, worded to follow `file:line`. */
+export const SCRIPT_LINK = 'has a javascript: link, which would run code, so it is not linked';
 
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 
@@ -34,8 +40,10 @@ const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
  * site root, because a page's URL (`/guides/setup/`) is one level deeper than its file.
  * A link starting with `/` is read from the content folder's root, so it keeps working under a sub-path.
  * Returns nothing for links that need no change: full URLs, `//host` links and `#fragments`.
+ * A `javascript:` link comes back `refused`, for the caller to leave out.
  */
 export function resolveLink(url: string, fromFile: string, targets: LinkTargets): ResolvedLink | undefined {
+  if (isScriptUrl(url)) return { html: '', markdown: '', refused: true, broken: SCRIPT_LINK };
   if (url === '' || url.startsWith('#') || url.startsWith('//') || HAS_SCHEME.test(url)) return undefined;
   const cut = url.search(/[?#]/);
   const rawPath = cut === -1 ? url : url.slice(0, cut);
@@ -88,9 +96,12 @@ export function resolveLink(url: string, fromFile: string, targets: LinkTargets)
   return result;
 }
 
+/** Attributes that hold an address. Only `href` and `src` are resolved; the others are checked for `javascript:`. */
+const HTML_LINK = /(\s)((?:xlink:)?href|src|action|formaction)(\s*=\s*)(?:(["'])([^]*?)\4|([^\s"'=<>`]+))/gi;
+
 /**
  * Rewrites relative `href` and `src` attributes in a piece of raw HTML. `onLink` hears of every
- * link, so it can be checked.
+ * link, so it can be checked. An attribute holding a `javascript:` address is taken out.
  */
 export function rewriteHtmlLinks(
   html: string,
@@ -99,10 +110,44 @@ export function rewriteHtmlLinks(
   pick: 'html' | 'markdown',
   onLink: (url: string, resolved: ResolvedLink | undefined) => void = () => {},
 ): string {
-  return html.replace(/(\s(?:href|src)\s*=\s*)(["'])(.*?)\2/gi, (whole, start: string, quote: string, value: string) => {
-    const resolved = resolveLink(value, fromFile, targets);
-    onLink(value, resolved);
-    if (!resolved) return whole;
-    return `${start}${quote}${resolved[pick]}${quote}`;
+  return html.replace(
+    HTML_LINK,
+    (whole, space: string, name: string, equals: string, quote: string | undefined, quoted: string | undefined, bare: string | undefined) => {
+      const value = quoted ?? bare ?? '';
+      // The browser reads character references before the address, so `&#106;avascript:` counts too.
+      if (isScriptUrl(decodeReferences(value))) {
+        onLink(value, { html: '', markdown: '', refused: true, broken: SCRIPT_LINK });
+        return '';
+      }
+      if (!/^(?:href|src)$/i.test(name)) return whole;
+      const resolved = resolveLink(value, fromFile, targets);
+      onLink(value, resolved);
+      if (!resolved) return whole;
+      const q = quote ?? '"';
+      return `${space}${name}${equals}${q}${resolved[pick]}${q}`;
+    },
+  );
+}
+
+const NAMED_REFERENCES: Record<string, string> = {
+  amp: '&',
+  quot: '"',
+  lt: '<',
+  gt: '>',
+  apos: "'",
+  colon: ':',
+  Tab: '\t',
+  NewLine: '\n',
+};
+
+/**
+ * Decodes the character references in an HTML attribute value that can spell out an address:
+ * numeric ones, with or without the `;` (browsers accept both), and the few named ones that matter.
+ */
+export function decodeReferences(value: string): string {
+  return value.replace(/&(?:#x([\da-f]+);?|#(\d+);?|([a-z]+);)/gi, (whole, hex?: string, decimal?: string, name?: string) => {
+    if (name !== undefined) return NAMED_REFERENCES[name] ?? NAMED_REFERENCES[name.toLowerCase()] ?? whole;
+    const code = hex !== undefined ? Number.parseInt(hex, 16) : Number(decimal);
+    return Number.isFinite(code) && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
   });
 }
