@@ -88,6 +88,24 @@ test('links to other sites are gathered from pages, settings and folder files, w
   );
 });
 
+test('site paths in the settings and folder files are checked against the files the build makes', async () => {
+  const dir = await site({
+    'plainnib.json': JSON.stringify({
+      links: [{ text: 'Gone', href: '/nope/' }, { text: 'For AI', href: '/llms.txt' }],
+      banner: { text: 'Hi', href: '/guides/a/#top' },
+    }),
+    '_meta.json': JSON.stringify({ pages: ['index', 'guides', '[Old](/old/)', '[Logo](/img/logo.svg)'] }),
+    'index.md': '# Home\n',
+    'guides/a.md': '# A\n',
+    'img/logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+  });
+  const build = await buildSite(dir);
+  assert.deepEqual(build.warnings.sort(), [
+    '_meta.json links to /old/, but there is no such page or file.',
+    'plainnib.json links to /nope/, but there is no such page or file.',
+  ]);
+});
+
 test('only 404 and 410 are broken; HEAD falls back to GET, redirects are followed, the rest is unchecked', async () => {
   const link = (path: string) => ({ url: `${base}${path}`, where: 'index.md:1' });
   const results = await checkLinks(

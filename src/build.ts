@@ -118,7 +118,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const searchDocs: SearchDoc[] = [];
   const idsByPath = new Map<string, Set<string>>();
   const anchors: AnchorLink[] = [];
-  const externalLinks: ExternalLink[] = [...settingsLinks(config), ...folderLinks(tree)];
+  const navLinks = [...settingsLinks(config), ...folderLinks(tree)];
+  const externalLinks: ExternalLink[] = navLinks.filter((link) => isWeb(link.url));
   try {
     for (const page of ordered) {
       const rendered = await renderer.render(page, targets, (message) => warnings.push(message));
@@ -210,6 +211,21 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     generated(section.file, { data: buildLlmsFull(config, urls, llmsPages, section) });
   }
 
+  // Header, banner and folder-file links are site paths such as `/status/`; check them against every file made.
+  for (const link of navLinks) {
+    if (!link.url.startsWith('/') || link.url.startsWith('//')) continue;
+    let path = link.url.replace(/[?#].*$/, '');
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // Check it as written.
+    }
+    path = path.replace(/^\/+|\/+$/g, '');
+    if (!files.has(path) && !files.has(path ? `${path}/index.html` : 'index.html')) {
+      warnings.push(`${link.where} links to ${link.url}, but there is no such page or file.`);
+    }
+  }
+
   if (!config.url && !options.dev) {
     notes.push(
       'plainnib.json has no "url", so llms.txt, llms-full.txt and the Markdown copies use paths instead of full URLs.',
@@ -220,17 +236,17 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
 
 const isWeb = (url: string) => /^https?:\/\//i.test(url);
 
-/** Links to other sites in the settings: header links and the banner. */
+/** Links in the settings: header links, the banner and GitHub. */
 function settingsLinks(config: SiteConfig): ExternalLink[] {
   const hrefs = [...config.links.map((link) => link.href), config.banner?.href, config.github];
-  return hrefs.filter((href): href is string => !!href && isWeb(href)).map((url) => ({ url, where: CONFIG_FILE }));
+  return hrefs.filter((href): href is string => !!href).map((url) => ({ url, where: CONFIG_FILE }));
 }
 
-/** Links to other sites in `_meta.json` files. */
+/** Links in `_meta.json` files. */
 function folderLinks(folder: TreeFolder): ExternalLink[] {
   return folder.children.flatMap((node) => {
     if (node.type === 'folder') return folderLinks(node);
-    if (node.type !== 'link' || !isWeb(node.href)) return [];
+    if (node.type !== 'link') return [];
     return [{ url: node.href, where: `${folder.path ? `${folder.path}/` : ''}_meta.json` }];
   });
 }
