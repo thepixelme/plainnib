@@ -14,3 +14,9 @@ Decisions that shape the project, newest last. Each entry says what was decided 
 - **The MCP HTTP endpoint uses the SDK's `createMcpHandler`**, with no session state, so it answers both the current and the 2025 protocol revisions. Under a sub-path it lives at `<sub-path>/mcp`.
 - **Links that start with `/` are read from the content folder's root**, so they keep working when a site moves under a sub-path.
 - **`build` only replaces an output folder that is empty or holds an earlier build**, so a wrong `--out` can't delete someone's files.
+
+## 2026-12-09
+
+- **Phase 2a plan approved** ([docs/PLAN-2A.md](docs/PLAN-2A.md)). New dependencies are added only when they are the newest release and well maintained: recent work in their repository, issues being closed, no deprecation and no known security problems.
+- **MDX is parsed, never run.** `remark-mdx` reads the syntax; our own templates render the built-in components. `.md` files stay plain Markdown.
+- **Markdown copies of MDX pages are written out from the parsed page** with `mdast-util-to-markdown` and `mdast-util-gfm` (already installed through `remark-gfm`), so components become plain Markdown for AI tools and search.
