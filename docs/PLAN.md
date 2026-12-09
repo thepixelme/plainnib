@@ -1,6 +1,6 @@
 # plainnib: plan for phase 1
 
-Status: approved 2026-12-08; phase 1 is being built.
+Status: approved 2026-12-08. Phase 1 done 2026-12-08: every check below passed, including Claude Code listing, reading and searching the docs over stdio, HTTP and URL mode.
 
 plainnib turns a folder of Markdown files into a documentation website. It has an MCP server built in, so AI agents (Claude, ChatGPT, Cursor and others) can list, read and search the docs. MIT licence.
 
