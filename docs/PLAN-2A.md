@@ -224,10 +224,11 @@ Borrowed: Fumadocs documents a tag filter for its search, with one tag per page,
 
   It refuses a folder that isn't empty.
 - `npm create plainnib`, as PLAN.md lists it, needs a second npm package: a few lines that call `init`. It's added when plainnib is first published. Both names were free on npm on 2026-12-10.
-- Deploy setup: the host for the first real site isn't chosen yet. It is decided before step 7, and steps 1 to 6 don't depend on it.
-  - GitHub Pages is free but serves files only. There's no `/mcp` endpoint and no Markdown on request, and agents use URL mode instead.
-  - A host that also runs small server functions, such as Cloudflare, Netlify or Vercel, adds the `/mcp` endpoint.
-  - The docs get a deploy page covering GitHub Pages and the chosen host.
+- Deploy setup (decided 2026-12-09): guides for any static host, for GitHub Pages and for Vercel.
+  - Any static host: build with `--strict`, upload `dist`, and what the host must serve. Agents use URL mode.
+  - GitHub Pages is free for public repositories but serves files only. A workflow rebuilds and publishes the site on every push. There's no `/mcp` endpoint and no Markdown on request, and agents use URL mode instead.
+  - Vercel also runs small functions, so the site serves the `/mcp` endpoint: `api/mcp.js` calls `createDocsMcpHandler({ site: 'dist' })`, and `vercel.json` ships the page list, search index and Markdown copies with it.
+  - Markdown on request on Vercel would need routing middleware and Vercel's `@vercel/functions` package in each user's project. Not in 2a; agents use the `.md` addresses.
 - Borrowed: a starter command. Ours: `init` inside the main package, with no questions asked.
 
 ## Stack change

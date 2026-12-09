@@ -78,7 +78,7 @@ const mcp = createDocsMcpHandler({ site: 'https://docs.example.com' });
 export default { fetch: (request) => mcp.fetch(request) };
 ```
 
-`site` is your site's address, or a built folder shipped with the function. Agents then connect to that endpoint:
+`site` is your site's address, or a built folder shipped with the function. [Vercel](../deploy/vercel.md) has a complete setup. Agents then connect to that endpoint:
 
 ```bash
 claude mcp add --transport http my-docs https://docs.example.com/mcp

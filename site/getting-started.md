@@ -53,10 +53,10 @@ All the settings are optional. [Settings](reference/settings.md) lists them all.
 npx plainnib build docs
 ```
 
-The site is written to `dist/`. Upload that folder to any static host. To check the built site first, run `npx plainnib serve`.
+The site is written to `dist/`. To check the built site first, run `npx plainnib serve`.
 
 Broken links are printed as warnings. Add `--strict` to stop instead, and run `npx plainnib check docs` to check the links to other sites too; see [Checking links](guides/checking-links.md).
 
-## Publish on GitHub Pages
+## Put it online
 
-GitHub Pages serves a project at `https://<user>.github.io/<repo>/`. Set `url` to that address and plainnib makes every link work under the `/<repo>/` sub-path. The build also writes a `.nojekyll` file, which GitHub Pages needs to serve the `_plainnib/` folder.
+Upload `dist/` to any static host. [Deploying](deploy/index.md) explains what a host needs, with step-by-step guides for [GitHub Pages](deploy/github-pages.md), which rebuilds the site on every push, and [Vercel](deploy/vercel.md), which also serves the MCP endpoint at `/mcp`.

@@ -22,7 +22,7 @@ npx plainnib build docs    # write the site to dist/
 - Dark mode, and a layout that works on a phone.
 - `llms.txt`, `llms-full.txt` (for the whole site and for each section) and a Markdown copy of every page, with buttons to copy a page or open it in ChatGPT or Claude.
 - An MCP server with `list_pages`, `read_page` and `search_docs` (which can be limited to one section), over stdio (`plainnib mcp`) or HTTP (`plainnib serve`, or `createDocsMcpHandler` on any host that runs functions). It also works against a site already online: `plainnib mcp https://docs.example.com`.
-- Sites that work under a sub-path, such as GitHub Pages project sites.
+- Runs on any static host, including under a sub-path, with guides for [GitHub Pages](site/deploy/github-pages.md) and for [Vercel](site/deploy/vercel.md), where the site also serves the MCP endpoint at `/mcp`.
 
 Settings, all optional, go in `plainnib.json` next to your pages:
 
