@@ -1,0 +1,355 @@
+openapi: 3.1.0
+info:
+  title: Shop API
+  version: 2.1.0
+  summary: Orders and payments.
+  description: The shop's API. <script>alert(1)</script>
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://{region}.shop.example/{base}
+    description: Production <b>servers</b>
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+        description: Where your data lives.
+      base:
+        default: v2
+  - url: /v2
+    description: The same host as these docs
+tags:
+  - name: Orders
+    description: Everything about orders.
+  - name: Payments
+  - name: Unused
+security:
+  - bearer: []
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      summary: List orders
+      tags: [Orders]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: 'common.yaml#/components/parameters/Cursor'
+        - name: status
+          in: query
+          required: true
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [open, paid]
+          example: [open, paid]
+        - name: filter
+          in: query
+          required: true
+          style: deepObject
+          explode: true
+          schema:
+            type: object
+            properties:
+              customer:
+                type: string
+                example: c 1
+        - name: tags
+          in: query
+          style: pipeDelimited
+          explode: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: X-Request-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Accept
+          in: header
+          schema:
+            type: string
+        - name: session
+          in: cookie
+          required: true
+          schema:
+            type: string
+          example: abc
+        - name: legacy
+          in: query
+          deprecated: true
+          schema:
+            type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/OrderList'
+        default:
+          $ref: 'common.yaml#/components/responses/Error'
+    post:
+      operationId: createOrder
+      summary: Create an order
+      tags: [Orders]
+      security:
+        - apiKeyHeader: []
+        - oauth: ['orders:write']
+      requestBody:
+        $ref: '#/components/requestBodies/NewOrder'
+      responses:
+        '201':
+          description: Created.
+          headers:
+            Location:
+              description: The new order's address.
+              schema:
+                type: string
+                format: uri
+            Content-Type:
+              schema:
+                type: string
+            X-Rate-Limit:
+              $ref: '#/components/headers/RateLimit'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        4XX:
+          description: Something was wrong.
+        '400':
+          description: Bad request.
+  /orders/{id}:
+    parameters:
+      - name: id
+        in: path
+        description: The order's id.
+        schema:
+          type: string
+        example: ord_1
+      - name: verbose
+        in: query
+        schema:
+          type: boolean
+    get:
+      operationId: getOrder
+      summary: Get an order
+      tags: [Orders, Payments]
+      parameters:
+        - name: verbose
+          in: query
+          description: Overrides the path's.
+          schema:
+            type: integer
+      security:
+        - apiKeyQuery: []
+      responses:
+        '200':
+          description: The order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+              examples:
+                paid:
+                  $ref: '#/components/examples/PaidOrder'
+    delete:
+      summary: Delete an order
+      tags: [Orders]
+      deprecated: true
+      security: []
+      responses:
+        '204':
+          description: Deleted.
+  /orders/{id}/receipt:
+    $ref: 'common.yaml#/receiptPath'
+  /payments:
+    post:
+      operationId: pay
+      summary: Pay
+      tags: [Payments]
+      security:
+        - basic: []
+        - apiKeyCookie: []
+      servers:
+        - url: https://pay.shop.example
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount:
+                  type: integer
+                  minimum: 1
+                note:
+                  type: string
+                items:
+                  type: array
+                  items:
+                    type: string
+            example:
+              amount: 5
+              note: "it's paid; rm -rf ~"
+              items: [a, b]
+      responses:
+        '200':
+          description: Paid.
+  /avatars:
+    put:
+      summary: Upload an avatar
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+                  readOnly: true
+                name:
+                  type: string
+                  example: Me
+                avatar:
+                  type: string
+                  contentMediaType: image/png
+                meta:
+                  type: object
+                  properties:
+                    size:
+                      type: integer
+      responses:
+        '200':
+          description: Stored.
+  /health:
+    get:
+      summary: Health
+      security:
+        - mtls: []
+        - openid: []
+        - missing: []
+      responses:
+        '200':
+          description: Fine.
+webhooks:
+  orderPaid:
+    post:
+      operationId: orderPaid
+      summary: An order was paid
+      tags: [Orders]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Order'
+      responses:
+        '200':
+          description: Received.
+  newsletter:
+    post:
+      summary: Newsletter sent
+      responses:
+        '200':
+          description: Received.
+components:
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      description: At most this many.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+  requestBodies:
+    NewOrder:
+      description: The order to make.
+      required: true
+      content:
+        application/xml:
+          schema:
+            $ref: '#/components/schemas/NewOrder'
+        application/json:
+          schema:
+            $ref: '#/components/schemas/NewOrder'
+  responses:
+    OrderList:
+      description: The orders.
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/Order'
+  headers:
+    RateLimit:
+      description: Requests left.
+      schema:
+        type: integer
+  examples:
+    PaidOrder:
+      summary: A paid order
+      value:
+        id: ord_1
+        status: paid
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    basic:
+      type: http
+      scheme: basic
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    apiKeyQuery:
+      type: apiKey
+      in: query
+      name: api_key
+    apiKeyCookie:
+      type: apiKey
+      in: cookie
+      name: key
+    oauth:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://shop.example/oauth/authorize
+          tokenUrl: https://shop.example/oauth/token
+          scopes:
+            orders:write: Change orders.
+    openid:
+      type: openIdConnect
+      openIdConnectUrl: https://shop.example/.well-known/openid-configuration
+    mtls:
+      type: mutualTLS
+  schemas:
+    Order:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          readOnly: true
+        status:
+          type: string
+          enum: [open, paid]
+        lines:
+          type: array
+          items:
+            $ref: 'common.yaml#/components/schemas/Line'
+        parent:
+          $ref: '#/components/schemas/Order'
+    NewOrder:
+      allOf:
+        - $ref: '#/components/schemas/Order'
+        - type: object
+          properties:
+            note:
+              type: string

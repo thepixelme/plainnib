@@ -1,0 +1,63 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Legacy API", "version": 1 },
+  "servers": [
+    { "url": "http://localhost:{port}/api", "variables": { "port": { "default": "8080" } } }
+  ],
+  "security": [{ "key": [] }],
+  "paths": {
+    "/pets/{petId}": {
+      "get": {
+        "operationId": "getPet",
+        "tags": ["pets"],
+        "parameters": [
+          { "name": "petId", "in": "path", "required": true, "style": "label", "schema": { "type": "integer", "format": "int64" } },
+          { "name": "fields", "in": "query", "required": true, "explode": false, "schema": { "type": "array", "items": { "type": "string" } }, "example": ["name", "tag"] },
+          {
+            "name": "near",
+            "in": "query",
+            "required": true,
+            "content": { "application/json": { "schema": { "type": "object" }, "example": { "lat": 1 } } }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A pet.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Pet" } } }
+          }
+        }
+      }
+    },
+    "/pets": {
+      "post": {
+        "operationId": "addPet",
+        "tags": ["pets"],
+        "security": [{ "token": [] }],
+        "requestBody": {
+          "content": { "multipart/form-data": { "schema": { "$ref": "#/components/schemas/Pet" } } }
+        },
+        "responses": { "201": { "description": "Added." } }
+      }
+    }
+  },
+  "webhooks": {
+    "notRead": { "post": { "responses": { "200": { "description": "Webhooks are 3.1 only." } } } }
+  },
+  "components": {
+    "securitySchemes": {
+      "key": { "type": "apiKey", "in": "header", "name": "X-Key" },
+      "token": { "$ref": "common.yaml#/securitySchemes/token" }
+    },
+    "schemas": {
+      "Pet": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string" },
+          "tag": { "type": "string", "nullable": true },
+          "photo": { "type": "string", "format": "binary" }
+        }
+      }
+    }
+  }
+}

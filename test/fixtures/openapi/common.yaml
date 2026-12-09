@@ -1,0 +1,55 @@
+# Parts the shop and legacy files share, to test $refs to another file.
+components:
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: Where the last page ended.
+      schema:
+        $ref: '#/components/schemas/Cursor'
+  responses:
+    Error:
+      description: Something went wrong.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Cursor:
+      type: string
+    Line:
+      type: object
+      properties:
+        sku:
+          type: string
+          example: ABC
+        quantity:
+          type: integer
+          minimum: 1
+    Problem:
+      type: object
+      properties:
+        title:
+          type: string
+securitySchemes:
+  token:
+    type: http
+    scheme: bearer
+receiptPath:
+  get:
+    operationId: getReceipt
+    summary: Get a receipt
+    parameters:
+      - name: id
+        in: path
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Cursor'
+    responses:
+      '200':
+        description: The receipt.
+        content:
+          application/pdf:
+            schema:
+              type: string
+              format: binary
