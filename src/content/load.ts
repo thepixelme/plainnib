@@ -1,0 +1,152 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { join, relative, resolve, sep } from 'node:path';
+import { parse as parseYaml } from 'yaml';
+import { CONFIG_FILE } from '../config.ts';
+import { humanize } from '../util.ts';
+
+export const META_FILE = '_meta.json';
+
+export interface Page {
+  /** Path of the Markdown file, relative to the content folder, with `/` separators. */
+  file: string;
+  /** URL path relative to the site root, without slashes at either end. `''` is the home page. */
+  path: string;
+  title: string;
+  description: string;
+  /** Markdown after the frontmatter, and without a leading `#` title taken as the page title. */
+  body: string;
+}
+
+export interface FolderMeta {
+  title?: string;
+  pages?: string[];
+}
+
+export interface Content {
+  root: string;
+  pages: Page[];
+  /** Other files (images and the like), relative paths with `/` separators. */
+  assets: string[];
+  /** `_meta.json` of each folder, keyed by folder path (`''` for the root). */
+  metas: Map<string, FolderMeta>;
+  warnings: string[];
+}
+
+export interface LoadOptions {
+  /** Absolute paths to skip, such as an output folder inside the content folder. */
+  ignore?: string[];
+}
+
+/** Reads a content folder: every `.md` file becomes a page, other files are kept as assets. */
+export async function loadContent(folder: string, options: LoadOptions = {}): Promise<Content> {
+  const root = resolve(folder);
+  const ignore = new Set((options.ignore ?? []).map((path) => resolve(path)));
+  const content: Content = { root, pages: [], assets: [], metas: new Map(), warnings: [] };
+  const byPath = new Map<string, string>();
+
+  async function walk(dir: string): Promise<void> {
+    const entries = await readdir(dir, { withFileTypes: true });
+    entries.sort((a, b) => (a.name < b.name ? -1 : 1));
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      const full = join(dir, entry.name);
+      if (ignore.has(full)) continue;
+      const rel = relative(root, full).split(sep).join('/');
+      if (entry.isDirectory()) {
+        await walk(full);
+      } else if (entry.isFile()) {
+        if (rel === CONFIG_FILE) continue;
+        if (entry.name === META_FILE) {
+          const folderPath = rel.slice(0, -META_FILE.length).replace(/\/$/, '');
+          content.metas.set(folderPath, await readMeta(full, rel));
+        } else if (entry.name.toLowerCase().endsWith('.md')) {
+          const page = parsePage(rel, await readFile(full, 'utf8'));
+          if (!page) continue;
+          const clash = byPath.get(page.path);
+          if (clash !== undefined) {
+            throw new Error(`${clash} and ${rel} would both be the page at /${page.path}. Rename one of them.`);
+          }
+          byPath.set(page.path, rel);
+          content.pages.push(page);
+        } else {
+          content.assets.push(rel);
+        }
+      }
+    }
+  }
+
+  await walk(root);
+  return content;
+}
+
+async function readMeta(file: string, rel: string): Promise<FolderMeta> {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await readFile(file, 'utf8'));
+  } catch (error) {
+    throw new Error(`${rel} is not valid JSON: ${(error as Error).message}`);
+  }
+  const meta = raw as Record<string, unknown>;
+  if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) {
+    throw new Error(`${rel} must hold a JSON object.`);
+  }
+  if (meta.title !== undefined && typeof meta.title !== 'string') {
+    throw new Error(`${rel}: "title" must be a string.`);
+  }
+  if (meta.pages !== undefined && !(Array.isArray(meta.pages) && meta.pages.every((p) => typeof p === 'string'))) {
+    throw new Error(`${rel}: "pages" must be a list of names.`);
+  }
+  return { title: meta.title as string | undefined, pages: meta.pages as string[] | undefined };
+}
+
+/** Splits frontmatter from Markdown and works out the page's URL path and title. Returns nothing for drafts. */
+export function parsePage(file: string, source: string): Page | undefined {
+  let text = source.replace(/^﻿/, '');
+  let data: Record<string, unknown> = {};
+  const fm = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+  if (fm) {
+    let parsed: unknown;
+    try {
+      parsed = parseYaml(fm[1] ?? '');
+    } catch (error) {
+      throw new Error(`${file}: the frontmatter is not valid YAML: ${(error as Error).message}`);
+    }
+    if (parsed !== null && parsed !== undefined) {
+      if (typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error(`${file}: the frontmatter must be a set of "key: value" lines.`);
+      }
+      data = parsed as Record<string, unknown>;
+    }
+    text = text.slice(fm[0].length);
+  }
+  if (data.draft === true) return undefined;
+  for (const key of ['title', 'description'] as const) {
+    if (data[key] !== undefined && typeof data[key] !== 'string') {
+      throw new Error(`${file}: "${key}" in the frontmatter must be text.`);
+    }
+  }
+
+  let title = data.title as string | undefined;
+  if (title === undefined) {
+    const heading = /^(?:[ \t]*\r?\n)*[ \t]{0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/.exec(text);
+    if (heading?.[1]) {
+      title = heading[1].trim();
+      text = text.slice(heading[0].length);
+    }
+  }
+
+  const withoutExt = file.replace(/\.md$/i, '');
+  const segments = withoutExt.split('/');
+  const name = segments.at(-1) ?? '';
+  const isIndex = name.toLowerCase() === 'index';
+  if (isIndex) segments.pop();
+  const fallbackTitle = isIndex ? (segments.length > 0 ? humanize(segments.at(-1) ?? '') : 'Home') : humanize(name);
+
+  return {
+    file,
+    path: segments.join('/'),
+    title: title ?? fallbackTitle,
+    description: (data.description as string | undefined) ?? '',
+    body: text,
+  };
+}
