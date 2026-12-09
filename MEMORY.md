@@ -1,0 +1,16 @@
+# Decision log
+
+Decisions that shape the project, newest last. Each entry says what was decided and why.
+
+## 2026-12-08
+
+- **No framework, ever required.** plainnib works without Next.js or any other framework. Users get a command that turns a Markdown folder into a static site plus an MCP server, hosted anywhere. Add-ons for Next.js, React Router, TanStack Start, Waku, Astro and a Vite plugin are not planned. Why: contributors should be able to clone, install and test without learning a framework, and users should be able to host their docs anywhere.
+- **Not planned:** a web editor (content is Markdown in the repo) and an AI chat or assistant.
+- **Stack for phase 1** (measured in [docs/PLAN.md](docs/PLAN.md)): Node 26 LTS, TypeScript 7, remark for Markdown (MDX builds on it later), Shiki at build time, MiniSearch with one index shared by the site and the MCP server, the official MCP SDK v2, `yaml` for frontmatter, our own HTML templates and dev server.
+- **Folder order files are named `_meta.json`** and support a `"..."` rest marker. The idea comes from Fumadocs' `meta.json`.
+- **The npm package compiles to `lib/`**, so that `dist/` stays free for built sites.
+- **Credit:** generated sites show "Built with plainnib" in the footer by default; `"credit": false` turns it off.
+- **Build output is versioned.** `_plainnib/pages.json` and `_plainnib/search.json` carry `"version": 1`; the MCP server refuses other versions and asks for a rebuild.
+- **The MCP HTTP endpoint uses the SDK's `createMcpHandler`**, with no session state, so it answers both the current and the 2025 protocol revisions. Under a sub-path it lives at `<sub-path>/mcp`.
+- **Links that start with `/` are read from the content folder's root**, so they keep working when a site moves under a sub-path.
+- **`build` only replaces an output folder that is empty or holds an earlier build**, so a wrong `--out` can't delete someone's files.
