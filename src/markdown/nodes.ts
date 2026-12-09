@@ -4,8 +4,8 @@
  */
 
 export interface Position {
-  start: { offset?: number };
-  end: { offset?: number };
+  start: { offset?: number; line?: number; column?: number };
+  end: { offset?: number; line?: number; column?: number };
 }
 
 export interface MdNode {
@@ -13,11 +13,52 @@ export interface MdNode {
   children?: MdNode[];
   value?: string;
   url?: string;
+  title?: string | null;
   alt?: string | null;
   depth?: number;
   lang?: string | null;
+  ordered?: boolean;
+  spread?: boolean;
+  /** The tag name of an MDX element; `null` for a fragment (`<>`). */
+  name?: string | null;
+  attributes?: MdxAttribute[];
   position?: Position;
-  data?: { hProperties?: Record<string, unknown> };
+  data?: NodeData;
+}
+
+export interface NodeData {
+  hName?: string;
+  hProperties?: Record<string, unknown>;
+  /** MDX: the parsed JavaScript of an expression (`{…}`), never run. */
+  estree?: { body: EsNode[] };
+  /** The link as the Markdown copy writes it. */
+  copyUrl?: string;
+  /** MDX elements: attribute values for the page and for the Markdown copy. */
+  props?: Props;
+  copyProps?: Props;
+  /** A GitHub alert (`> [!NOTE]`), turned into a callout. */
+  alert?: { type: CalloutType; label: string };
+}
+
+export type CalloutType = 'info' | 'idea' | 'warn' | 'error' | 'success';
+export type PropValue = string | number | boolean | string[];
+export type Props = Record<string, PropValue>;
+
+export interface MdxAttribute {
+  type: string;
+  name?: string;
+  value?: string | null | { type: string; value: string; data?: NodeData };
+  position?: Position;
+}
+
+/** The few fields of the JavaScript syntax tree that attribute values can use. */
+export interface EsNode {
+  type: string;
+  value?: unknown;
+  expression?: EsNode;
+  elements?: (EsNode | null)[];
+  expressions?: EsNode[];
+  quasis?: { value: { cooked?: string | null } }[];
 }
 
 export interface HastNode {

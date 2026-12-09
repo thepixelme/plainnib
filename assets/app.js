@@ -1,15 +1,20 @@
 // @ts-check
-// plainnib browser script: the theme switch, the menu drawer, the table of contents
-// that follows the reader, and search. Every part is optional: without it, pages still read fine.
+// plainnib browser script: the theme switch, the banner, the menu drawer, tabs, the table of
+// contents that follows the reader, and search. Every part is optional: without it, pages still read fine.
 
 const root = document.documentElement;
 const base = root.dataset.base || '/';
 const THEME_KEY = 'plainnib-theme';
 const BANNER_KEY = 'plainnib-banner';
+const TABS_KEY = 'plainnib-tabs:';
+/** Shows a tab panel; set up by setupTabs. @type {(panel: HTMLElement) => void} */
+let revealTab = () => {};
 
 setupTheme();
 setupBanner();
 setupDrawer();
+setupTabs();
+setupReveal();
 setupToc();
 setupSearch();
 
@@ -81,6 +86,134 @@ function setupDrawer() {
   });
 }
 
+/**
+ * Tab groups: arrow keys move between tabs, as the accessibility pattern for tabs expects. Groups
+ * with the same `groupId` switch together, and `persist` remembers the choice.
+ */
+function setupTabs() {
+  const groups = /** @type {HTMLElement[]} */ ([...document.querySelectorAll('.tabs')]);
+  /** @param {HTMLElement} group */
+  const partsOf = (group) => ({
+    buttons: /** @type {HTMLButtonElement[]} */ ([...group.querySelectorAll(':scope > .tab-list > button')]),
+    panels: /** @type {HTMLElement[]} */ ([...group.querySelectorAll(':scope > .tab-panel')]),
+  });
+  /**
+   * @param {HTMLElement} group
+   * @param {number} index
+   */
+  const show = (group, index) => {
+    const { buttons, panels } = partsOf(group);
+    buttons.forEach((button, i) => {
+      button.setAttribute('aria-selected', String(i === index));
+      button.tabIndex = i === index ? 0 : -1;
+    });
+    panels.forEach((panel, i) => {
+      panel.hidden = i !== index;
+      panel.toggleAttribute('data-selected', i === index);
+    });
+  };
+  /**
+   * Shows the tab with this label in every group of the same id.
+   * @param {string} id
+   * @param {string} value
+   */
+  const showEverywhere = (id, value) => {
+    for (const other of groups) {
+      if (other.dataset.groupId !== id) continue;
+      const at = partsOf(other).panels.findIndex((panel) => panel.dataset.value === value);
+      if (at !== -1) show(other, at);
+    }
+  };
+
+  for (const group of groups) {
+    const { buttons, panels } = partsOf(group);
+    group.querySelector(':scope > .tab-list')?.setAttribute('role', 'tablist');
+    panels.forEach((panel, i) => {
+      panel.setAttribute('role', 'tabpanel');
+      panel.tabIndex = 0;
+      const button = buttons[i];
+      if (button) panel.setAttribute('aria-labelledby', button.id);
+    });
+    buttons.forEach((button, i) => {
+      button.setAttribute('role', 'tab');
+      button.addEventListener('click', () => {
+        const id = group.dataset.groupId;
+        const value = panels[i]?.dataset.value ?? '';
+        if (!id) return show(group, i);
+        showEverywhere(id, value);
+        if (group.hasAttribute('data-persist')) {
+          try {
+            localStorage.setItem(TABS_KEY + id, value);
+          } catch {
+            // Storage can be blocked; the choice then lasts for this page only.
+          }
+        }
+      });
+      button.addEventListener('keydown', (event) => {
+        const last = buttons.length - 1;
+        const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: last }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        const target = buttons[(next + buttons.length) % buttons.length];
+        target?.focus();
+        target?.click();
+      });
+    });
+    show(group, Math.max(0, panels.findIndex((panel) => panel.hasAttribute('data-selected'))));
+  }
+  for (const id of new Set(groups.filter((g) => g.hasAttribute('data-persist')).map((g) => g.dataset.groupId))) {
+    if (!id) continue;
+    let saved = null;
+    try {
+      saved = localStorage.getItem(TABS_KEY + id);
+    } catch {
+      // Nothing saved can be read; keep the page's choice.
+    }
+    if (saved !== null) showEverywhere(id, saved);
+  }
+  revealTab = (panel) => {
+    const group = panel.parentElement;
+    if (!(group instanceof HTMLElement)) return;
+    const at = partsOf(group).panels.indexOf(panel);
+    if (at === -1) return;
+    const id = group.dataset.groupId;
+    if (id) showEverywhere(id, panel.dataset.value ?? '');
+    else show(group, at);
+  };
+}
+
+/** When the address points inside a closed tab or accordion, opens it first. */
+function setupReveal() {
+  const reveal = () => {
+    let id = '';
+    try {
+      id = decodeURIComponent(location.hash.slice(1));
+    } catch {
+      return;
+    }
+    const target = id && document.getElementById(id);
+    if (!target) return;
+    let opened = false;
+    for (let node = /** @type {HTMLElement | null} */ (target); node; node = node.parentElement) {
+      if (node instanceof HTMLDetailsElement && !node.open && node.closest('.content')) {
+        node.open = true;
+        opened = true;
+      } else if (node.classList.contains('tab-panel') && node.hidden) {
+        revealTab(node);
+        opened = true;
+      }
+    }
+    if (opened) target.scrollIntoView();
+  };
+  addEventListener('hashchange', reveal);
+  // A click on a link to the address already shown changes nothing, so no hashchange comes.
+  document.addEventListener('click', (event) => {
+    const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
+    if (link instanceof HTMLAnchorElement && link.hash === location.hash) reveal();
+  });
+  reveal();
+}
+
 function setupToc() {
   const links = /** @type {HTMLAnchorElement[]} */ ([...document.querySelectorAll('.toc-list a')]);
   if (links.length === 0) return;
@@ -92,6 +225,7 @@ function setupToc() {
     const top = (document.querySelector('.topbar')?.getBoundingClientRect().height ?? 0) + 24;
     let active = headings[0];
     for (const heading of headings) {
+      if (heading.getClientRects().length === 0) continue; // inside a closed tab or accordion
       if (heading.getBoundingClientRect().top <= top) active = heading;
       else break;
     }

@@ -25,7 +25,7 @@ export interface ResolvedLink {
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 
 /**
- * Resolves a link written in `fromFile`. Links to `.md` files become page links (and links to
+ * Resolves a link written in `fromFile`. Links to `.md` and `.mdx` files become page links (and links to
  * the Markdown copies, for the copies). Relative links to other files become links from the
  * site root, because a page's URL (`/guides/setup/`) is one level deeper than its file.
  * A link starting with `/` is read from the content folder's root, so it keeps working under a sub-path.
@@ -53,7 +53,7 @@ export function resolveLink(url: string, fromFile: string, targets: LinkTargets)
   target = target.replace(/\/+$/, '');
   const { urls } = targets;
 
-  if (/\.md$/i.test(target)) {
+  if (/\.mdx?$/i.test(target)) {
     const page = targets.byFile.get(target);
     if (!page) {
       return { html: url, markdown: url, broken: `links to ${path}, but there is no such page (or it is a draft)` };

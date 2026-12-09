@@ -5,6 +5,8 @@ import { CONFIG_FILE, readLinks, type NavLink } from '../config.ts';
 import { humanize } from '../util.ts';
 
 export const META_FILE = '_meta.json';
+/** Files that become pages. */
+export const PAGE_FILE = /\.mdx?$/i;
 
 export interface Page {
   /** Path of the Markdown file, relative to the content folder, with `/` separators. */
@@ -19,8 +21,12 @@ export interface Page {
   layout: 'docs' | 'home';
   /** Buttons under the title of a home page, as written in the frontmatter. */
   actions: NavLink[];
+  /** `mdx` for `.mdx` files, which can use the built-in components. */
+  format: 'md' | 'mdx';
   /** Markdown after the frontmatter, and without a leading `#` title taken as the page title. */
   body: string;
+  /** The line of the file where `body` starts, counted from 1, so messages can point into the file. */
+  bodyLine: number;
 }
 
 export interface FolderMeta {
@@ -51,7 +57,7 @@ export interface LoadOptions {
   ignore?: string[];
 }
 
-/** Reads a content folder: every `.md` file becomes a page, other files are kept as assets. */
+/** Reads a content folder: every `.md` and `.mdx` file becomes a page, other files are kept as assets. */
 export async function loadContent(folder: string, options: LoadOptions = {}): Promise<Content> {
   const root = resolve(folder);
   const ignore = new Set((options.ignore ?? []).map((path) => resolve(path)));
@@ -73,7 +79,7 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
         if (entry.name === META_FILE) {
           const folderPath = rel.slice(0, -META_FILE.length).replace(/\/$/, '');
           content.metas.set(folderPath, await readMeta(full, rel, (message) => content.warnings.push(message)));
-        } else if (entry.name.toLowerCase().endsWith('.md')) {
+        } else if (PAGE_FILE.test(entry.name)) {
           const page = parsePage(rel, await readFile(full, 'utf8'));
           if (!page) continue;
           const clash = byPath.get(page.path);
@@ -172,7 +178,7 @@ export function parsePage(file: string, source: string): Page | undefined {
     }
   }
 
-  const withoutExt = file.replace(/\.md$/i, '');
+  const withoutExt = file.replace(PAGE_FILE, '');
   const segments = withoutExt.split('/').filter((segment, i, all) => i === all.length - 1 || !isGroupFolder(segment));
   const name = segments.at(-1) ?? '';
   const isIndex = name.toLowerCase() === 'index';
@@ -187,6 +193,8 @@ export function parsePage(file: string, source: string): Page | undefined {
     icon: data.icon as string | undefined,
     layout: data.layout === 'home' ? 'home' : 'docs',
     actions,
+    format: /\.mdx$/i.test(file) ? 'mdx' : 'md',
     body: text,
+    bodyLine: source.slice(0, source.length - text.length).split('\n').length,
   };
 }

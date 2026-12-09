@@ -1,0 +1,81 @@
+---
+title: Components
+description: Every built-in component.
+---
+
+Intro with <kbd>Ctrl</kbd> and a [link](./status.md). {/* a comment */}
+
+<Callout type="warn" title="Careful">
+Read the [changelog](changelog.md) first.
+</Callout>
+
+<Callout>No title here.</Callout>
+
+> [!TIP]
+> Alerts work in MDX too.
+
+## Install
+
+<Tabs items={['npm', 'pnpm']} groupId="pm" persist>
+<Tab value="npm">
+
+### With npm
+
+Run `npm install`.
+
+</Tab>
+<Tab value="pnpm" id="pnpm-way">Run `pnpm add`.</Tab>
+</Tabs>
+
+<Tabs items={['npm', 'pnpm']} groupId="pm" defaultIndex={1}>
+  <Tab>npm again</Tab>
+  <Tab>pnpm again</Tab>
+</Tabs>
+
+## Next
+
+<Cards>
+<Card title="Status" href="./status.md" icon="⚡">
+See whether **everything** is up.
+</Card>
+<Card title="Help" href="/help/" icon="/img/help.svg" />
+<Card title="No link" icon="./developers/api.color.svg">Just text.</Card>
+</Cards>
+
+<Steps>
+<Step>
+
+### First
+
+Do this.
+
+</Step>
+<Step>
+
+### Second
+
+Then this.
+
+</Step>
+</Steps>
+
+<Accordions>
+<Accordion title="Why?" id="why">
+
+Because.
+
+</Accordion>
+<Accordion title="How?">How indeed.</Accordion>
+</Accordions>
+
+<Files>
+<Folder name="src" defaultOpen>
+<File name="index.ts" />
+<Folder name="lib">
+<File name="a.ts" />
+</Folder>
+</Folder>
+<File name="package.json" />
+</Files>
+
+<img src="img/help.svg" alt="Help icon" width="24" />

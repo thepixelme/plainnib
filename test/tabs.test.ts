@@ -40,6 +40,7 @@ test('the folder file supports separators, links, groups, "...folder", "!name" a
     '[Developers]',
     'link:Blog',
     'changelog',
+    'components',
   ]);
   const help = folder(tree, 'Help center');
   assert.deepEqual(names(help.children), ['help/faq/q1', 'help/faq/q2', 'help/billing', 'help/orders']);

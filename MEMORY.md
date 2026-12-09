@@ -20,3 +20,7 @@ Decisions that shape the project, newest last. Each entry says what was decided 
 - **Phase 2a plan approved** ([docs/PLAN-2A.md](docs/PLAN-2A.md)). New dependencies are added only when they are the newest release and well maintained: recent work in their repository, issues being closed, no deprecation and no known security problems.
 - **MDX is parsed, never run.** `remark-mdx` reads the syntax; our own templates render the built-in components. `.md` files stay plain Markdown.
 - **Markdown copies of MDX pages are written out from the parsed page** with `mdast-util-to-markdown` and `mdast-util-gfm` (already installed through `remark-gfm`), so components become plain Markdown for AI tools and search.
+- **A line holding only components is read as those components.** MDX reads `<Tab value="a">Text</Tab>` on one line as inline tags inside a paragraph; we treat it as if the tag were on lines of its own, as Fumadocs pages often write it.
+- **`<Accordions>` is `single` unless set**, as in Fumadocs: opening one closes the others.
+- **An attribute a component doesn't have is a warning, not an error**, so pages moved from Fumadocs with `className` and the like still build.
+- **Tabs are drawn by the build and made to work by the browser script.** The build marks the open tab, so the page doesn't jump when the script runs; without the script, every panel shows under its label.

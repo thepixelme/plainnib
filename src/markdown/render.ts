@@ -1,3 +1,5 @@
+import { gfmToMarkdown } from 'mdast-util-gfm';
+import { toMarkdown } from 'mdast-util-to-markdown';
 import rehypeStringify from 'rehype-stringify';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
@@ -7,6 +9,7 @@ import type { Page } from '../content/load.ts';
 import { createSlugger } from '../util.ts';
 import { CodeHighlighter } from './highlight.ts';
 import { resolveLink, rewriteHtmlLinks, type LinkTargets } from './links.ts';
+import { componentsToHtml, componentsToMarkdown, markAlerts, parseMdx, prepareMdx } from './mdx.ts';
 import { mdText, walk, type HastNode, type MdNode } from './nodes.ts';
 
 export interface TocHeading {
@@ -37,7 +40,11 @@ interface Edit {
   text: string;
 }
 
-/** Turns a page's Markdown into HTML, its table of contents, search sections and a clean Markdown copy. */
+/**
+ * Turns a page's Markdown or MDX into HTML, its table of contents, search sections and a clean
+ * Markdown copy. A `.md` page's copy is its source with links made full; an `.mdx` page's copy is
+ * written out from the page with its components turned into plain Markdown.
+ */
 export class MarkdownRenderer {
   #parser = unified().use(remarkParse).use(remarkGfm);
   #html = unified().use(remarkRehype, { allowDangerousHtml: true }).use(rehypeStringify, { allowDangerousHtml: true });
@@ -45,7 +52,9 @@ export class MarkdownRenderer {
 
   async render(page: Page, targets: LinkTargets, warn: (message: string) => void): Promise<RenderedPage> {
     const body = page.body;
-    const tree = this.#parser.parse(body) as unknown as MdNode;
+    const mdx = page.format === 'mdx';
+    const tree = mdx ? parseMdx(page) : (this.#parser.parse(body) as unknown as MdNode);
+    const idsByHand = mdx ? prepareMdx(tree, { page, targets, warn }) : new Map<string, string>();
     const slug = createSlugger();
     const toc: TocHeading[] = [];
     const ids = new Set<string>();
@@ -57,6 +66,14 @@ export class MarkdownRenderer {
       if (node.type === 'heading') {
         const text = mdText(node);
         const id = slug(text);
+        const taken = idsByHand.get(id);
+        if (taken) {
+          const line = (node.position?.start.line ?? 1) + page.bodyLine - 1;
+          throw new Error(
+            `${page.file}:${line}: the heading "${text}" gets the id "${id}", which is already used at ${taken}. ` +
+              'Change the heading or the other id.',
+          );
+        }
         ids.add(id);
         node.data = { ...node.data, hProperties: { ...node.data?.hProperties, id } };
         if (node.depth === 2 || node.depth === 3) toc.push({ depth: node.depth, id, text });
@@ -67,6 +84,7 @@ export class MarkdownRenderer {
         const edit = urlEdit(node, body, resolved.markdown);
         if (edit) edits.push(edit);
         node.url = resolved.html;
+        node.data = { ...node.data, copyUrl: resolved.markdown };
       } else if (node.type === 'html' && node.value) {
         const start = node.position?.start.offset;
         const end = node.position?.end.offset;
@@ -80,7 +98,29 @@ export class MarkdownRenderer {
       }
     });
 
-    const sections = splitSections(tree);
+    markAlerts(tree);
+    let sections: PageSection[];
+    let markdown: string;
+    if (mdx) {
+      const copy = structuredClone(tree);
+      componentsToMarkdown(copy, (node) => this.#fragment(node));
+      sections = splitSections(copy);
+      markdown = toMarkdown(copy as never, {
+        extensions: [gfmToMarkdown()],
+        bullet: '-',
+        rule: '-',
+        listItemIndent: 'one',
+      });
+    } else {
+      sections = splitSections(tree);
+      markdown = body;
+      for (const edit of edits.sort((a, b) => b.start - a.start)) {
+        markdown = markdown.slice(0, edit.start) + edit.text + markdown.slice(edit.end);
+      }
+    }
+    const lead = page.description ? `> ${page.description.replace(/\s*\n\s*/g, ' ')}\n\n` : '';
+    markdown = `# ${page.title}\n\n${lead}${markdown.trim()}\n`;
+    componentsToHtml(tree);
 
     await this.#code.prepare(code.map((node) => node.lang ?? ''));
     for (const node of code) {
@@ -92,15 +132,13 @@ export class MarkdownRenderer {
     const hast = (await this.#html.run(tree as never)) as unknown as HastNode;
     decorate(hast, ids);
     const html = this.#html.stringify(hast as never);
-
-    let markdown = body;
-    for (const edit of edits.sort((a, b) => b.start - a.start)) {
-      markdown = markdown.slice(0, edit.start) + edit.text + markdown.slice(edit.end);
-    }
-    const lead = page.description ? `> ${page.description.replace(/\s*\n\s*/g, ' ')}\n\n` : '';
-    markdown = `# ${page.title}\n\n${lead}${markdown.trim()}\n`;
-
     return { html, toc, sections, markdown };
+  }
+
+  /** One element as HTML, for kept HTML tags in an MDX page's Markdown copy. */
+  #fragment(node: MdNode): string {
+    const hast = this.#html.runSync({ type: 'root', children: [node] } as never);
+    return this.#html.stringify(hast);
   }
 
   async dispose(): Promise<void> {
@@ -121,19 +159,27 @@ function urlEdit(node: MdNode, body: string, replacement: string): Edit | undefi
   return { start: start + at, end: start + at + node.url.length, text: replacement };
 }
 
-/** One section per top-level heading, plus one for the text before the first heading. */
+/**
+ * One section per heading, plus one for the text before the first heading. Headings inside
+ * quotes, lists and components split the page too.
+ */
 function splitSections(tree: MdNode): PageSection[] {
   const sections: PageSection[] = [];
   let current: PageSection = { id: '', heading: '', text: '' };
-  for (const node of tree.children ?? []) {
+  const hasHeading = (node: MdNode): boolean =>
+    (node.children ?? []).some((child) => child.type === 'heading' || hasHeading(child));
+  const visit = (node: MdNode) => {
     if (node.type === 'heading') {
       sections.push(current);
       current = { id: String(node.data?.hProperties?.id ?? ''), heading: mdText(node), text: '' };
-    } else if (node.type !== 'definition') {
+    } else if (node.type !== 'definition' && !hasHeading(node)) {
       const text = mdText(node).replace(/\s+/g, ' ').trim();
       if (text) current.text = current.text ? `${current.text} ${text}` : text;
+    } else if (node.type !== 'definition') {
+      for (const child of node.children ?? []) visit(child);
     }
-  }
+  };
+  for (const node of tree.children ?? []) visit(node);
   sections.push(current);
   return sections.filter((section) => section.heading || section.text);
 }
