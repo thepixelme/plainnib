@@ -1,9 +1,9 @@
 ---
 title: AI agents
-description: llms.txt, Markdown copies, and the built-in MCP server.
+description: llms.txt, Markdown copies, the page buttons, and the built-in MCP server.
 ---
 
-plainnib makes your docs easy for AI tools to read, in three ways.
+plainnib makes your docs easy for AI tools to read, in four ways.
 
 ## llms.txt and Markdown copies
 
@@ -11,9 +11,21 @@ Every build writes:
 
 - `/llms.txt`: the site's title and description, then a list of pages, one section per top-level folder, following [llmstxt.org](https://llmstxt.org);
 - `/llms-full.txt`: every page in one file, in sidebar order;
+- an `llms-full.txt` for each top-level folder, such as `/guides/llms-full.txt`, with only that folder's pages, linked from `llms.txt`;
 - a Markdown copy of each page at its path plus `.md`: `/guides/setup/` has `/guides/setup.md`, and the home page has `/index.md`.
 
-Each HTML page points to its copy with `<link rel="alternate" type="text/markdown">`. With `url` set in [the settings](../reference/settings.md), these files use full URLs.
+Each HTML page points to its copy with `<link rel="alternate" type="text/markdown">`. With `url` set in [the settings](../reference/settings.md), these files use full URLs. [Components](components.mdx) in `.mdx` pages become plain Markdown in the copies.
+
+`plainnib dev` and `plainnib serve` also answer a page's own address with its Markdown copy when the request asks for Markdown first: when its `Accept` header ranks `text/markdown` above `text/html`, or lists Markdown without HTML. Static hosts can't do this, so agents should use the `.md` address there.
+
+## The page buttons
+
+Under each page's title:
+
+- **Copy Markdown** copies the page's Markdown copy, ready to paste into a chat. It needs JavaScript, so it is hidden without it.
+- **Open in ChatGPT** and **Open in Claude** open that app with a prompt asking it to read the page's Markdown copy. They only appear when `url` is set, since an app can't read a page that isn't on the web.
+
+Set `"pageActions": false` in the settings to remove all three.
 
 ## The MCP server
 
@@ -21,9 +33,11 @@ The [Model Context Protocol](https://modelcontextprotocol.io) lets an agent use 
 
 | Tool | Input | Returns |
 |---|---|---|
-| `list_pages` | none | every page's title, URL and description |
+| `list_pages` | none | every page's title, URL and description, under the title and folder name of its top-level folder, such as "Help center (`help`)" |
 | `read_page` | `url`: a page's URL or path | the page as Markdown, or close matches if there's no such page |
-| `search_docs` | `query`, and `limit` (1 to 20, default 8) | the best sections: title, heading, URL and a snippet |
+| `search_docs` | `query`; `limit` (1 to 20, default 8); `section`, a top-level folder name | the best sections: title, heading, URL and a snippet |
+
+With `section`, the search only looks in that folder, and `limit` counts only results from it. The tool's description lists the folder names, so an agent knows what it can pass, and an unknown name gets an answer listing them. A site built with an older version of plainnib has no sections in its search index; searching it by section asks you to rebuild it.
 
 The server only reads what the build wrote: the page list, the search index and the Markdown copies.
 

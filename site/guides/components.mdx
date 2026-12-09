@@ -1,0 +1,214 @@
+---
+title: Components
+description: Callouts, cards, steps, tabs, accordions and file trees, in .mdx pages.
+---
+
+A page whose file ends in `.mdx` can use the components on this page as well as everything Markdown does. `.md` pages stay plain Markdown, so a `<` or `{` in them is just text.
+
+The names and attributes follow [Fumadocs](https://fumadocs.dev), so most pages move between the two as they are.
+
+<Callout title="Nothing in a page runs">
+plainnib reads MDX without running it. Each component is drawn by plainnib when the site is built, and AI tools and search get the same content as plain Markdown.
+</Callout>
+
+## The rules
+
+- Each component starts on a line of its own.
+- Attribute values can be text (`title="Install"`), numbers (`defaultIndex={1}`), `true` or `false`, a bare name meaning true (`persist`), or a list of text (`items={['npm', 'pnpm']}`).
+- Lowercase HTML tags such as `<kbd>` and `<img>` are kept, as in `.md` pages.
+- `{/* … */}` is a comment, and is left out of the page. MDX doesn't allow `<!-- … -->`.
+- Links in `href` and `src` are checked and rewritten like Markdown links.
+
+The build stops, with the file, line and column, on an unknown component, an `import` or `export`, any other `{…}` code, or two elements with the same id on one page. An attribute a component doesn't have is only a warning.
+
+## Callout
+
+```mdx
+<Callout type="warn" title="Before you start">
+Back up your data.
+</Callout>
+```
+
+<Callout type="warn" title="Before you start">
+Back up your data.
+</Callout>
+
+`type` is `info` (the default), `idea`, `warn`, `error` or `success`. `title` is optional.
+
+GitHub's alert syntax makes the same callouts, in `.md` pages too:
+
+```md
+> [!TIP]
+> Alerts work in every page.
+```
+
+> [!TIP]
+> Alerts work in every page.
+
+The five are `NOTE`, `TIP`, `IMPORTANT`, `WARNING` and `CAUTION`.
+
+## Cards
+
+```mdx
+<Cards>
+<Card title="Getting started" href="../getting-started.md" icon="🚀">
+From an empty folder to a built site.
+</Card>
+<Card title="Settings" href="../reference/settings.md" />
+</Cards>
+```
+
+<Cards>
+<Card title="Getting started" href="../getting-started.md" icon="🚀">
+From an empty folder to a built site.
+</Card>
+<Card title="Settings" href="../reference/settings.md" />
+</Cards>
+
+Cards sit in one column on phones and two on wider screens. `title` is required; `href`, `icon` and the description are optional. Icons work as they do [in the sidebar](sidebar.md#icons).
+
+## Steps
+
+````mdx
+<Steps>
+<Step>
+
+### Install
+
+Run `npm install`.
+
+</Step>
+<Step>
+
+### Build
+
+Run `npx plainnib build`.
+
+</Step>
+</Steps>
+````
+
+<Steps>
+<Step>
+
+### Install
+
+Run `npm install`.
+
+</Step>
+<Step>
+
+### Build
+
+Run `npx plainnib build`.
+
+</Step>
+</Steps>
+
+Leave a blank line around Markdown inside a component, as above, so headings and lists are read as Markdown.
+
+## Tabs
+
+````mdx
+<Tabs items={['npm', 'pnpm']} groupId="package-manager" persist>
+<Tab>
+
+```bash
+npm install plainnib
+```
+
+</Tab>
+<Tab>
+
+```bash
+pnpm add plainnib
+```
+
+</Tab>
+</Tabs>
+````
+
+<Tabs items={['npm', 'pnpm']} groupId="package-manager" persist>
+<Tab>
+
+```bash
+npm install plainnib
+```
+
+</Tab>
+<Tab>
+
+```bash
+pnpm add plainnib
+```
+
+</Tab>
+</Tabs>
+
+| Attribute | On | What it does |
+|---|---|---|
+| `items` | `Tabs` | The tab labels, in order |
+| `defaultIndex` | `Tabs` | The tab shown first, counting from 0 |
+| `groupId` | `Tabs` | Tab groups with the same id switch together |
+| `persist` | `Tabs` | Remembers the choice in the browser, for every page |
+| `value` | `Tab` | The tab's label, when `items` isn't given |
+| `id` | `Tab` | An address for the tab: a link to `#id` opens it |
+
+The arrow keys move between tabs. Without JavaScript, every tab shows, one after another, under its label.
+
+## Accordions
+
+```mdx
+<Accordions>
+<Accordion title="Does it need a server?" id="server">
+No. The site is static files.
+</Accordion>
+<Accordion title="Does it need JavaScript?">
+No. Pages read fine without it.
+</Accordion>
+</Accordions>
+```
+
+<Accordions>
+<Accordion title="Does it need a server?" id="server">
+No. The site is static files.
+</Accordion>
+<Accordion title="Does it need JavaScript?">
+No. Pages read fine without it.
+</Accordion>
+</Accordions>
+
+Opening one accordion closes the others. Add `type="multiple"` to `Accordions` to let several stay open. They are built on the browser's own `<details>`, so they work without JavaScript. A link to an accordion's `id`, such as [#server](#server), opens it.
+
+## Files
+
+```mdx
+<Files>
+<Folder name="docs" defaultOpen>
+<File name="index.md" />
+<File name="plainnib.json" />
+</Folder>
+<File name="package.json" />
+</Files>
+```
+
+<Files>
+<Folder name="docs" defaultOpen>
+<File name="index.md" />
+<File name="plainnib.json" />
+</Folder>
+<File name="package.json" />
+</Files>
+
+## In the Markdown copy
+
+AI tools, search and the MCP server read each page as Markdown, so every component has a plain form:
+
+| Component | Becomes |
+|---|---|
+| Callout | a quote, starting with its label in bold |
+| Cards | a list of links |
+| Steps | a numbered list |
+| Tabs | each tab's label in bold, then its content |
+| Accordion | its title in bold, then its content |
+| Files | a tree drawn in a code block |

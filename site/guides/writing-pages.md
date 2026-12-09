@@ -1,10 +1,10 @@
 ---
-description: Markdown, frontmatter, links, images and code.
+description: Markdown, frontmatter, links, notes, images and code.
 ---
 
 # Writing pages
 
-Pages are Markdown, with GitHub's extras: tables, task lists, footnotes, strikethrough and links that turn into links by themselves.
+Pages are Markdown, with GitHub's extras: tables, task lists, footnotes, strikethrough and links that turn into links by themselves. For tabs, cards, steps and other [components](components.mdx), name the file `.mdx`.
 
 ## Titles and descriptions
 
@@ -37,7 +37,18 @@ Link to other pages by their Markdown file, the way you would on GitHub:
 See [Install](install.md) and [the API section](../api/index.md#keys).
 ```
 
-plainnib turns these into links to the pages. A link to a page that doesn't exist is reported when you build. A link that starts with `/` is read from the root of your content folder, so it keeps working when the site lives under a sub-path.
+plainnib turns these into links to the pages. A link that starts with `/` is read from the root of your content folder, so it keeps working when the site lives under a sub-path. A link to a page, file or heading that doesn't exist is reported when you build, with its line; see [Checking links](checking-links.md).
+
+## Notes
+
+GitHub's alert syntax makes a highlighted note:
+
+```markdown
+> [!WARNING]
+> This deletes the data.
+```
+
+The five kinds are `NOTE`, `TIP`, `IMPORTANT`, `WARNING` and `CAUTION`. In `.mdx` pages, the `Callout` component does the same with a title of your own.
 
 ## Images and other files
 

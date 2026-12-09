@@ -1,30 +1,81 @@
 ---
 title: Folders and the sidebar
-description: How folders become the sidebar, and how to order it.
+description: How folders become the sidebar and its tabs, and how to order them.
 ---
 
 The sidebar mirrors your folders. Each folder becomes a group that opens and closes, and the folder holding the page you're on starts open. The groups are plain HTML, so the sidebar works even with JavaScript turned off.
 
 ## A folder's own page
 
-An `index.md` in a folder is the folder's page. Its URL is the folder's URL, and the folder's name in the sidebar links to it.
+An `index.md` or `index.mdx` in a folder is the folder's page. Its URL is the folder's URL, and the folder's name in the sidebar links to it.
 
-## Labels and order
+## The folder file
 
 With no settings, pages are sorted by title, A to Z, with the home page first. To choose the order, add `_meta.json` to the folder:
 
 ```json
 {
   "title": "Guides",
-  "pages": ["install", "configure", "..."]
+  "pages": ["install", "configure", "---Advanced---", "..."]
 }
 ```
 
-- `title` is the folder's label. Without it, the label is the title of the folder's `index.md`, or else the folder's name.
-- `pages` lists file names (without `.md`) and subfolder names, in order.
-- `"..."` stands for every page and folder not listed, sorted by title.
+| Key | What it does |
+|---|---|
+| `title` | The folder's label. Without it, the label is the title of the folder's page, or else the folder's name |
+| `pages` | The folder's items, in order (see below) |
+| `icon` | An icon before the label (see [Icons](#icons)) |
+| `defaultOpen` | `true` makes the folder start open |
+| `root` | `true` makes a top-level folder a [tab](#tabs) |
+| `description` | A line under the tab's title in the tab switcher |
 
-A page left out of `pages`, when there's no `"..."`, is still built and can be linked to; it just isn't in the sidebar. A name in `pages` that matches nothing is reported when you build.
+Entries in `pages`:
+
+| Entry | Means |
+|---|---|
+| `"install"` | A page, by its file name without `.md` or `.mdx`, or a subfolder by its name |
+| `"..."` | Every page and folder not listed, sorted by title |
+| `"z...a"` | The same, sorted Z to A |
+| `"...faq"` | The items of the `faq` subfolder, here, instead of the folder itself |
+| `"!old"` | Keeps `old` out of `...` |
+| `"---Advanced---"` | A label that separates the items above and below |
+| `"[Blog](https://example.com/blog)"` | A link. Links to other sites open in a new tab; a path starting with `/` is a page of this site |
+
+A page left out of `pages`, when there's no `...`, is still built and can be linked to; it just isn't in the sidebar. Names that match nothing, links to pages that don't exist and keys plainnib doesn't know are reported as warnings when you build. `$schema`, which some editors add, is fine.
+
+## Folders that don't change the URL
+
+A folder whose name is in brackets, such as `(start)/`, groups pages in the sidebar without adding to their URL: `(start)/install.md` is at `/install/`. It can have its own `_meta.json` for its title and order.
+
+## Icons
+
+Pages set `icon` in their frontmatter, and folders in `_meta.json`:
+
+- A value starting with `/` or `./` is an image in your content folder: `/` from the content folder's root, `./` from the folder the page or `_meta.json` is in. A missing image is a warning.
+- Anything else is text, such as an emoji: `"icon": "🚀"`.
+
+An SVG icon takes the colour of the text around it, so a one-colour icon stays visible in dark mode. Name the file `.color.svg`, such as `api.color.svg`, to keep its own colours. Other images show as they are.
+
+## Tabs
+
+Add `"root": true` to a top-level folder's `_meta.json` to make it a tab, for docs with separate parts such as a help center and a developer guide:
+
+```json
+{
+  "title": "Help center",
+  "description": "For store owners",
+  "icon": "/images/help.svg",
+  "root": true
+}
+```
+
+- On a page inside a tab, the sidebar shows only that tab's pages, under a switcher listing every tab with its icon, title and description, and a way back to the top-level pages.
+- On the home page and other top-level pages, the sidebar lists everything except the tabs' pages, with a link to each tab.
+- A tab opens its folder's page, or its first page when it has none.
+- Previous and next links stay inside the tab.
+- [Search](search.md) can be limited to one tab.
+
+Only top-level folders can be tabs.
 
 ## On phones
 

@@ -5,18 +5,23 @@ Turn a folder of Markdown into a docs website, with a built-in MCP server so AI 
 No framework to learn, nothing to configure, and the output is plain static files you can host anywhere.
 
 ```bash
-npx plainnib dev docs      # preview the docs folder at http://localhost:4180
+npx plainnib init docs     # start a site in a new docs folder
+npx plainnib dev docs      # preview it at http://localhost:4180
 npx plainnib build docs    # write the site to dist/
 ```
 
 ## What you get
 
-- A sidebar built from your folders, ordered with an optional `_meta.json`, and a table of contents on every page.
-- Search that runs in the browser, with no server: `/` or Ctrl K.
+- A sidebar built from your folders, ordered with an optional `_meta.json`, with tabs for docs that have separate parts, and a table of contents on every page.
+- Tabs, cards, steps, accordions, callouts and file trees in `.mdx` pages, read without running any code, and GitHub's notes in any page.
+- Search that runs in the browser, with no server: `/` or Ctrl K, and a filter for each tab.
+- Broken links and missing headings reported on every build with their line, `plainnib check` for links to other sites, and `--strict` for CI.
+- A home page layout, header links, a banner, a logo and an accent colour, all from settings.
+- "Last updated" dates from git.
 - Code highlighted at build time with Shiki, in light and dark.
 - Dark mode, and a layout that works on a phone.
-- `llms.txt`, `llms-full.txt` and a Markdown copy of every page.
-- An MCP server with `list_pages`, `read_page` and `search_docs`, over stdio (`plainnib mcp`) or HTTP (`plainnib serve`, or `createDocsMcpHandler` on any host that runs functions). It also works against a site already online: `plainnib mcp https://docs.example.com`.
+- `llms.txt`, `llms-full.txt` (for the whole site and for each section) and a Markdown copy of every page, with buttons to copy a page or open it in ChatGPT or Claude.
+- An MCP server with `list_pages`, `read_page` and `search_docs` (which can be limited to one section), over stdio (`plainnib mcp`) or HTTP (`plainnib serve`, or `createDocsMcpHandler` on any host that runs functions). It also works against a site already online: `plainnib mcp https://docs.example.com`.
 - Sites that work under a sub-path, such as GitHub Pages project sites.
 
 Settings, all optional, go in `plainnib.json` next to your pages:

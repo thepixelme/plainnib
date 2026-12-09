@@ -6,7 +6,15 @@ description: From an empty folder to a built site in a few minutes.
 
 You need [Node.js](https://nodejs.org) 24 or newer.
 
-## Write a page
+## Start a site
+
+```bash
+npx plainnib init docs
+```
+
+This makes a `docs` folder with a starter site: the settings, a home page, a getting-started page, a folder of guides with its `_meta.json`, an `.mdx` page that shows the [components](guides/components.mdx), and a `.gitignore`. It only writes into a new or empty folder.
+
+## Or write a page yourself
 
 Make a folder with one Markdown file in it:
 
@@ -46,6 +54,8 @@ npx plainnib build docs
 ```
 
 The site is written to `dist/`. Upload that folder to any static host. To check the built site first, run `npx plainnib serve`.
+
+Broken links are printed as warnings. Add `--strict` to stop instead, and run `npx plainnib check docs` to check the links to other sites too; see [Checking links](guides/checking-links.md).
 
 ## Publish on GitHub Pages
 

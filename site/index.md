@@ -1,14 +1,22 @@
 ---
-title: Introduction
+title: plainnib
 description: Docs from a folder of Markdown, with no framework to learn, hosted anywhere.
+layout: home
+actions:
+  - text: Get started
+    href: ./getting-started.md
+  - text: See the components
+    href: ./guides/components.mdx
 ---
 
 plainnib turns a folder of Markdown files into a documentation website. Point it at a folder and you get:
 
-- a sidebar built from your folders, and a table of contents on every page;
+- a sidebar built from your folders, with tabs for docs that have separate parts, and a table of contents on every page;
+- [components](guides/components.mdx) such as tabs, cards and steps in `.mdx` pages, and GitHub's notes in any page;
 - search that works on any static host, with no server and no account;
 - code highlighting in light and dark, and a layout that works on a phone;
-- `llms.txt`, `llms-full.txt` and a Markdown copy of every page, for AI tools;
+- broken links and missing headings reported on every build;
+- `llms.txt`, `llms-full.txt` and a Markdown copy of every page, for AI tools, with buttons to copy a page or open it in ChatGPT or Claude;
 - an [MCP server](guides/ai-agents.md), so AI agents such as Claude, ChatGPT and Cursor can list, read and search your docs.
 
 There is no framework to learn and nothing to configure. The output is plain HTML, CSS and a little JavaScript, so you can host it anywhere: GitHub Pages, Netlify, Cloudflare Pages, an S3 bucket, or your own server.
@@ -20,10 +28,11 @@ Projects that want docs from a Markdown folder, with no framework to learn, host
 ## Try it
 
 ```bash
+npx plainnib init docs
 npx plainnib dev docs
 ```
 
-That previews the `docs` folder at http://localhost:4180 and reloads the page every time you save. [Getting started](getting-started.md) has the full walk-through.
+That makes a starter site in a `docs` folder, then previews it at http://localhost:4180 and reloads the page every time you save. [Getting started](getting-started.md) has the full walk-through.
 
 ## Open source
 
