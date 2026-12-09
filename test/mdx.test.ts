@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -91,6 +91,18 @@ test('.md pages stay plain Markdown, where < and { are just text', async () => {
 test('links to .mdx files work like links to .md files', () => {
   const site = buildPage(`${FRONT}See [the other page](other.md).\n`);
   return site.then((built) => assert.match(String(built.files.get('page/index.html')?.data), /<a href="\/other\/">the other page<\/a>/));
+});
+
+test('a folder file can list .mdx pages, and index.mdx is the folder\'s own page', async () => {
+  const dir = await mkdtemp(join(scratch, 'site-'));
+  await mkdir(join(dir, 'guides'));
+  await writeFile(join(dir, 'guides', '_meta.json'), '{ "pages": ["b", "a.mdx"] }');
+  await writeFile(join(dir, 'guides', 'index.mdx'), '# Guides\n');
+  await writeFile(join(dir, 'guides', 'a.mdx'), '# A\n');
+  await writeFile(join(dir, 'guides', 'b.mdx'), '# B\n');
+  const site = await buildSite(dir);
+  assert.deepEqual(site.warnings, []);
+  assert.deepEqual(site.pages.map((page) => page.path), ['guides', 'guides/b', 'guides/a']);
 });
 
 test('what plainnib does not do stops the build, at the line and column in the file', async () => {

@@ -18,7 +18,7 @@ export interface TreeFolder {
   title: string;
   description: string;
   icon?: Icon;
-  /** The folder's `index.md`, which the folder's label links to. */
+  /** The folder's `index.md` or `index.mdx`, which the folder's label links to. */
   index?: Page;
   defaultOpen: boolean;
   /** A top-level folder shown as a tab of its own (`"root": true`). */
@@ -70,7 +70,7 @@ export function buildTree(content: Content): SiteTree {
   getFolder('');
   for (const page of content.pages) {
     const dir = folderOf(page.file);
-    const isIndex = /^index\.md$/i.test(nameOf(page.file));
+    const isIndex = /^index\.mdx?$/i.test(nameOf(page.file));
     if (isIndex && dir !== '') {
       getFolder(dir).index = page;
     } else {
@@ -100,7 +100,7 @@ export function buildTree(content: Content): SiteTree {
 
     const label = (node: TreeNode) => (node.type === 'page' ? node.page.title : node.title);
     const key = (node: TreeNode) =>
-      node.type === 'page' ? nameOf(node.page.file).replace(/\.md$/i, '') : node.type === 'folder' ? nameOf(node.path) : '';
+      node.type === 'page' ? nameOf(node.page.file).replace(/\.mdx?$/i, '') : node.type === 'folder' ? nameOf(node.path) : '';
     const isHome = (node: TreeNode) => node.type === 'page' && node.page.path === '';
     const byTitle = (a: TreeNode, b: TreeNode) =>
       Number(isHome(b)) - Number(isHome(a)) || compareTitles(label(a), label(b));
@@ -111,7 +111,7 @@ export function buildTree(content: Content): SiteTree {
     }
     const byKey = new Map(folder.children.map((node) => [key(node), node]));
     const find = (entry: string, raw: string) => {
-      const node = byKey.get(entry.replace(/^\.\//, '').replace(/\.md$/i, ''));
+      const node = byKey.get(entry.replace(/^\.\//, '').replace(/\.mdx?$/i, ''));
       if (!node && !(folder.path !== '' && entry === 'index')) {
         warn(`${where} lists "${raw}", but there is no such page or folder.`);
       }
