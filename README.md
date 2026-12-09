@@ -1,0 +1,54 @@
+# plainnib
+
+Turn a folder of Markdown into a docs website, with a built-in MCP server so AI agents can list, read and search your docs.
+
+No framework to learn, nothing to configure, and the output is plain static files you can host anywhere.
+
+```bash
+npx plainnib dev docs      # preview the docs folder at http://localhost:4180
+npx plainnib build docs    # write the site to dist/
+```
+
+## What you get
+
+- A sidebar built from your folders, ordered with an optional `_meta.json`, and a table of contents on every page.
+- Search that runs in the browser, with no server: `/` or Ctrl K.
+- Code highlighted at build time with Shiki, in light and dark.
+- Dark mode, and a layout that works on a phone.
+- `llms.txt`, `llms-full.txt` and a Markdown copy of every page.
+- An MCP server with `list_pages`, `read_page` and `search_docs`, over stdio (`plainnib mcp`) or HTTP (`plainnib serve`, or `createDocsMcpHandler` on any host that runs functions). It also works against a site already online: `plainnib mcp https://docs.example.com`.
+- Sites that work under a sub-path, such as GitHub Pages project sites.
+
+Settings, all optional, go in `plainnib.json` next to your pages:
+
+```json
+{
+  "title": "My Project",
+  "description": "Everything you need to use My Project.",
+  "url": "https://docs.example.com/"
+}
+```
+
+The full documentation is in [`site/`](site/), built with plainnib itself.
+
+## Requirements
+
+Node.js 24 or newer.
+
+## Contributing
+
+See [AGENTS.md](AGENTS.md) for how the code is laid out and the project's rules, [docs/PLAN.md](docs/PLAN.md) for the plan, and [MEMORY.md](MEMORY.md) for the decisions so far.
+
+```bash
+npm install
+npm test
+npm run dev    # the project's own docs at http://localhost:4180
+```
+
+## Credits
+
+[Fumadocs](https://fumadocs.dev) (MIT) is our reference for features: we learn what a feature does from its docs and write our own code. See [Credits](site/credits.md) for the details.
+
+## Licence
+
+[MIT](LICENSE)
