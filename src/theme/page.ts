@@ -11,6 +11,7 @@ import {
   type TreeNode,
 } from '../content/tree.ts';
 import type { TocHeading } from '../markdown/render.ts';
+import { formatDay } from '../content/git.ts';
 import { esc } from '../util.ts';
 import { icons } from './icons.ts';
 
@@ -27,6 +28,8 @@ export interface PageView {
   next?: Page;
   /** A home page's buttons, with their links already worked out. */
   actions?: NavLink[];
+  /** The day the page was last committed, such as `2026-12-08`. */
+  lastUpdated?: string;
   /** Adds the live-reload script used by `plainnib dev`. */
   dev?: boolean;
 }
@@ -91,6 +94,9 @@ export function renderPage(view: PageView): string {
     home ? renderHero(view, title) : renderTitle(view, title),
     tocList ? `<details class="toc-inline"><summary>On this page</summary>${tocList}</details>` : '',
     `<div class="prose">${view.html}</div>`,
+    view.lastUpdated
+      ? `<p class="last-updated">Last updated <time datetime="${esc(view.lastUpdated)}">${esc(formatDay(view.lastUpdated))}</time></p>`
+      : '',
     '</article>',
     home ? '' : renderPager(view),
     renderFooter(config),

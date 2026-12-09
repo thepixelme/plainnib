@@ -41,6 +41,8 @@ export interface SiteConfig {
   accent?: LightDark;
   /** Show "Built with plainnib" in the footer. Default: true. */
   credit: boolean;
+  /** Show when each page was last changed, from git. Default: false. */
+  lastUpdated: boolean;
 }
 
 const STRING_FIELDS = ['title', 'description', 'url', 'github'] as const;
@@ -65,8 +67,10 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
       throw new Error(`${CONFIG_FILE}: "${key}" must be a string.`);
     }
   }
-  if (input.credit !== undefined && typeof input.credit !== 'boolean') {
-    throw new Error(`${CONFIG_FILE}: "credit" must be true or false.`);
+  for (const key of ['credit', 'lastUpdated'] as const) {
+    if (input[key] !== undefined && typeof input[key] !== 'boolean') {
+      throw new Error(`${CONFIG_FILE}: "${key}" must be true or false.`);
+    }
   }
   if (typeof input.url === 'string') {
     try {
@@ -83,6 +87,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     github: input.github as string | undefined,
     links: readLinks(input.links, 'links'),
     credit: (input.credit as boolean | undefined) ?? true,
+    lastUpdated: (input.lastUpdated as boolean | undefined) ?? false,
   };
   if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');
   if (input.banner !== undefined) config.banner = readBanner(input.banner);

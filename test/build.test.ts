@@ -58,7 +58,7 @@ test('links and site files follow the sub-path in the site URL', () => {
   assert.match(html, /<footer class="footer">Built with <a href="https:\/\/github\.com\/thepixelme\/plainnib">plainnib<\/a><\/footer>/);
   assert.match(html, /rel="prev" href="\/docs\/guides\/"/);
   assert.match(html, /rel="next" href="\/docs\/guides\/deploy\/"/);
-  assert.deepEqual(build.warnings, ['guides/setup.md links to missing.md, but there is no such page (or it is a draft)']);
+  assert.deepEqual(build.warnings, ['guides/setup.md:37 links to missing.md, but there is no such page (or it is a draft)']);
 });
 
 test('pages.json lists every page in sidebar order with full URLs', () => {
@@ -135,7 +135,8 @@ test('credit: false removes the footer credit and the generator tag; no url fall
     assert.doesNotMatch(html, /name="generator"/);
     assert.match(String(plain.files.get('index.md')?.data), /\[Other\]\(\/other\.md\)/);
     assert.match(String(plain.files.get('llms.txt')?.data), /- \[Other\]\(\/other\.md\)/);
-    assert.match(plain.warnings.join('\n'), /has no "url"/);
+    assert.match(plain.notes.join('\n'), /has no "url"/);
+    assert.doesNotMatch(plain.warnings.join('\n'), /has no "url"/, 'a site without a url still passes --strict');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

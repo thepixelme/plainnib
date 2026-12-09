@@ -1,13 +1,14 @@
 import { copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
+import { CONFIG_FILE, loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
 import { loadContent, type Page } from './content/load.ts';
-import { buildTree, pagesInOrder, sectionOf, tabOf } from './content/tree.ts';
+import { gitDates } from './content/git.ts';
+import { buildTree, pagesInOrder, sectionOf, tabOf, type TreeFolder } from './content/tree.ts';
 import { accentWarnings } from './theme/colour.ts';
 import { buildLlmsFull, buildLlmsTxt, type LlmsPage } from './llms/index.ts';
 import { resolveLink, type LinkTargets } from './markdown/links.ts';
-import { MarkdownRenderer } from './markdown/render.ts';
+import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown/render.ts';
 import { buildSearchFile, type SearchDoc } from './search/index.ts';
 import { notFoundHtml, renderPage } from './theme/page.ts';
 import { ASSETS_DIR } from './util.ts';
@@ -30,6 +31,8 @@ export interface PageInfo {
   url: string;
   /** Path of the page's Markdown copy, relative to the site root. */
   markdown: string;
+  /** The day the page was last committed (`2026-12-08`), when `lastUpdated` is on and git knows it. */
+  lastUpdated?: string;
 }
 
 /** `/_plainnib/pages.json`: the list the MCP server reads. */
@@ -48,7 +51,12 @@ export interface SiteBuild {
   /** Every output file, keyed by its path relative to the site root. */
   files: Map<string, OutputFile>;
   pages: PageInfo[];
+  /** Problems worth fixing; `--strict` fails on any of them. */
   warnings: string[];
+  /** Things worth knowing that need no fixing. */
+  notes: string[];
+  /** Every link to another site, with where it is written, for `plainnib check`. */
+  externalLinks: ExternalLink[];
 }
 
 export interface BuildOptions {
@@ -70,7 +78,14 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const content = await loadContent(root, { ignore: options.ignore });
   const tree = buildTree(content);
   const warnings = content.warnings;
+  const notes: string[] = [];
   warnings.push(...accentWarnings(config.accent));
+  let dates = new Map<string, string>();
+  if (config.lastUpdated) {
+    const git = await gitDates(root);
+    dates = git.dates;
+    if (git.warning) warnings.push(git.warning);
+  }
   const ordered = pagesInOrder(tree, content.pages);
   // Previous and next links stay inside a page's tab; outside the tabs, they skip the tabs' pages.
   const sequences = new Map<string, Page[]>();
@@ -99,9 +114,16 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const pages: PageInfo[] = [];
   const llmsPages: LlmsPage[] = [];
   const searchDocs: SearchDoc[] = [];
+  const idsByPath = new Map<string, Set<string>>();
+  const anchors: AnchorLink[] = [];
+  const externalLinks: ExternalLink[] = [...settingsLinks(config), ...folderLinks(tree)];
   try {
     for (const page of ordered) {
       const rendered = await renderer.render(page, targets, (message) => warnings.push(message));
+      idsByPath.set(page.path, rendered.ids);
+      anchors.push(...rendered.anchors);
+      externalLinks.push(...rendered.external);
+      const lastUpdated = dates.get(page.file);
       // A home page's buttons are checked like any other link in the page.
       const actions = page.actions.map((action) => {
         const resolved = resolveLink(action.href, page.file, targets);
@@ -118,6 +140,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         html: rendered.html,
         toc: rendered.toc,
         actions,
+        lastUpdated,
         prev: position > 0 ? inSidebar[position - 1] : undefined,
         next: position !== -1 ? inSidebar[position + 1] : undefined,
         dev: options.dev,
@@ -133,6 +156,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         section: sectionOf(tree, page),
         url: urls.absolutePage(page.path),
         markdown: markdownPath,
+        ...(lastUpdated ? { lastUpdated } : {}),
       };
       pages.push(info);
       llmsPages.push({ ...info, markdownUrl: urls.absolute(markdownPath), markdown: rendered.markdown });
@@ -150,6 +174,14 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     }
   } finally {
     if (!options.renderer) await renderer.dispose();
+  }
+
+  // `#` links can only be checked once every page's ids are known.
+  for (const anchor of anchors) {
+    if (idsByPath.get(anchor.path)?.has(anchor.fragment) || anchor.fragment === 'top') continue;
+    const target = targets.byPath.get(anchor.path);
+    const which = anchor.where.startsWith(`${target?.file}:`) ? 'this page' : (target?.file ?? 'that page');
+    warnings.push(`${anchor.where} links to #${anchor.fragment}, but ${which} has no heading or element with that id.`);
   }
 
   generated('404.html', {
@@ -172,11 +204,28 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   generated('llms-full.txt', { data: buildLlmsFull(config, urls, llmsPages) });
 
   if (!config.url && !options.dev) {
-    warnings.push(
+    notes.push(
       'plainnib.json has no "url", so llms.txt, llms-full.txt and the Markdown copies use paths instead of full URLs.',
     );
   }
-  return { root, config, urls, files, pages, warnings };
+  return { root, config, urls, files, pages, warnings, notes, externalLinks };
+}
+
+const isWeb = (url: string) => /^https?:\/\//i.test(url);
+
+/** Links to other sites in the settings: header links and the banner. */
+function settingsLinks(config: SiteConfig): ExternalLink[] {
+  const hrefs = [...config.links.map((link) => link.href), config.banner?.href, config.github];
+  return hrefs.filter((href): href is string => !!href && isWeb(href)).map((url) => ({ url, where: CONFIG_FILE }));
+}
+
+/** Links to other sites in `_meta.json` files. */
+function folderLinks(folder: TreeFolder): ExternalLink[] {
+  return folder.children.flatMap((node) => {
+    if (node.type === 'folder') return folderLinks(node);
+    if (node.type !== 'link' || !isWeb(node.href)) return [];
+    return [{ url: node.href, where: `${folder.path ? `${folder.path}/` : ''}_meta.json` }];
+  });
 }
 
 function htmlPath(page: Page): string {

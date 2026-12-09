@@ -19,13 +19,19 @@ function targets(url?: string): LinkTargets {
 
 test('links to .md files become page links, and Markdown copy links', () => {
   const t = targets('https://example.com/docs/');
-  assert.deepEqual(resolveLink('setup.md#install', 'guides/index.md', t), {
+  const pick = (link: ReturnType<typeof resolveLink>) =>
+    link && { html: link.html, markdown: link.markdown, page: link.page?.path, fragment: link.fragment };
+  assert.deepEqual(pick(resolveLink('setup.md#install', 'guides/index.md', t)), {
     html: '/docs/guides/setup/#install',
     markdown: 'https://example.com/docs/guides/setup.md#install',
+    page: 'guides/setup',
+    fragment: 'install',
   });
-  assert.deepEqual(resolveLink('../index.md', 'guides/setup.md', t), {
+  assert.deepEqual(pick(resolveLink('../index.md', 'guides/setup.md', t)), {
     html: '/docs/',
     markdown: 'https://example.com/docs/index.md',
+    page: '',
+    fragment: undefined,
   });
   assert.equal(resolveLink('/faq.md', 'guides/setup.md', t)?.html, '/docs/faq/');
 });
@@ -111,5 +117,5 @@ test('raw HTML is kept, unknown code languages show as plain text, and broken li
   const out = await renderer.render(page, targets(), (w) => warnings.push(w));
   assert.match(out.html, /<div class="note">Hi<\/div>/);
   assert.match(out.html, /<pre class="shiki/);
-  assert.deepEqual(warnings, ['index.md links to gone.md, but there is no such page (or it is a draft)']);
+  assert.deepEqual(warnings, ['index.md:7 links to gone.md, but there is no such page (or it is a draft)']);
 });

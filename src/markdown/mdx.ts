@@ -4,7 +4,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import type { Page } from '../content/load.ts';
 import { icons } from '../theme/icons.ts';
-import { resolveLink, type LinkTargets } from './links.ts';
+import { resolveLink, type LinkTargets, type ResolvedLink } from './links.ts';
 import type { CalloutType, EsNode, MdNode, MdxAttribute, PropValue, Props } from './nodes.ts';
 import { walk } from './nodes.ts';
 
@@ -102,6 +102,8 @@ export interface MdxCheck {
   page: Page;
   targets: LinkTargets;
   warn: (message: string) => void;
+  /** Hears of each link in an attribute, with where it is, so it can be checked. */
+  noteLink: (url: string, resolved: ResolvedLink | undefined, where: string) => void;
 }
 
 /** Parses an MDX page. Syntax errors stop the build, pointing at the line in the file. */
@@ -151,6 +153,8 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
   const linkProp = (value: PropValue | undefined, node: MdNode, label: string) => {
     if (typeof value !== 'string') return undefined;
     const resolved = resolveLink(value, page.file, check.targets);
+    // The message reads "page.mdx:6:1: the card links to …".
+    check.noteLink(value, resolved && { ...resolved, broken: undefined }, `${where(page, node)}:`);
     if (resolved?.broken) check.warn(`${where(page, node)}: ${label} ${resolved.broken}.`);
     return resolved;
   };

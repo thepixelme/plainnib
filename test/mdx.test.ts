@@ -83,7 +83,7 @@ test('GitHub alerts in .md pages become callouts, and the copy keeps them as wri
 
 test('.md pages stay plain Markdown, where < and { are just text', async () => {
   const site = await buildPage('# Plain\n\nUse {braces} and a <Callout> here, and see [the MDX page](page2.mdx).\n', 'plain.md');
-  assert.ok(site.warnings.some((w) => /plain\.md links to page2\.mdx, but there is no such page/.test(w)));
+  assert.ok(site.warnings.some((w) => /plain\.md:3 links to page2\.mdx, but there is no such page/.test(w)));
   const html = String(site.files.get('plain/index.html')?.data);
   assert.match(html, /Use \{braces\} and a <Callout> here/);
 });

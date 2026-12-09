@@ -20,6 +20,10 @@ export interface ResolvedLink {
   markdown: string;
   /** Set when the link points at a page or file that doesn't exist. */
   broken?: string;
+  /** The page linked to, when it is one. */
+  page?: Page;
+  /** The part after `#`, decoded, when there is one. */
+  fragment?: string;
 }
 
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
@@ -52,39 +56,53 @@ export function resolveLink(url: string, fromFile: string, targets: LinkTargets)
   const trailingSlash = target.endsWith('/');
   target = target.replace(/\/+$/, '');
   const { urls } = targets;
+  const hash = suffix.indexOf('#');
+  let fragment: string | undefined = hash === -1 ? undefined : suffix.slice(hash + 1);
+  try {
+    if (fragment) fragment = decodeURIComponent(fragment);
+  } catch {
+    // Keep it as written.
+  }
+  const toPage = (page: Page, markdown: string): ResolvedLink => ({
+    html: urls.pageHref(page.path) + suffix,
+    markdown: markdown + suffix,
+    page,
+    ...(fragment ? { fragment } : {}),
+  });
 
   if (/\.mdx?$/i.test(target)) {
     const page = targets.byFile.get(target);
     if (!page) {
       return { html: url, markdown: url, broken: `links to ${path}, but there is no such page (or it is a draft)` };
     }
-    return { html: urls.pageHref(page.path) + suffix, markdown: urls.absolute(urls.markdownPath(page.path)) + suffix };
+    return toPage(page, urls.absolute(urls.markdownPath(page.path)));
   }
   if (targets.assets.has(target)) {
     return { html: urls.href(target) + suffix, markdown: urls.absolute(target) + suffix };
   }
   const page = targets.byPath.get(target);
-  if (page) {
-    return { html: urls.pageHref(page.path) + suffix, markdown: urls.absolutePage(page.path) + suffix };
-  }
+  if (page) return toPage(page, urls.absolutePage(page.path));
   const href = urls.href(target) + (trailingSlash && target !== '' ? '/' : '');
   const result: ResolvedLink = { html: href + suffix, markdown: urls.absolute(target) + suffix };
   if (!path.startsWith('/')) result.broken = `links to ${path}, but there is no such file`;
   return result;
 }
 
-/** Rewrites relative `href` and `src` attributes in a piece of raw HTML. */
+/**
+ * Rewrites relative `href` and `src` attributes in a piece of raw HTML. `onLink` hears of every
+ * link, so it can be checked.
+ */
 export function rewriteHtmlLinks(
   html: string,
   fromFile: string,
   targets: LinkTargets,
   pick: 'html' | 'markdown',
-  onBroken: (message: string) => void,
+  onLink: (url: string, resolved: ResolvedLink | undefined) => void = () => {},
 ): string {
   return html.replace(/(\s(?:href|src)\s*=\s*)(["'])(.*?)\2/gi, (whole, start: string, quote: string, value: string) => {
     const resolved = resolveLink(value, fromFile, targets);
+    onLink(value, resolved);
     if (!resolved) return whole;
-    if (resolved.broken && pick === 'html') onBroken(resolved.broken);
     return `${start}${quote}${resolved[pick]}${quote}`;
   });
 }

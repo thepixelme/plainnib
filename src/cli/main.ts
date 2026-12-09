@@ -2,7 +2,8 @@
 import { relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { buildSite, writeSite } from '../build.ts';
+import { buildSite, writeSite, type SiteBuild } from '../build.ts';
+import { checkLinks } from '../check/links.ts';
 import { createDocsMcpServer } from '../mcp/server.ts';
 import { openSource } from '../mcp/source.ts';
 import { startDev } from '../server/dev.ts';
@@ -14,6 +15,7 @@ const HELP = `plainnib ${VERSION}: turn a folder of Markdown into a docs website
 Usage:
   plainnib dev [folder]     Preview the site at http://localhost:4180, reloading on save
   plainnib build [folder]   Write the static site to dist/
+  plainnib check [folder]   Check the links to other sites, as well as the build's own checks
   plainnib serve [dist]     Serve a built site, with the MCP endpoint at /mcp
   plainnib mcp [source]     MCP server over stdio; the source is a content folder,
                             a built site folder, or a site's URL
@@ -22,6 +24,7 @@ Options:
   -o, --out <dir>    Output folder for build (default: dist)
   -p, --port <n>     Port for dev and serve (default: 4180, or the next free one)
       --host         Let other machines reach serve (listens on all addresses)
+      --strict       Fail build or check on any warning, such as a broken link
   -h, --help         Show this help
   -v, --version      Show the version
 
@@ -35,6 +38,7 @@ async function main(argv: string[]): Promise<number> {
       out: { type: 'string', short: 'o' },
       port: { type: 'string', short: 'p' },
       host: { type: 'boolean' },
+      strict: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -58,13 +62,41 @@ async function main(argv: string[]): Promise<number> {
       const folder = resolve(target ?? '.');
       const out = resolve(values.out ?? 'dist');
       const build = await buildSite(folder, { ignore: [out] });
-      for (const warning of build.warnings) console.warn(`warning: ${warning}`);
+      report(build);
+      if (values.strict && build.warnings.length > 0) {
+        console.error(`error: ${count(build.warnings.length, 'warning')} with --strict, so nothing was written.`);
+        return 1;
+      }
       await writeSite(build, out);
       const ms = Math.round(performance.now() - started);
       const shown = relative(process.cwd(), out);
       const where = shown === '' ? '.' : shown.startsWith('..') ? out : shown;
       console.log(`Built ${build.pages.length} pages into ${where} in ${ms} ms.`);
       return 0;
+    }
+    case 'check': {
+      const build = await buildSite(resolve(target ?? '.'));
+      report(build);
+      const links = new Set(build.externalLinks.map((link) => link.url.replace(/#.*$/, ''))).size;
+      if (links > 0) console.log(`Checking ${count(links, 'link')} to other sites…`);
+      const results = await checkLinks(build.externalLinks);
+      const broken = results.filter((result) => result.status === 'broken');
+      for (const result of broken) {
+        console.warn(`warning: ${result.where.join(', ')} links to ${result.url}, which is gone (${result.detail}).`);
+      }
+      for (const result of results.filter((r) => r.status === 'unchecked')) {
+        console.log(`note: couldn't check ${result.url} (${result.detail}), linked from ${result.where.join(', ')}.`);
+      }
+      for (const result of results.filter((r) => r.status === 'skipped')) {
+        console.log(`note: skipped ${result.url}: ${result.detail}.`);
+      }
+      const problems = build.warnings.length + broken.length;
+      const ok = results.filter((r) => r.status === 'ok').length;
+      console.log(
+        `${count(build.pages.length, 'page')}: ${count(problems, 'warning')}. Links to other sites: ` +
+          `${ok} fine, ${broken.length} broken, ${results.length - ok - broken.length} not checked.`,
+      );
+      return values.strict && problems > 0 ? 1 : 0;
     }
     case 'dev': {
       const server = await startDev(target ?? '.', { port, host: '127.0.0.1' });
@@ -97,6 +129,13 @@ async function main(argv: string[]): Promise<number> {
       throw new Error(`Unknown command "${command}". Run plainnib --help to see the commands.`);
   }
 }
+
+function report(build: SiteBuild): void {
+  for (const warning of build.warnings) console.warn(`warning: ${warning}`);
+  for (const note of build.notes) console.log(`note: ${note}`);
+}
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** Waits for Ctrl+C, or, with `stdin`, for the other end to close standard input. */
 function untilStopped(stdin = false): Promise<void> {
