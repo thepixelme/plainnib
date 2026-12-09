@@ -1,0 +1,64 @@
+{
+  "name": "plainnib",
+  "version": "0.1.0",
+  "description": "Turn a folder of Markdown into a docs website, with a built-in MCP server for AI agents.",
+  "keywords": [
+    "documentation",
+    "docs",
+    "markdown",
+    "static-site",
+    "mcp",
+    "llms.txt"
+  ],
+  "homepage": "https://github.com/thepixelme/plainnib#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thepixelme/plainnib.git"
+  },
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "plainnib": "lib/cli/main.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "assets/app.js",
+    "assets/style.css",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node src/cli/main.ts dev site",
+    "site": "node src/cli/main.ts build site",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p assets/tsconfig.json",
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run check && npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.5.0",
+    "minisearch": "^7.2.0",
+    "rehype-stringify": "^10.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.2",
+    "shiki": "^4.6.1",
+    "unified": "^11.0.5",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

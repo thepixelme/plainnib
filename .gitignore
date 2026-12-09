@@ -1,0 +1,12 @@
+# Dependencies and build output
+node_modules/
+lib/
+dist/
+
+# Maintainers' private notes: never committed
+.private/
+
+# Local tool settings
+.claude/
+.DS_Store
+*.log
