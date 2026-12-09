@@ -1,0 +1,205 @@
+import { copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
+import { loadContent, type Page } from './content/load.ts';
+import { buildTree, pagesInOrder, sectionOf } from './content/tree.ts';
+import { buildLlmsFull, buildLlmsTxt, type LlmsPage } from './llms/index.ts';
+import type { LinkTargets } from './markdown/links.ts';
+import { MarkdownRenderer } from './markdown/render.ts';
+import { buildSearchFile, type SearchDoc } from './search/index.ts';
+import { notFoundHtml, renderPage } from './theme/page.ts';
+import { ASSETS_DIR } from './util.ts';
+
+/** A file of the built site: either its contents, or the path of a file to copy. */
+export interface OutputFile {
+  data?: string | Uint8Array;
+  source?: string;
+}
+
+/** One entry of `/_plainnib/pages.json`. */
+export interface PageInfo {
+  /** URL path relative to the site root, without slashes at either end. `''` is the home page. */
+  path: string;
+  title: string;
+  description: string;
+  /** Title of the top-level folder, `''` for pages at the top level. */
+  section: string;
+  /** Full URL of the page, or a path from the domain root when the site URL is unknown. */
+  url: string;
+  /** Path of the page's Markdown copy, relative to the site root. */
+  markdown: string;
+}
+
+/** `/_plainnib/pages.json`: the list the MCP server reads. */
+export interface PagesFile {
+  version: 1;
+  title: string;
+  description: string;
+  url: string | null;
+  pages: PageInfo[];
+}
+
+export interface SiteBuild {
+  root: string;
+  config: SiteConfig;
+  urls: SiteUrls;
+  /** Every output file, keyed by its path relative to the site root. */
+  files: Map<string, OutputFile>;
+  pages: PageInfo[];
+  warnings: string[];
+}
+
+export interface BuildOptions {
+  /** Paths inside the content folder to skip, such as the output folder. */
+  ignore?: string[];
+  /** Adds the live-reload script to each page. */
+  dev?: boolean;
+  /** Reuse a renderer between builds (keeps code highlighting warm in `dev`). */
+  renderer?: MarkdownRenderer;
+}
+
+const MINISEARCH_FILE = fileURLToPath(import.meta.resolve('minisearch'));
+
+/** Builds a content folder into the files of a static site, in memory. */
+export async function buildSite(folder: string, options: BuildOptions = {}): Promise<SiteBuild> {
+  const root = resolve(folder);
+  const config = await loadConfig(root);
+  const urls = siteUrls(config);
+  const content = await loadContent(root, { ignore: options.ignore });
+  const tree = buildTree(content);
+  const warnings = content.warnings;
+  const ordered = pagesInOrder(tree, content.pages);
+  const inSidebar = pagesInOrder(tree, []);
+  const targets: LinkTargets = {
+    byFile: new Map(content.pages.map((page) => [page.file, page])),
+    byPath: new Map(content.pages.map((page) => [page.path, page])),
+    assets: new Set(content.assets),
+    urls,
+  };
+
+  const files = new Map<string, OutputFile>();
+  for (const asset of content.assets) files.set(asset, { source: join(root, ...asset.split('/')) });
+  const generated = (path: string, file: OutputFile) => {
+    if (files.has(path) && files.get(path)?.source) {
+      warnings.push(`${path} in the content folder is replaced by a file plainnib makes.`);
+    }
+    files.set(path, file);
+  };
+
+  const renderer = options.renderer ?? new MarkdownRenderer();
+  const pages: PageInfo[] = [];
+  const llmsPages: LlmsPage[] = [];
+  const searchDocs: SearchDoc[] = [];
+  try {
+    for (const page of ordered) {
+      const rendered = await renderer.render(page, targets, (message) => warnings.push(message));
+      const position = inSidebar.indexOf(page);
+      const html = renderPage({
+        config,
+        urls,
+        tree,
+        page,
+        html: rendered.html,
+        toc: rendered.toc,
+        prev: position > 0 ? inSidebar[position - 1] : undefined,
+        next: position !== -1 ? inSidebar[position + 1] : undefined,
+        dev: options.dev,
+      });
+      generated(htmlPath(page), { data: html });
+      const markdownPath = urls.markdownPath(page.path);
+      generated(markdownPath, { data: rendered.markdown });
+
+      const info: PageInfo = {
+        path: page.path,
+        title: page.title,
+        description: page.description,
+        section: sectionOf(tree, page),
+        url: urls.absolutePage(page.path),
+        markdown: markdownPath,
+      };
+      pages.push(info);
+      llmsPages.push({ ...info, markdownUrl: urls.absolute(markdownPath), markdown: rendered.markdown });
+      for (const section of rendered.sections) {
+        searchDocs.push({
+          id: searchDocs.length,
+          path: page.path,
+          anchor: section.id,
+          title: page.title,
+          heading: section.heading,
+          url: urls.pageHref(page.path) + (section.id ? `#${section.id}` : ''),
+          text: section.text,
+        });
+      }
+    }
+  } finally {
+    if (!options.renderer) await renderer.dispose();
+  }
+
+  generated('404.html', {
+    data: renderPage({ config, urls, tree, html: notFoundHtml(urls), toc: [], dev: options.dev }),
+  });
+  generated('.nojekyll', { data: '' });
+  generated('_plainnib/style.css', { source: join(ASSETS_DIR, 'style.css') });
+  generated('_plainnib/app.js', { source: join(ASSETS_DIR, 'app.js') });
+  generated('_plainnib/minisearch.js', { source: MINISEARCH_FILE });
+  generated('_plainnib/search.json', { data: JSON.stringify(buildSearchFile(searchDocs)) });
+  const pagesFile: PagesFile = {
+    version: 1,
+    title: config.title,
+    description: config.description,
+    url: config.url ?? null,
+    pages,
+  };
+  generated('_plainnib/pages.json', { data: JSON.stringify(pagesFile, null, 2) });
+  generated('llms.txt', { data: buildLlmsTxt(config, llmsPages) });
+  generated('llms-full.txt', { data: buildLlmsFull(config, urls, llmsPages) });
+
+  if (!config.url && !options.dev) {
+    warnings.push(
+      'plainnib.json has no "url", so llms.txt, llms-full.txt and the Markdown copies use paths instead of full URLs.',
+    );
+  }
+  return { root, config, urls, files, pages, warnings };
+}
+
+function htmlPath(page: Page): string {
+  return page.path === '' ? 'index.html' : `${page.path}/index.html`;
+}
+
+/**
+ * Writes a build to a folder, replacing what was there. To avoid deleting the wrong thing,
+ * it only replaces a folder that is empty or holds an earlier plainnib build.
+ */
+export async function writeSite(build: SiteBuild, outDir: string): Promise<void> {
+  const out = resolve(outDir);
+  const inside = (parent: string, child: string) => {
+    const rel = relative(parent, child);
+    return rel === '' || (!rel.startsWith('..') && !rel.startsWith(sep) && rel !== '..');
+  };
+  if (inside(out, build.root)) {
+    throw new Error(`The output folder ${outDir} holds the content folder. Pick another output folder.`);
+  }
+  const entries = await readdir(out).catch(() => undefined);
+  if (entries && entries.length > 0) {
+    const previous = await stat(join(out, '_plainnib', 'pages.json')).catch(() => undefined);
+    if (!previous) {
+      throw new Error(
+        `${outDir} already has files that plainnib didn't make. Empty it or pick another output folder.`,
+      );
+    }
+    await rm(out, { recursive: true, force: true });
+  }
+  await mkdir(out, { recursive: true });
+  const made = new Set<string>();
+  for (const [path, file] of build.files) {
+    const target = join(out, ...path.split('/'));
+    const dir = dirname(target);
+    if (!made.has(dir)) {
+      await mkdir(dir, { recursive: true });
+      made.add(dir);
+    }
+    if (file.source) await copyFile(file.source, target);
+    else await writeFile(target, file.data ?? '');
+  }
+}
