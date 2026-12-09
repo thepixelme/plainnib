@@ -6,6 +6,7 @@ import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
 import type { Page } from '../content/load.ts';
+import type { DataFiles } from '../schema/files.ts';
 import { createSlugger, isScriptUrl } from '../util.ts';
 import { prepareCode } from './code.ts';
 import { CodeHighlighter } from './highlight.ts';
@@ -57,6 +58,8 @@ export interface ExternalLink extends LinkPlace {
 export interface RenderOptions {
   /** Give every code block a button that copies its code. Default: true. */
   codeCopy?: boolean;
+  /** Reads the files that components show, such as JSON Schemas. Without it, `<Schema>` shows a placeholder. */
+  files?: DataFiles;
 }
 
 interface Edit {
@@ -106,7 +109,7 @@ export class MarkdownRenderer {
       if (resolved?.broken) warn(`${where} ${resolved.broken}`);
     };
     const tree = mdx ? parseMdx(page) : (this.#parser.parse(body) as unknown as MdNode);
-    const idsByHand = mdx ? prepareMdx(tree, { page, targets, warn, noteLink }) : new Map<string, string>();
+    const idsByHand = mdx ? prepareMdx(tree, { page, targets, warn, noteLink, files: options.files }) : new Map<string, string>();
     const codeRuns = prepareCode(tree, page, warn);
     const slug = createSlugger();
     const toc: TocHeading[] = [];

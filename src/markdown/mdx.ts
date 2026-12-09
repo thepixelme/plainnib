@@ -3,10 +3,13 @@ import remarkMdx from 'remark-mdx';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import type { Page } from '../content/load.ts';
+import type { DataFiles } from '../schema/files.ts';
+import { readSchemaFile, schemaPlaceholder, schemaView, schemaViewHtml, schemaViewMarkdown } from '../schema/view.ts';
 import { icons } from '../theme/icons.ts';
 import { resolveLink, type LinkTargets, type ResolvedLink } from './links.ts';
-import type { CalloutType, EsNode, MdNode, MdxAttribute, PropValue, Props } from './nodes.ts';
-import { walk } from './nodes.ts';
+import type { CalloutType, DataValue, EsNode, MdNode, MdxAttribute, Position, PropValue, Props } from './nodes.ts';
+import { el, paragraph, strong, text, walk } from './nodes.ts';
+import { readTypeTable, typeTableHtml, typeTableMarkdown } from './type-table.ts';
 
 /*
  * MDX pages are parsed, never run. Each built-in component becomes HTML through the templates
@@ -14,7 +17,7 @@ import { walk } from './nodes.ts';
  * Fumadocs (MIT), so pages can move between the two; the code is ours.
  */
 
-type AttributeKind = 'text' | 'number' | 'boolean' | 'list';
+type AttributeKind = 'text' | 'number' | 'boolean' | 'list' | 'object';
 
 interface ComponentSpec {
   attributes: Record<string, AttributeKind>;
@@ -24,6 +27,8 @@ interface ComponentSpec {
   holds?: string[];
   /** The component it has to sit in. */
   within?: string;
+  /** It holds nothing, and is written `<Name … />`. */
+  empty?: boolean;
 }
 
 export const COMPONENTS: Record<string, ComponentSpec> = {
@@ -39,6 +44,8 @@ export const COMPONENTS: Record<string, ComponentSpec> = {
   Files: { attributes: {}, holds: ['Folder', 'File'] },
   Folder: { attributes: { name: 'text', defaultOpen: 'boolean' }, required: ['name'], holds: ['Folder', 'File'] },
   File: { attributes: { name: 'text' }, required: ['name'] },
+  TypeTable: { attributes: { type: 'object' }, required: ['type'], empty: true },
+  Schema: { attributes: { src: 'text', title: 'text' }, required: ['src'], empty: true },
 };
 
 const CALLOUT_TYPES: Record<string, CalloutType> = {
@@ -104,6 +111,8 @@ export interface MdxCheck {
   warn: (message: string) => void;
   /** Hears of each link in an attribute, with where it is, so it can be checked. */
   noteLink: (url: string, resolved: ResolvedLink | undefined, where: string) => void;
+  /** Reads the files that components show, such as JSON Schemas. */
+  files?: DataFiles;
 }
 
 /** Parses an MDX page. Syntax errors stop the build, pointing at the line in the file. */
@@ -138,16 +147,23 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
     if (value === null || value === undefined) return true;
     if (typeof value === 'string') return value;
     const expression = value.data?.estree?.body[0]?.expression;
-    const literal = expression && readLiteral(expression);
-    if (literal === undefined) {
+    const whole = attribute.position ? attribute : element;
+    try {
+      if (!expression) throw new NotData(undefined, 'it is empty');
+      return readData(expression);
+    } catch (error) {
+      if (!(error instanceof NotData)) throw error;
+      // A problem deep inside an object points at its own line; one with the whole value, at the attribute.
+      const position = error.node && error.node !== expression ? esPosition(error.node) : undefined;
+      const at = position ? { position } : whole;
+      if (error.twice) fail(page, at, `the value of "${attribute.name}" has "${error.twice}" twice. Each key can be there once.`);
       fail(
         page,
-        attribute.position ? attribute : element,
-        `the value of "${attribute.name}" is code, and plainnib pages run no code. ` +
-          `Use text ("…"), a number ({2}), true or false, or a list of text ({['a', 'b']}).`,
+        at,
+        `the value of "${attribute.name}" is code, and plainnib pages run no code: ${error.message}. ` +
+          `Use plain data: text ("…"), numbers ({2}), true, false, null, lists ({['a', 'b']}) and objects ({{ a: 1 }}).`,
       );
     }
-    return literal;
   };
 
   const linkProp = (value: PropValue | undefined, node: MdNode, label: string) => {
@@ -175,7 +191,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
 
     if (isHtmlTag(name)) {
       for (const [key, value] of Object.entries(values)) {
-        if (Array.isArray(value)) fail(page, node, `"${key}" on <${name}> must be text, a number, or true or false.`);
+        if (typeof value === 'object') fail(page, node, `"${key}" on <${name}> must be text, a number, or true or false.`);
         props[key] = value;
         copyProps[key] = value;
         if (key === 'href' || key === 'src') {
@@ -245,6 +261,11 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
       claimId(props.id, node);
     }
     node.data = { ...node.data, props, copyProps };
+    if (!isHtmlTag(name) && COMPONENTS[name]?.empty) {
+      if ((node.children ?? []).length > 0) fail(page, node, `<${name}> holds nothing. Write it as <${name} … />.`);
+      node.children = name === 'TypeTable' ? typeTable(node, props) : [schema(node, props)];
+      return;
+    }
     prepareChildren(node, name);
     const holds = isHtmlTag(name) ? undefined : COMPONENTS[name]?.holds;
     if (holds) {
@@ -254,6 +275,37 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
         }
       }
     }
+  };
+
+  /** Where a value inside an attribute is written, as `file:line:column`, or the element's place. */
+  const dataWhere = (node: MdNode, value: object, key?: string) => {
+    const position = dataPosition(value, key);
+    return position ? where(page, { position }) : where(page, node);
+  };
+
+  const typeTable = (node: MdNode, props: Props): MdNode[] => {
+    const type = props.type as { [key: string]: DataValue };
+    delete props.type;
+    return readTypeTable(type, {
+      at: (value, key) => dataWhere(node, value, key),
+      position: (value, key) => dataPosition(value, key) ?? node.position,
+      warn: check.warn,
+    });
+  };
+
+  const schema = (node: MdNode, props: Props): MdNode => {
+    const src = String(props.src);
+    const label = typeof props.title === 'string' ? props.title : undefined;
+    const found = check.files ? readSchemaFile(src, page.file, check.files) : { problem: "can't be read here, because there is no content folder" };
+    if ('problem' in found) {
+      check.warn(`${where(page, node)}: <Schema src="${src}"> ${found.problem}.`);
+      return schemaPlaceholder(`Couldn't read ${src}.`, { label, position: node.position });
+    }
+    return schemaView(
+      found.schema,
+      { source: found.source, files: check.files, warn: check.warn, shownAt: where(page, node), position: node.position },
+      { label, pointer: found.key.slice(found.key.indexOf('#') + 1) },
+    );
   };
 
   const prepareChildren = (parent: MdNode, parentName: string | undefined) => {
@@ -308,6 +360,7 @@ const KIND_NAMES: Record<AttributeKind, string> = {
   number: 'a number, such as {1}',
   boolean: 'true or false',
   list: "a list of text, such as {['npm', 'pnpm']}",
+  object: "an object, such as {{ url: { type: 'string' } }}",
 };
 
 function asKind(value: PropValue, kind: AttributeKind): PropValue | undefined {
@@ -320,23 +373,110 @@ function asKind(value: PropValue, kind: AttributeKind): PropValue | undefined {
     if (value === 'true' || value === 'false') return value === 'true';
     return typeof value === 'boolean' ? value : undefined;
   }
-  return Array.isArray(value) ? value : undefined;
+  if (kind === 'list') return Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : undefined;
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined;
 }
 
-/** The value of an attribute written as `{…}`, when it is plain data: never run, only read. */
-function readLiteral(node: EsNode): PropValue | undefined {
-  if (node.type === 'Literal') {
-    const value = node.value;
-    return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : undefined;
+/** Why the value in `{…}` isn't plain data, and the part of it that isn't. */
+class NotData extends Error {
+  readonly node: EsNode | undefined;
+  /** Set when a key is written twice, which is no code, but would lose one of the two. */
+  readonly twice: string | undefined;
+  constructor(node: EsNode | undefined, message: string, twice?: string) {
+    super(message);
+    this.node = node;
+    this.twice = twice;
   }
-  if (node.type === 'TemplateLiteral' && (node.expressions?.length ?? 0) === 0) {
-    return node.quasis?.[0]?.value.cooked ?? undefined;
+}
+
+/** Where each object, list and key read from an attribute is written, for messages about them. */
+const PLACES = new WeakMap<object, { at?: Position; keys: Map<string, Position> }>();
+
+function esPosition(node: EsNode): Position | undefined {
+  const start = node.loc?.start;
+  return start ? { start: { line: start.line, column: start.column + 1 }, end: { line: start.line, column: start.column + 1 } } : undefined;
+}
+
+/** Where a value read from an attribute is written, or one of its keys. */
+function dataPosition(value: object, key?: string): Position | undefined {
+  const place = PLACES.get(value);
+  return (key === undefined ? undefined : place?.keys.get(key)) ?? place?.at;
+}
+
+/**
+ * The value of an attribute written as `{…}`, when it is plain data: text, numbers (including
+ * negative ones), true, false, null, lists and objects. It is never run, only read; anything
+ * else throws `NotData`.
+ */
+function readData(node: EsNode): DataValue {
+  switch (node.type) {
+    case 'Literal': {
+      const value = node.value;
+      if (node.regex !== undefined) throw new NotData(node, 'a regular expression');
+      if (node.bigint !== undefined) throw new NotData(node, 'a BigInt');
+      if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
+      throw new NotData(node, 'a value that isn\'t plain data');
+    }
+    case 'TemplateLiteral': {
+      if ((node.expressions?.length ?? 0) > 0) throw new NotData(node, 'a template with ${…} in it');
+      const cooked = node.quasis?.[0]?.value.cooked;
+      if (typeof cooked !== 'string') throw new NotData(node, 'a template with a broken escape in it');
+      return cooked;
+    }
+    case 'UnaryExpression':
+      if (node.operator === '-' && node.argument?.type === 'Literal' && typeof node.argument.value === 'number') return -node.argument.value;
+      throw new NotData(node, 'a calculation');
+    case 'ArrayExpression': {
+      const items = (node.elements ?? []).map((item) => {
+        if (!item) throw new NotData(node, 'a list with an empty place in it, such as [1, , 2]');
+        if (item.type === 'SpreadElement') throw new NotData(item, '...spread copies from a variable');
+        return readData(item);
+      });
+      const at = esPosition(node);
+      PLACES.set(items, { ...(at ? { at } : {}), keys: new Map() });
+      return items;
+    }
+    case 'ObjectExpression': {
+      const entries: [string, DataValue][] = [];
+      const keys = new Map<string, Position>();
+      for (const property of node.properties ?? []) {
+        if (property.type === 'SpreadElement') throw new NotData(property, '...spread copies from a variable');
+        const key = property.key;
+        const name = key?.type === 'Identifier' ? key.name : key?.type === 'Literal' && (typeof key.value === 'string' || typeof key.value === 'number') ? String(key.value) : undefined;
+        if (property.shorthand) throw new NotData(property, `{ ${name} } is short for { ${name}: ${name} }, which reads a variable`);
+        if (property.computed) throw new NotData(property, 'a key in [brackets] is worked out by code');
+        if (property.method || property.kind !== 'init') throw new NotData(property, 'a method, getter or setter');
+        if (name === undefined) throw new NotData(property, 'a key that isn\'t a name or text');
+        if (keys.has(name)) throw new NotData(property, '', name);
+        const at = esPosition(property);
+        if (at) keys.set(name, at);
+        entries.push([name, readData(property.value as EsNode)]);
+      }
+      // fromEntries makes a key named __proto__ a plain key, as JSON would.
+      const object = Object.fromEntries(entries) as { [key: string]: DataValue };
+      const at = esPosition(node);
+      PLACES.set(object, { ...(at ? { at } : {}), keys });
+      return object;
+    }
+    case 'Identifier':
+      if (node.name === 'undefined') throw new NotData(node, 'undefined isn\'t data; use null, or leave the key out');
+      throw new NotData(node, `${node.name} is a variable`);
+    case 'MemberExpression':
+      throw new NotData(node, 'it reads a variable');
+    case 'CallExpression':
+    case 'NewExpression':
+    case 'TaggedTemplateExpression':
+      throw new NotData(node, 'it calls a function');
+    case 'ArrowFunctionExpression':
+    case 'FunctionExpression':
+      throw new NotData(node, 'it is a function');
+    case 'BinaryExpression':
+    case 'LogicalExpression':
+    case 'ConditionalExpression':
+      throw new NotData(node, 'a calculation');
+    default:
+      throw new NotData(node, 'it is more than plain data');
   }
-  if (node.type === 'ArrayExpression') {
-    const items = (node.elements ?? []).map((item) => (item ? readLiteral(item) : undefined));
-    return items.every((item) => typeof item === 'string') ? (items as string[]) : undefined;
-  }
-  return undefined;
 }
 
 function onlyComponents(paragraph: MdNode): boolean {
@@ -353,11 +493,6 @@ function onlyComponents(paragraph: MdNode): boolean {
 
 // ---- HTML -------------------------------------------------------------------------------------
 
-/** A node that remark-rehype turns into the HTML element named in `hName`. */
-function el(tag: string, properties: Record<string, unknown>, children: MdNode[] = [], from?: MdNode): MdNode {
-  return { type: 'lgElement', data: { hName: tag, hProperties: properties }, children, position: from?.position };
-}
-const text = (value: string): MdNode => ({ type: 'text', value });
 const raw = (value: string): MdNode => ({ type: 'html', value });
 
 function calloutHtml(type: CalloutType, title: string | undefined, content: MdNode[], from?: MdNode): MdNode {
@@ -382,12 +517,13 @@ function cardIcon(props: Props): MdNode[] {
 
 /** Replaces the components and GitHub alerts in a prepared tree with the HTML they stand for. */
 export function componentsToHtml(tree: MdNode): void {
-  const counts = { tabs: 0, accordions: 0 };
+  const counts = { tabs: 0, accordions: 0, schemas: 0 };
   const all = (nodes: MdNode[] | undefined) => (nodes ?? []).map(convert);
 
   const convert = (node: MdNode): MdNode => {
     const alert = node.data?.alert;
     if (alert) return calloutHtml(alert.type, alert.label, all(node.children), node);
+    if (node.type === 'schemaView') return schemaViewHtml(node, `lg-schema-${++counts.schemas}`, all);
     if (!isElement(node)) {
       if (node.children) node.children = all(node.children);
       return node;
@@ -471,6 +607,10 @@ export function componentsToHtml(tree: MdNode): void {
         ], node);
       case 'File':
         return el('div', { className: ['files-file'] }, [raw(icons.file), text(String(props.name))], node);
+      case 'TypeTable':
+        return typeTableHtml(node, all);
+      case 'Schema':
+        return content()[0] ?? el('div', {}, [], node);
       default:
         return el('div', {}, content(), node);
     }
@@ -480,9 +620,6 @@ export function componentsToHtml(tree: MdNode): void {
 }
 
 // ---- The Markdown copy ------------------------------------------------------------------------
-
-const strong = (value: string): MdNode => ({ type: 'strong', children: [text(value)] });
-const paragraph = (children: MdNode[]): MdNode => ({ type: 'paragraph', children });
 
 /**
  * Replaces the components and GitHub alerts in a prepared tree with plain Markdown, for the page's
@@ -494,6 +631,7 @@ export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) =>
   const convert = (node: MdNode): MdNode[] => {
     const alert = node.data?.alert;
     if (alert) return [{ type: 'blockquote', children: [paragraph([strong(alert.label)]), ...all(node.children)] }];
+    if (node.type === 'schemaView') return schemaViewMarkdown(node, all);
     // A code block's title goes on a line of its own above it, like a tab's label.
     const title = node.type === 'code' ? node.data?.code?.title : undefined;
     if (title) return [paragraph([strong(title)]), node];
@@ -553,6 +691,8 @@ export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) =>
         const entries = name === 'Files' ? (node.children ?? []) : [node];
         return [{ type: 'code', lang: null, value: fileTree(entries).join('\n') }];
       }
+      case 'TypeTable':
+        return typeTableMarkdown(node, all);
       default:
         return all(node.children);
     }

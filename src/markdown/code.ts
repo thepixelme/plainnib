@@ -52,6 +52,8 @@ export function prepareCode(tree: MdNode, page: Page, warn: (message: string) =>
 
   /** Reads one code block. An install block comes back as its tab set. */
   const read = (node: MdNode): ReadBlock => {
+    // A block a component made, such as a JSON Schema's example, is shown exactly as it is.
+    if (node.data?.code) return { node, changed: false, words: {} };
     const where = `${page.file}:${lineOf(node)}`;
     const lang = node.lang ?? '';
     const words = readWords(node.meta ?? '', (message) => warn(`${where}: ${message}.`));

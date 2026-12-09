@@ -9,6 +9,7 @@ import { accentWarnings } from './theme/colour.ts';
 import { buildLlmsFull, buildLlmsTxt, llmsSections, type LlmsPage } from './llms/index.ts';
 import { resolveLink, type LinkTargets } from './markdown/links.ts';
 import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown/render.ts';
+import { DataFiles } from './schema/files.ts';
 import { buildSearchFile, type SearchDoc } from './search/index.ts';
 import { notFoundHtml, renderPage } from './theme/page.ts';
 import { ASSETS_DIR } from './util.ts';
@@ -113,6 +114,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   };
 
   const renderer = options.renderer ?? new MarkdownRenderer();
+  // Read afresh on every build, so the dev server shows a schema file's changes.
+  const dataFiles = new DataFiles(root);
   const pages: PageInfo[] = [];
   const llmsPages: LlmsPage[] = [];
   const searchDocs: SearchDoc[] = [];
@@ -124,6 +127,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     for (const page of ordered) {
       const rendered = await renderer.render(page, targets, (message) => warnings.push(message), {
         codeCopy: config.codeCopy,
+        files: dataFiles,
       });
       idsByPath.set(page.path, rendered.ids);
       anchors.push(...rendered.anchors);

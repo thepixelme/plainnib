@@ -157,3 +157,45 @@ test('javascript: links in tags and components are left out, with a warning', as
   assert.match(copy, /<a>a<\/a> b\n/);
   assert.match(copy, /- \*\*C\*\*: c\n/);
 });
+
+test('attribute values can be objects of plain data, with negative numbers, null, lists and nested objects', async () => {
+  const site = await buildPage(
+    `${FRONT}<TypeTable\n  type={{\n    a: { type: 'number', default: -1.5 },\n    "b-c": { type: \`text\`, default: null, required: true, deprecated: false },\n    3: { type: 'list', default: [1, 'two', { three: [true] }] },\n    __proto__: { type: 'kept' },\n  }}\n/>\n`,
+  );
+  assert.deepEqual(site.warnings, []);
+  const html = String(site.files.get('page/index.html')?.data);
+  for (const [name, type, value] of [['a', 'number', '-1.5'], ['b-c', 'text', 'null'], ['3', 'list', '[1,"two",{"three":[true]}]'], ['__proto__', 'kept', undefined]]) {
+    const def = value === undefined ? '<span class="type-none" aria-hidden="true">—</span>' : `<code>${value}</code>`;
+    assert.ok(html.includes(`<code class="type-name">${name}</code>`) && html.includes(`<td><code>${type}</code></td><td>${def}</td>`), `${name}\n${html}`);
+  }
+});
+
+test('anything in {…} that isn\'t plain data stops the build, pointing at where it is', async () => {
+  const rest = "Use plain data: text (\"…\"), numbers ({2}), true, false, null, lists ({['a', 'b']}) and objects ({{ a: 1 }}).";
+  const cases: [string, string][] = [
+    ['{{\n  url: { type: "x" },\n  timeout,\n}}', '7:3: the value of "type" is code, and plainnib pages run no code: { timeout } is short for { timeout: timeout }, which reads a variable.'],
+    ['{{ ...base }}', '5:20: the value of "type" is code, and plainnib pages run no code: ...spread copies from a variable.'],
+    ['{{ [key]: { type: "x" } }}', '5:20: the value of "type" is code, and plainnib pages run no code: a key in [brackets] is worked out by code.'],
+    ['{{ a() { return 1 } }}', '5:20: the value of "type" is code, and plainnib pages run no code: a method, getter or setter.'],
+    ['{{ get a() { return 1 } }}', '5:20: the value of "type" is code, and plainnib pages run no code: a method, getter or setter.'],
+    ['{{ a: { type: name } }}', '5:31: the value of "type" is code, and plainnib pages run no code: name is a variable.'],
+    ['{{ a: { type: String(1) } }}', '5:31: the value of "type" is code, and plainnib pages run no code: it calls a function.'],
+    ['{{ a: { type: `x${y}` } }}', '5:31: the value of "type" is code, and plainnib pages run no code: a template with ${…} in it.'],
+    ['{{ a: { type: "x", default: 1 + 2 } }}', '5:45: the value of "type" is code, and plainnib pages run no code: a calculation.'],
+    ['{{ a: { type: "x", default: undefined } }}', "5:45: the value of \"type\" is code, and plainnib pages run no code: undefined isn't data; use null, or leave the key out."],
+    ['{{ a: { type: "x", default: /x/ } }}', '5:45: the value of "type" is code, and plainnib pages run no code: a regular expression.'],
+    ['{{ a: { type: "x", default: [1, ...more] } }}', '5:49: the value of "type" is code, and plainnib pages run no code: ...spread copies from a variable.'],
+    ['{{ a: { type: "x", default: [1, , 2] } }}', '5:45: the value of "type" is code, and plainnib pages run no code: a list with an empty place in it, such as [1, , 2].'],
+    ['{() => 1}', '5:12: the value of "type" is code, and plainnib pages run no code: it is a function.'],
+    ['{{ a: { type: "x" }, a: { type: "y" } }}', '5:38: the value of "type" has "a" twice. Each key can be there once.'],
+  ];
+  for (const [value, message] of cases) {
+    const error = await buildPage(`${FRONT}<TypeTable type=${value} />\n`).then(() => undefined, (caught: Error) => caught.message);
+    assert.ok(error?.startsWith(`page.mdx:${message}`), `${value}\nwanted: page.mdx:${message}\ngot:    ${error}`);
+    if (!message.includes('twice')) assert.ok(error?.endsWith(rest), error);
+  }
+  await assert.rejects(buildPage(`${FRONT}<Tabs items={[1, 2]}><Tab>a</Tab></Tabs>\n`), /"items" on <Tabs> must be a list of text/);
+  await assert.rejects(buildPage(`${FRONT}<Callout title={{ a: 1 }}>Hi</Callout>\n`), /"title" on <Callout> must be text/);
+  await assert.rejects(buildPage(`${FRONT}<TypeTable type="string" />\n`), /"type" on <TypeTable> must be an object, such as \{\{ url: \{ type: 'string' \} \}\}/);
+  await assert.rejects(buildPage(`${FRONT}<div data-x={null} />\n`), /"data-x" on <div> must be text, a number, or true or false/);
+});

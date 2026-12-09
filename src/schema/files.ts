@@ -1,0 +1,103 @@
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { parse as parseYaml } from 'yaml';
+
+/*
+ * The JSON and YAML files that pages show, such as JSON Schemas, read from the content folder.
+ * They stay ordinary files of the folder (copied into the site like an image), and the dev
+ * server's watch on the whole folder rebuilds the site when one changes.
+ */
+
+/** A file read and parsed. */
+export interface DataFile {
+  /** Its path relative to the content folder, with `/` separators. */
+  file: string;
+  /** Its text, for finding the line a `$ref` is on. */
+  text: string;
+  data: unknown;
+}
+
+/** The path a reference points to, or why it can't be used, worded to follow "the $ref "…"". */
+export type Located = { file: string } | { problem: string };
+
+const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
+
+/**
+ * Reads data files from the content folder, each once per build. A path that leads outside the
+ * folder is refused, whether through `..`, an absolute path or a link (symlink).
+ */
+export class DataFiles {
+  readonly root: string;
+  #realRoot: string | undefined;
+  #cache = new Map<string, DataFile | Error>();
+
+  constructor(root: string) {
+    this.root = resolve(root);
+  }
+
+  /**
+   * Where a path written in `fromFile` points, relative to the content folder. The path is read
+   * from `fromFile`'s folder; `%20` and the like are decoded, and `\` counts as `/`.
+   */
+  locate(path: string, fromFile: string): Located {
+    if (HAS_SCHEME.test(path) || path.startsWith('//')) {
+      return { problem: 'is a web address, and plainnib reads schemas only from the content folder' };
+    }
+    let decoded = path;
+    try {
+      decoded = decodeURIComponent(path);
+    } catch {
+      // Keep it as written.
+    }
+    decoded = decoded.replaceAll('\\', '/');
+    if (decoded.startsWith('/') || isAbsolute(decoded)) {
+      return { problem: `is an absolute path. Write it relative to ${fromFile}, inside the content folder` };
+    }
+    const fromDir = posix.dirname(fromFile);
+    const file = posix.normalize(posix.join(fromDir === '.' ? '' : fromDir, decoded));
+    if (file === '..' || file.startsWith('../')) return { problem: 'points outside the content folder' };
+    if (file === '.' || file.endsWith('/')) return { problem: 'names a folder, not a file' };
+    return { file };
+  }
+
+  /** Reads and parses a file: JSON for `.json`, YAML otherwise. Throws an error worded to follow "the $ref "…"". */
+  read(file: string): DataFile {
+    let cached = this.#cache.get(file);
+    if (!cached) {
+      try {
+        cached = this.#load(file);
+      } catch (error) {
+        cached = error as Error;
+      }
+      this.#cache.set(file, cached);
+    }
+    if (cached instanceof Error) throw cached;
+    return cached;
+  }
+
+  #load(file: string): DataFile {
+    const full = join(this.root, ...file.split('/'));
+    let real: string;
+    try {
+      real = realpathSync(full);
+    } catch {
+      throw new Error(`points to ${file}, which isn't there`);
+    }
+    this.#realRoot ??= realpathSync(this.root);
+    const inside = relative(this.#realRoot, real);
+    if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+      throw new Error(`points to ${file}, which is a link to a file outside the content folder`);
+    }
+    if (!statSync(real).isFile()) throw new Error(`points to ${file}, which isn't a file`);
+    const text = readFileSync(real, 'utf8').replace(/^﻿/, '');
+    const json = /\.json$/i.test(file);
+    try {
+      return { file, text, data: json ? JSON.parse(text) : parseYaml(text) };
+    } catch (error) {
+      const problem = error as { message: string; linePos?: { line: number }[] };
+      const line = problem.linePos?.[0]?.line ?? /\(line (\d+) column \d+\)/.exec(problem.message)?.[1];
+      const reason = problem.message.split('\n')[0]?.replace(/\s*\(line \d+ column \d+\)/, '').replace(/ at line \d+, column \d+:?$/, '');
+      throw new Error(`points to ${file}, which isn't valid ${json ? 'JSON' : 'YAML'}${line ? ` (line ${line})` : ''}: ${reason}`);
+    }
+  }
+}

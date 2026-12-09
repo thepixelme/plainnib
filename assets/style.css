@@ -192,7 +192,7 @@ h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.25; letter-spacing: -0.015
 .prose .footnotes { margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
 
 /* Built-in components. Each works without JavaScript; tabs then show every panel under its label. */
-.prose :is(.callout, .tabs, .cards, .steps, .accordions, .files) { margin: 1.25em 0; }
+.prose :is(.callout, .tabs, .cards, .steps, .accordions, .files, .schema) { margin: 1.25em 0; }
 .callout { --c: light-dark(#2563eb, #60a5fa); display: flex; gap: 10px; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--c) 30%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--c) 6%, var(--bg)); }
 .callout-idea { --c: light-dark(#0f766e, #2dd4bf); }
 .callout-warn { --c: light-dark(#b45309, #fbbf24); }
@@ -254,6 +254,63 @@ h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.25; letter-spacing: -0.015
 .files svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
 .files-children { margin-left: 15px; padding-left: 8px; border-left: 1px solid var(--border); }
 @media (prefers-reduced-motion: reduce) { .accordion > summary::after { transition: none; } }
+
+/* Tags on type tables and schemas say "required" or "deprecated" in words, so colour only helps. */
+:is(.type-tag, .schema-tag) { --c: var(--muted); display: inline-block; padding: 0 7px; border: 1px solid color-mix(in srgb, var(--c) 35%, var(--border)); border-radius: 999px; background: color-mix(in srgb, var(--c) 8%, var(--bg)); color: var(--c); font: 500 12px/18px var(--font); white-space: nowrap; }
+:is(.type-tag-required, .schema-tag-required) { --c: light-dark(#b45309, #fbbf24); }
+:is(.type-tag-deprecated, .schema-tag-deprecated) { --c: light-dark(#b91c1c, #f87171); }
+.schema-tag-access { --c: var(--accent); }
+
+/* Type tables: a field's description is a row under it, so three columns fit a phone. */
+.prose .type-table { border: 1px solid var(--border); border-radius: 10px; }
+.prose .type-table table { width: 100%; border-style: hidden; }
+.prose .type-table :is(th, td) { border-width: 1px 0 0; }
+.prose .type-table thead th { padding-block: 6px; color: var(--muted); font-size: 13px; }
+.prose .type-table tbody th { background: none; font-weight: 400; }
+.prose .type-table tbody th .type-tag { margin-left: 2px; }
+.prose .type-table .type-name { font-weight: 600; }
+.prose .type-table td code { overflow-wrap: anywhere; }
+.type-none { color: var(--muted); }
+.prose .type-description td { padding-top: 0; border-top: 0; }
+.prose .type-description td > :first-child { margin-top: 0; }
+.prose .type-description td > :last-child { margin-bottom: 0; }
+.prose .type-description :is(p, ul, ol, blockquote, .code-block, .callout) { margin: 0.5em 0; }
+
+/* JSON Schema: a list of fields. A field with more inside opens with <details>; nested fields hang
+   from a line under their parent's arrow, so each level costs 18px on a phone. */
+.schema { padding: 10px 16px; border: 1px solid var(--border); border-radius: 10px; font-size: 15px; }
+.prose .schema .schema-fields { margin: 0; padding: 0; list-style: none; }
+.prose .schema .schema-field { margin: 0; }
+.schema > .schema-fields > .schema-field + .schema-field { border-top: 1px solid var(--border); }
+.schema :is(.schema-body, .schema-choice) > .schema-fields { margin-left: -11px; padding-left: 10px; border-left: 1px solid var(--border); }
+.prose .schema-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 -6px 6px; padding: 0 6px; border-radius: 6px; }
+.schema-row { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 6px 6px 18px; border-radius: 6px; }
+.schema summary.schema-row { list-style: none; cursor: pointer; }
+.schema summary.schema-row::-webkit-details-marker { display: none; }
+.schema summary.schema-row::before { content: ""; position: absolute; top: 12px; left: 3px; width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform 0.15s; }
+.schema details[open] > summary.schema-row::before { transform: rotate(45deg); }
+.schema summary.schema-row:hover { background: var(--bg-soft); }
+.prose .schema-name { padding: 0; border: 0; background: none; font-weight: 600; overflow-wrap: anywhere; }
+.schema-label { font-weight: 600; }
+.schema-type { color: var(--muted); font: 0.875em var(--mono); overflow-wrap: anywhere; }
+.prose .schema-back { font-size: 13px; }
+.schema-body { padding: 0 0 6px 18px; }
+.prose .schema-body > :is(p, div, dl) { margin: 2px 0 6px; }
+.prose .schema-text > :first-child { margin-top: 0; }
+.prose .schema-text > :last-child { margin-bottom: 0; }
+.prose .schema-text :is(p, ul, ol, blockquote, .code-block) { margin: 0.5em 0; }
+.prose .schema-missing { color: var(--muted); font-style: italic; }
+.schema > .schema-missing:only-child { margin: 0; }
+.schema-details { display: grid; gap: 2px; font-size: 14px; }
+.schema-details > div { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; }
+.schema-details dt { color: var(--muted); }
+.schema-details dd { min-width: 0; margin: 0; }
+.schema-details dd:has(> .code-block) { flex-basis: 100%; }
+.prose .schema-details .code-block { margin: 2px 0 4px; }
+.prose .schema-choice-label { margin: 2px 0; color: var(--muted); font-size: 13px; font-weight: 600; }
+/* "See above" lands here, so the field it means stands out. */
+.schema-field:target > .schema-row, .schema-field:target > details > .schema-row, .schema:target > .schema-top { background: var(--accent-soft); }
+@media (prefers-reduced-motion: reduce) { .schema summary.schema-row::before { transition: none; } }
 
 /* Code blocks: a title, line numbers, marked lines and words, and a copy button. Each line is a
    row of a grid, so a marked line's colour spans the block even when it scrolls sideways. */

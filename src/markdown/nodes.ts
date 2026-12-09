@@ -1,3 +1,5 @@
+import type { SchemaFieldFacts } from '../schema/view.ts';
+
 /**
  * The few fields of remark's (mdast) and rehype's (hast) syntax trees that we use.
  * Kept here so the package needs no extra type packages.
@@ -46,6 +48,23 @@ export interface NodeData {
   codeTabs?: boolean;
   /** A link that would run code (`javascript:`), so it is left out. */
   refused?: boolean;
+  /** A field of a `<TypeTable>`; its description is the node's children. */
+  typeField?: TypeField;
+  /** The parts of a JSON Schema view (see `src/schema/view.ts`). */
+  schemaView?: { label?: string };
+  schemaField?: SchemaFieldFacts;
+  schemaFact?: { label: string };
+  schemaChoice?: { label: string };
+}
+
+/** A field of a `<TypeTable>`, apart from its description. */
+export interface TypeField {
+  name: string;
+  type: string;
+  /** Shown as written when it is text, and as JSON otherwise. */
+  default?: string;
+  required: boolean;
+  deprecated: boolean;
 }
 
 /** What `[!code …]` marks asked for on one line. */
@@ -70,7 +89,9 @@ export interface CodeBlock {
 }
 
 export type CalloutType = 'info' | 'idea' | 'warn' | 'error' | 'success';
-export type PropValue = string | number | boolean | string[];
+/** Plain data, as JSON has it: what an attribute written as `{…}` may hold. */
+export type DataValue = string | number | boolean | null | DataValue[] | { [key: string]: DataValue };
+export type PropValue = DataValue;
 export type Props = Record<string, PropValue>;
 
 export interface MdxAttribute {
@@ -83,11 +104,25 @@ export interface MdxAttribute {
 /** The few fields of the JavaScript syntax tree that attribute values can use. */
 export interface EsNode {
   type: string;
+  /** A literal's value; a property's value is an `EsNode`. */
   value?: unknown;
   expression?: EsNode;
   elements?: (EsNode | null)[];
   expressions?: EsNode[];
   quasis?: { value: { cooked?: string | null } }[];
+  properties?: EsNode[];
+  key?: EsNode;
+  name?: string;
+  computed?: boolean;
+  shorthand?: boolean;
+  method?: boolean;
+  kind?: string;
+  operator?: string;
+  argument?: EsNode;
+  regex?: unknown;
+  bigint?: string;
+  /** Lines count from 1 and columns from 0, from the top of the page's body. */
+  loc?: { start: { line: number; column: number } };
 }
 
 export interface HastNode {
@@ -97,6 +132,15 @@ export interface HastNode {
   children?: HastNode[];
   value?: string;
 }
+
+/** A node that remark-rehype turns into the HTML element named in `hName`. */
+export function el(tag: string, properties: Record<string, unknown>, children: MdNode[] = [], from?: MdNode): MdNode {
+  return { type: 'lgElement', data: { hName: tag, hProperties: properties }, children, position: from?.position };
+}
+export const text = (value: string): MdNode => ({ type: 'text', value });
+export const paragraph = (children: MdNode[]): MdNode => ({ type: 'paragraph', children });
+export const strong = (value: string): MdNode => ({ type: 'strong', children: [text(value)] });
+export const inlineCode = (value: string): MdNode => ({ type: 'inlineCode', value });
 
 /** Calls `visit` on every node, parents before children. Return `false` to skip a node's children. */
 export function walk<T extends { children?: T[] }>(node: T, visit: (node: T, parent?: T) => boolean | void): void {
