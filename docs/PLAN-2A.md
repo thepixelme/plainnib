@@ -1,6 +1,6 @@
 # plainnib: plan for phase 2a
 
-Status: approved 2026-12-09, after checking that each new dependency is the newest release and well maintained. Being built.
+Status: approved 2026-12-09, after checking that each new dependency is the newest release and well maintained. Done 2026-12-09. The deploy setup gets its first real deploy with the first real site, so no separate test deploy was made.
 
 Phase 2a is what a product's help center needs to launch (see the feature list in [PLAN.md](PLAN.md)). Phase 1 is done. The rules don't change: no framework, and every line is our own. Fumadocs is the reference for what a feature does, never for code. Each section below says which ideas are borrowed from Fumadocs and which are ours. Fumadocs' behaviour was read from fumadocs.dev on 2026-12-08 and 2026-12-09.
 
@@ -265,4 +265,4 @@ Phase 2a is done when:
 - `init` makes a site that builds;
 - Claude Code reads an MDX page through MCP and gets its Markdown form;
 - the project's own docs cover every new feature;
-- the deploy setup works in a test deploy, made only with a maintainer's yes.
+- the deploy setup works in a test deploy, made only with a maintainer's yes. (A maintainer chose to make the first real site the first deploy instead.)

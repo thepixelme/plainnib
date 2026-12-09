@@ -36,3 +36,4 @@ Decisions that shape the project, newest last. Each entry says what was decided 
 - **On Vercel, `/mcp` reads the built site that ships with the function** (`site: 'dist'`, with `includeFiles` in `vercel.json`), not the site's own address, so a deployment answers from its own files and needs no network call. A local `vercel build` with Vercel CLI 68.9.0 put the files in the function, and the function answered MCP requests on Node 24.
 - **The MCP server loads the Markdown pipeline only for a content folder**, so serving a built site or an address starts in about half the time.
 - **Markdown on request isn't set up on Vercel.** It would need routing middleware and Vercel's `@vercel/functions` package in each user's project, and agents can use the `.md` addresses.
+- **Phase 2a ended without a separate test deploy.** The deploy guides get their first real use when the first real site goes online. The Vercel setup was checked with a local `vercel build` instead.
