@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { buildSite, type SiteBuild } from '../src/build.ts';
 import { loadContent } from '../src/content/load.ts';
@@ -79,10 +82,25 @@ test('icons are text, SVGs in the text colour, or images in their own colours', 
   assert.deepEqual(start?.type === 'page' && start.icon, { kind: 'text', text: '🚀' });
 });
 
-test('unknown keys and misplaced tabs are warnings; $schema is accepted', () => {
-  assert.ok(build.warnings.some((w) => /developers\/_meta\.json: "colour" isn't a setting/.test(w)));
-  assert.ok(build.warnings.some((w) => /developers\/more\/_meta\.json: only a top-level folder can be a tab/.test(w)));
-  assert.ok(!build.warnings.some((w) => w.includes('$schema')));
+test('the test site, with two tabs and every component, builds with no warnings', () => {
+  assert.deepEqual(build.warnings, []);
+});
+
+test('unknown keys and misplaced tabs are warnings; $schema is accepted', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'plainnib-tabs-'));
+  try {
+    await mkdir(join(dir, 'developers', 'more'), { recursive: true });
+    await writeFile(join(dir, 'developers', '_meta.json'), '{ "$schema": "x", "root": true, "colour": "blue" }');
+    await writeFile(join(dir, 'developers', 'more', '_meta.json'), '{ "root": true }');
+    await writeFile(join(dir, 'developers', 'more', 'a.md'), '# A\n');
+    const site = await buildSite(dir);
+    assert.deepEqual(site.warnings, [
+      'developers/_meta.json: "colour" isn\'t a setting plainnib knows, so it is ignored.',
+      'developers/more/_meta.json: only a top-level folder can be a tab, so "root" is ignored here.',
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('inside a tab, the sidebar shows that tab under a switcher', () => {

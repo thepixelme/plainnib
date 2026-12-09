@@ -2,6 +2,5 @@
   "title": "Developers",
   "description": "APIs and tools",
   "root": true,
-  "colour": "blue",
   "pages": ["---Basics---", "z...a", "[API status](/status/)"]
 }
