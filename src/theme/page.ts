@@ -113,6 +113,7 @@ export function renderPage(view: PageView): string {
     home ? renderHero(view, title) : renderTitle(view, title),
     tocList ? `<details class="toc-inline"><summary>On this page</summary>${tocList}</details>` : '',
     `<div class="prose">${view.html}</div>`,
+    home ? '' : renderFeedback(view),
     editLink || lastUpdated ? `<div class="page-meta">${editLink}${lastUpdated}</div>` : '',
     home ? '' : renderHistory(view),
     '</article>',
@@ -364,6 +365,47 @@ function renderHistory({ config, history }: PageView): string {
   });
   const people = history.people.length ? `<p class="history-people">Changed by ${esc(listOf(history.people))}.</p>` : '';
   return `<details class="page-history"><summary>History</summary>${people}<ol class="history-list">${changes.join('')}</ol></details>`;
+}
+
+/** The longest comment the box takes when answers are posted to an address. assets/app.js cuts comments to the same. */
+export const FEEDBACK_COMMENT_MAX = 2000;
+/** The longest comment the box takes when answers fill in a GitHub issue, whose address must stay short. */
+export const FEEDBACK_ISSUE_COMMENT_MAX = 500;
+
+/**
+ * "Was this page helpful?" under the page, with the `feedback` setting. Yes or No shows a comment
+ * box, then Send posts the answer to the setting's address, or, with `{"github": true}`, a link
+ * opens a new issue filled in with it. It needs the browser script, so it starts hidden, and the
+ * script reads its settings from the data attributes. Pages with `feedback: false` have none.
+ */
+function renderFeedback({ config, urls, page }: PageView): string {
+  const feedback = config.feedback;
+  if (!feedback || !page || page.feedback === false) return '';
+  const github = 'repo' in feedback;
+  const settings = [
+    github ? `data-github="${esc(feedback.repo)}"` : `data-receiver="${esc(feedback.url)}"`,
+    `data-title="${esc(page.title)}"`,
+    // The page's full address, or its path when the site's address isn't known.
+    `data-address="${esc(urls.absolutePage(page.path))}"`,
+  ];
+  const choice = (value: 'yes' | 'no', label: string) =>
+    `<button type="button" class="feedback-choice" data-helpful="${value}" aria-pressed="false">${label}</button>`;
+  // On GitHub nothing is sent from the page: the link opens the issue form, which the reader submits.
+  const send = github
+    ? `<a class="feedback-send" href="${esc(`https://github.com/${feedback.repo}/issues/new`)}" target="_blank" rel="noopener">Open an issue on GitHub<span class="sr-only"> (opens in a new tab)</span></a>`
+    : '<button type="submit" class="feedback-send">Send</button>';
+  const note = github ? '<p class="feedback-note">Your answer fills in a new issue. Nothing is sent until you submit it on GitHub.</p>' : '';
+  return [
+    `<form class="feedback" ${settings.join(' ')} hidden>`,
+    `<fieldset class="feedback-ask"><legend>Was this page helpful?</legend>${choice('yes', 'Yes')}${choice('no', 'No')}</fieldset>`,
+    '<div class="feedback-more" hidden>',
+    `<label><span>Anything to add? <span class="feedback-optional">(optional)</span></span><textarea name="comment" rows="3" maxlength="${github ? FEEDBACK_ISSUE_COMMENT_MAX : FEEDBACK_COMMENT_MAX}"></textarea></label>`,
+    note,
+    send,
+    '</div>',
+    '<p class="feedback-status" role="status" aria-live="polite"></p>',
+    '</form>',
+  ].join('');
 }
 
 /** `Ann, Bob and Cy`. */

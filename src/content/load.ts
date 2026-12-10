@@ -29,6 +29,8 @@ export interface Page {
   layout: 'docs' | 'home' | 'changelog';
   /** Buttons under the title of a home page, as written in the frontmatter. */
   actions: NavLink[];
+  /** `false` when the frontmatter has `feedback: false`, which leaves "Was this page helpful?" off the page. */
+  feedback?: boolean;
   /**
    * With a frontmatter schema set, the keys its `properties` list that the page sets, with their
    * values as plain JSON. Unset when there are none.
@@ -275,6 +277,10 @@ export function parsePage(file: string, source: string, options: PageOptions = {
   const fallbackTitle = isIndex ? (segments.length > 0 ? humanize(segments.at(-1) ?? '') : 'Home') : humanize(name);
   const lineOf = frontmatterLines(source);
 
+  if (data.feedback !== undefined && typeof data.feedback !== 'boolean') {
+    throw new Error(`${file}${lineAt(lineOf(['feedback']))}: "feedback" in the frontmatter must be true or false.`);
+  }
+
   if (data.slug !== undefined) {
     const at = `${file}${lineAt(lineOf(['slug']))}`;
     if (isIndex) {
@@ -313,6 +319,7 @@ export function parsePage(file: string, source: string, options: PageOptions = {
     ...(image ? { image } : {}),
     layout: data.layout === 'home' || data.layout === 'changelog' ? data.layout : 'docs',
     actions,
+    ...(data.feedback === false ? { feedback: false } : {}),
     format: /\.mdx$/i.test(file) ? 'mdx' : 'md',
     body: text,
     bodyLine: source.slice(0, source.length - text.length).split('\n').length,

@@ -61,6 +61,11 @@ export interface SiteConfig {
   imageZoom: boolean;
   /** Search settings: `{"server": true}` has pages ask the site's search endpoint. */
   search: SearchSetting;
+  /**
+   * "Was this page helpful?" under each page: answers are posted to an address, or fill in a new
+   * GitHub issue. Default: off.
+   */
+  feedback?: FeedbackSetting;
   /** API reference pages made from OpenAPI files. Default: none. */
   openapi: OpenApiSetting[];
   /**
@@ -79,6 +84,13 @@ export interface SearchSetting {
    */
   server: boolean;
 }
+
+/**
+ * The `feedback` setting, read. `{"url": …}` has the browser post each answer there as JSON.
+ * `{"github": true}` is read as `repo`, the `github` setting's repository, where the reader's
+ * answer fills in a new issue.
+ */
+export type FeedbackSetting = { url: string } | { repo: string };
 
 /**
  * The `github` setting. Written as a string, it is only the header link. Written as an object,
@@ -165,6 +177,8 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
   if (input.banner !== undefined) config.banner = readBanner(input.banner);
   const github = readGitHub(input.github);
   if (github) config.github = github;
+  const feedback = readFeedback(input.feedback, github);
+  if (feedback) config.feedback = feedback;
   const image = typeof input.image === 'string' ? input.image.trim() : '';
   if (image) {
     if (!isPictureForm(image)) {
@@ -338,6 +352,51 @@ function readSearch(value: unknown): SearchSetting {
     throw new Error(`${CONFIG_FILE}: "search.server" must be true or false.`);
   }
   return { server: value.server === true };
+}
+
+const FEEDBACK_EXAMPLE = '{"url": "https://example.com/docs-feedback"} or {"github": true}';
+/** Hosts `feedback.url` may name with plain `http://`, for testing on this computer. */
+const FEEDBACK_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
+
+/**
+ * Reads `feedback`: `{"url": …}`, an `https://` address, or `http://localhost` for testing; or
+ * `{"github": true}`, which needs the `github` setting to name a repository.
+ */
+function readFeedback(value: unknown, github: GitHubSetting | undefined): FeedbackSetting | undefined {
+  if (value === undefined) return undefined;
+  if (!isObject(value)) throw new Error(`${CONFIG_FILE}: "feedback" must be an object: ${FEEDBACK_EXAMPLE}.`);
+  for (const key of Object.keys(value)) {
+    if (key !== 'url' && key !== 'github') {
+      throw new Error(`${CONFIG_FILE}: "feedback" has "${key}", which isn't one of its settings: "url", "github".`);
+    }
+  }
+  if (value.url !== undefined && value.github !== undefined) {
+    throw new Error(`${CONFIG_FILE}: "feedback" takes "url" or "github", not both, as answers go to one place.`);
+  }
+  if (value.github !== undefined) {
+    if (value.github !== true) {
+      throw new Error(`${CONFIG_FILE}: "feedback.github" can only be true. To turn feedback off, leave "feedback" out.`);
+    }
+    if (!github?.repo) {
+      throw new Error(`${CONFIG_FILE}: "feedback": {"github": true} opens new issues in the project's GitHub repository, so the "github" setting must name it. Add "github": {"repo": "owner/name"}.`);
+    }
+    return { repo: github.repo };
+  }
+  if (value.url === undefined) throw new Error(`${CONFIG_FILE}: "feedback" needs "url" or "github": ${FEEDBACK_EXAMPLE}.`);
+  const wanted = `${CONFIG_FILE}: "feedback.url" must be a full https:// address, such as "https://example.com/docs-feedback", or http://localhost for testing`;
+  let url: URL | undefined;
+  try {
+    url = typeof value.url === 'string' ? new URL(value.url.trim()) : undefined;
+  } catch {
+    // Said below.
+  }
+  const local = url?.protocol === 'http:' && FEEDBACK_LOCAL_HOSTS.has(url.hostname);
+  if (!url || (url.protocol !== 'https:' && !local)) throw new Error(`${wanted}, not ${JSON.stringify(value.url)}.`);
+  // The address is in every page, and browsers refuse to send to one that holds a password.
+  if (url.username || url.password) {
+    throw new Error(`${CONFIG_FILE}: "feedback.url" has a user name or password in it, which would be in every page, and browsers won't send to it.`);
+  }
+  return { url: url.href };
 }
 
 function readBanner(value: unknown): Banner {

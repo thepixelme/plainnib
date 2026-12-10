@@ -1,7 +1,8 @@
 // @ts-check
 // plainnib browser script: the theme switch, the banner, the menu drawer, tabs, the table of
 // contents that follows the reader, "Copy Markdown", the code blocks' copy buttons, search, image
-// zoom, and the GitHub star count. Every part is optional: without it, pages still read fine.
+// zoom, the GitHub star count, and "Was this page helpful?". Every part is optional: without it,
+// pages still read fine.
 
 const root = document.documentElement;
 const base = root.dataset.base || '/';
@@ -17,6 +18,12 @@ const MAX_QUERY = 200;
 /** How long to wait for the search endpoint before searching the downloaded index instead. */
 const ASK_TIMEOUT = 3000;
 const DAY = 24 * 60 * 60 * 1000;
+/** The longest comment posted to the feedback address, as the comment box allows in src/theme/page.ts. */
+const MAX_COMMENT = 2000;
+/** The longest comment put in a GitHub issue's address, which must stay short enough to open. */
+const MAX_ISSUE_COMMENT = 500;
+/** How long to wait for the feedback address to answer, in milliseconds. */
+const FEEDBACK_TIMEOUT = 10_000;
 /** Shows a tab panel; set up by setupTabs. @type {(panel: HTMLElement) => void} */
 let revealTab = () => {};
 
@@ -31,6 +38,7 @@ setupCodeCopy();
 setupSearch();
 setupZoom();
 setupStars();
+setupFeedback();
 
 function setupTheme() {
   const buttons = document.querySelectorAll('[data-theme-choice]');
@@ -805,4 +813,147 @@ function setupStars() {
  */
 function shortCount(count) {
   return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(count).toLowerCase();
+}
+
+/**
+ * A reader's answer to "Was this page helpful?": the page's title, its address, Yes or No, and
+ * the comment as written.
+ * @typedef {{ page: string, url: string, helpful: boolean, comment: string }} Feedback
+ */
+
+/**
+ * "Was this page helpful?" under the page, with the `feedback` setting. It is hidden until this
+ * script shows it. Yes or No shows the comment box. Then Send posts the answer to the setting's
+ * address, or, with `{"github": true}`, the link opens a new issue filled in with it, in a new tab.
+ * Nothing is stored in the browser.
+ */
+function setupFeedback() {
+  const form = document.querySelector('form.feedback');
+  if (!(form instanceof HTMLFormElement)) return;
+  const receiver = form.dataset.receiver ?? '';
+  const repo = form.dataset.github ?? '';
+  const choices = /** @type {HTMLButtonElement[]} */ ([...form.querySelectorAll('[data-helpful]')]);
+  const ask = form.querySelector('.feedback-ask');
+  const more = form.querySelector('.feedback-more');
+  const comment = form.querySelector('textarea');
+  const send = form.querySelector('.feedback-send');
+  const status = form.querySelector('.feedback-status');
+  if (!(ask instanceof HTMLElement && more instanceof HTMLElement && send instanceof HTMLElement && status instanceof HTMLElement) || !comment) return;
+  if (!receiver && !/^[\w.-]+\/[\w.-]+$/.test(repo)) return;
+  /** Yes or No, once the reader picks one. @type {boolean | undefined} */
+  let helpful;
+  /** @returns {Feedback} */
+  const answer = () => ({ page: form.dataset.title ?? '', url: form.dataset.address ?? '', helpful: helpful === true, comment: comment.value });
+  // The GitHub link always holds the answer as it stands, so it opens the issue form as any link does.
+  const fillLink = () => {
+    if (repo && send instanceof HTMLAnchorElement) send.href = issueAddress(repo, answer());
+  };
+
+  for (const button of choices) {
+    button.addEventListener('click', () => {
+      helpful = button.dataset.helpful === 'yes';
+      for (const other of choices) other.setAttribute('aria-pressed', String(other === button));
+      // The comment box comes next, so Tab reaches it; the focus stays on the button.
+      more.hidden = false;
+      status.textContent = '';
+      fillLink();
+    });
+  }
+  comment.addEventListener('input', fillLink);
+  if (repo) {
+    send.addEventListener('click', () => {
+      status.textContent = 'The issue form opened on GitHub in a new tab. Submit it there to send your feedback.';
+    });
+  }
+
+  let sending = false;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!receiver || helpful === undefined || sending) return;
+    sending = true;
+    // Not `disabled`, which would take the focus away from the button.
+    send.setAttribute('aria-disabled', 'true');
+    status.textContent = 'Sending…';
+    const sent = await postFeedback(fetch, receiver, answer());
+    sending = false;
+    send.removeAttribute('aria-disabled');
+    if (sent) {
+      ask.hidden = true;
+      more.hidden = true;
+      status.textContent = 'Thank you for your feedback.';
+      // The button that had the focus is gone, so the focus moves to the thank-you.
+      status.tabIndex = -1;
+      status.focus();
+    } else {
+      status.textContent = "Your feedback wasn't sent. Please try again in a moment.";
+    }
+  });
+  form.hidden = false;
+}
+
+/**
+ * A comment as it is sent: without spaces at either end, and at most `max` characters long, as
+ * the comment box counts them. A character written with two of them, such as an emoji, isn't cut
+ * in half.
+ * @param {string} text
+ * @param {number} max
+ */
+function cutComment(text, max) {
+  const comment = text.toWellFormed().trim();
+  if (comment.length <= max) return comment;
+  const cut = comment.slice(0, max);
+  return (/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut).trimEnd();
+}
+
+/**
+ * Posts a reader's answer to the feedback address as JSON, `{ page, url, helpful, comment }`,
+ * without cookies, and says whether the address answered with a 2xx status in time. The address
+ * must allow requests from the docs site (CORS), or the browser stops the request.
+ * @param {typeof fetch} send `fetch`, or a stand-in for it
+ * @param {string} receiver
+ * @param {Feedback} feedback
+ * @param {number} [timeout] in milliseconds
+ * @returns {Promise<boolean>}
+ */
+async function postFeedback(send, receiver, feedback, timeout = FEEDBACK_TIMEOUT) {
+  const body = JSON.stringify({
+    page: feedback.page,
+    url: feedback.url,
+    helpful: feedback.helpful,
+    comment: cutComment(feedback.comment, MAX_COMMENT),
+  });
+  try {
+    const response = await send(receiver, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+      mode: 'cors',
+      credentials: 'omit',
+      referrerPolicy: 'strict-origin-when-cross-origin',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(timeout),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The address of a new issue in a GitHub repository, filled in with a reader's answer: the page's
+ * title and address, Yes or No, and the comment, cut to `MAX_ISSUE_COMMENT` characters so the
+ * address stays short enough to open. The reader can add more on GitHub.
+ * @param {string} repo `owner/name`
+ * @param {Feedback} feedback
+ */
+function issueAddress(repo, feedback) {
+  const comment = cutComment(feedback.comment, MAX_ISSUE_COMMENT);
+  const title = `Feedback on "${feedback.page}": ${feedback.helpful ? 'helpful' : 'not helpful'}`;
+  const body = [
+    `Page: ${feedback.page}`,
+    `Address: ${feedback.url}`,
+    `Was this page helpful? ${feedback.helpful ? 'Yes' : 'No'}`,
+    ...(comment ? ['', comment] : []),
+  ].join('\n');
+  return `https://github.com/${repo}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
 }
