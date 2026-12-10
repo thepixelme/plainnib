@@ -481,14 +481,23 @@ const propsHint = (source: string | undefined) =>
 /** The one expression in `{…}`, when there is exactly one. */
 const onlyExpression = (estree: { body: EsNode[] } | undefined) => (estree?.body.length === 1 ? estree.body[0]?.expression : undefined);
 
+/** The trees `applyProps` has read, so `prepareMdx` doesn't read one twice. */
+const propsApplied = new WeakSet<MdNode>();
+
 /**
  * Reads what an `.mdx` page does with its values (`page.props`, from the variant folders it sits
  * in): `{props.name}` in text, and as an attribute's whole value, becomes the value as plain text,
  * and each `<show when={…}>` is unwrapped, or taken out with all it holds when its condition is
  * false. Names and conditions in hidden content are checked too, so a mistake stops every
  * variant's build, not only the one that shows it. Anything else in `{…}` is left for the usual checks.
+ *
+ * `prepareMdx` does this first. It is done earlier, by itself, when part of a file is looked for
+ * in what the page shows, such as an included section (see `src/markdown/include.ts`). A tree is
+ * read once: reading it again would number its tabs again, without the hidden ones.
  */
-function applyProps(tree: MdNode, page: Page): void {
+export function applyProps(tree: MdNode, page: Page): void {
+  if (propsApplied.has(tree)) return;
+  propsApplied.add(tree);
   const valueOf = (name: string, subject: string, at: { position?: Position }): string => {
     const props = page.props ?? {};
     if (Object.hasOwn(props, name)) return props[name] ?? '';

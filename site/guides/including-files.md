@@ -53,6 +53,8 @@ Run the installer.
 </section>
 ````
 
+When a page has [variants](page-variants.md#showing-a-part-for-some-values), the section is looked for in what the page shows for its value. A section inside a `<show>` is included only on the pages it shows on; the others include nothing in its place, with no warning. Each value can have its own section with the same id.
+
 ## Code from a file
 
 A file that isn't Markdown is shown as a code block, in the language its extension names, or its name when it has none, such as `Dockerfile`:

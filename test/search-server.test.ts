@@ -12,6 +12,7 @@ import { createDocsSearchHandler, type DocsSearchHandler } from '../src/search/s
 import { startDev } from '../src/server/dev.ts';
 import { startServe } from '../src/server/serve.ts';
 import { APP_JS, browser, browserIndex as loadBrowserIndex, type Shown } from './browser-search.ts';
+import { liveReload } from './dev-reload.ts';
 
 /** The only port these tests start servers on; `listen` moves up from it if it is taken. */
 const PORT = 4181;
@@ -313,22 +314,18 @@ test('dev answers the endpoint from the latest build', async () => {
   const search = async (query: string) => fetch(`${dev.url}_plainnib/search?q=${query}`);
   try {
     assert.equal((await results(await search('alpha')))[0]?.title, 'First');
-    const events = await fetch(`${dev.url}_plainnib/live`);
-    const reader = events.body!.getReader();
-    await reader.read(); // the ": connected" comment
-    const rebuilt = async () => {
-      let seen = '';
-      while (!seen.includes('event: reload')) seen += new TextDecoder().decode((await reader.read()).value);
-    };
-    await writeFile(join(dir, 'index.md'), '# Second\n\nThe bravo page.');
-    await rebuilt();
-    assert.equal((await results(await search('bravo')))[0]?.title, 'Second');
+    const live = await liveReload(dev.url);
+    await live.after(
+      () => writeFile(join(dir, 'index.md'), '# Second\n\nThe bravo page.'),
+      async () => (await results(await search('bravo')))[0]?.title === 'Second',
+    );
     assert.deepEqual(await results(await search('alpha')), []);
     // Turned off, the endpoint is gone after the next build.
-    await writeFile(join(dir, 'plainnib.json'), JSON.stringify({ title: 'Dev' }));
-    await rebuilt();
-    assert.equal((await search('bravo')).status, 404);
-    await reader.cancel();
+    await live.after(
+      () => writeFile(join(dir, 'plainnib.json'), JSON.stringify({ title: 'Dev' })),
+      async () => (await search('bravo')).status === 404,
+    );
+    await live.close();
   } finally {
     await dev.close();
   }

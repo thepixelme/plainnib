@@ -196,7 +196,7 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
         }
       }
       if (!page) {
-        const close = suggest(docs, url, chosen);
+        const close = await suggest(docs, url, chosen);
         const where = chosen ? ` in ${languageLabel(chosen)}` : '';
         const hint = close.length > 0 ? ` Close matches:\n${close.map((p) => `- ${p.title}: ${p.url}`).join('\n')}` : '';
         return { ...text(`There is no page at ${JSON.stringify(url)}${where}.${hint}`), isError: true };
@@ -334,10 +334,10 @@ function toPath(site: PagesFile, input: string): string | undefined {
 
 /**
  * Up to three pages close to what was asked: similar paths first, then search hits. With
- * `language`, only that language's pages, and the default language's, which stand in for pages not
- * yet translated.
+ * `language`, the paths are that language's pages' and the default language's, which stand in for
+ * pages not yet translated, and the search is in that language's own index, as search_docs searches.
  */
-function suggest(docs: LoadedDocs, input: string, language?: LanguageInfo): PageInfo[] {
+async function suggest(docs: LoadedDocs, input: string, language?: LanguageInfo): Promise<PageInfo[]> {
   const found: PageInfo[] = [];
   const main = defaultLanguage(docs.site);
   const pages = language ? docs.site.pages.filter((page) => [language.code, main.code].includes(pageLanguage(docs.site, page).code)) : docs.site.pages;
@@ -357,7 +357,9 @@ function suggest(docs: LoadedDocs, input: string, language?: LanguageInfo): Page
     .slice(0, MAX_QUERY);
   if (words && found.length < 3) {
     const byPath = new Map(pages.map((page) => [page.path, page]));
-    for (const hit of docs.search.search(words, 20)) {
+    // Close matches only help: an index that can't be read leaves them to the paths, and the answer stays "no page".
+    const hits = await searchIn(docs, language ?? main, words, 20).catch(() => []);
+    for (const hit of hits) {
       const page = byPath.get(hit.path);
       if (page && !found.includes(page)) found.push(page);
       if (found.length === 3) break;

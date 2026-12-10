@@ -346,6 +346,10 @@ for (const [name, source] of loaders) {
       assert.equal(nowhere.isError, true);
       assert.match(nowhere.text, /^There is no page at "guides\/nothing-here" in 日本語 \(`ja`\)\./);
       assert.doesNotMatch(nowhere.text, /\/vi\//, 'close matches are in the language asked for, or the default one');
+      // Close matches found by words are searched in the language asked for: these are only in Vietnamese.
+      const tips = await read({ url: 'mẹo-tiếng-việt', language: 'vi' });
+      assert.equal(tips.isError, true);
+      assert.equal(tips.text, 'There is no page at "mẹo-tiếng-việt" in Tiếng Việt (`vi`). Close matches:\n- Mẹo: https://example.com/docs/vi/guides/meo/');
       assert.equal((await read({ url: 'guides/installing', language: 'de' })).text, `There is no language "de". ${LANGUAGES}`);
     } finally {
       await handler.close();

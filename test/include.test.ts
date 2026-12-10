@@ -223,6 +223,78 @@ test('an .mdx page includes an .mdx file by <section id> and by heading, and a .
   );
 });
 
+test('a section inside <show> is included only where it shows, in the page, its Markdown copy and search', async () => {
+  const dir = await site({
+    'index.md': '# Home\n',
+    'guides/[framework]/_meta.json': '{ "staticParams": [{ "framework": "next" }, { "framework": "astro" }] }',
+    'guides/[framework]/install.mdx': [
+      '---',
+      'title: Install',
+      '---',
+      '',
+      'Steps for {props.framework}.',
+      '',
+      '<include>./_parts.mdx#setup</include>',
+      '',
+      '<include>./_parts.mdx#astro-only</include>',
+      '',
+      '<include>./_parts.mdx#steps</include>',
+      '',
+      '<include>./_parts.mdx#nowhere</include>',
+      '',
+    ].join('\n'),
+    'guides/[framework]/_parts.mdx': [
+      "<show when={props.framework === 'astro'}>",
+      '<section id="setup">',
+      'Astro setup words.',
+      '</section>',
+      '</show>',
+      '',
+      "<show when={props.framework === 'astro'}>",
+      '## Astro only',
+      '',
+      'Astro heading words.',
+      '</show>',
+      '',
+      // The same heading in each variant: each page includes the one it shows, by the id it has there.
+      "<show when={props.framework === 'next'}>",
+      '## Steps',
+      '',
+      'Next steps words.',
+      '</show>',
+      '',
+      "<show when={props.framework === 'astro'}>",
+      '## Steps',
+      '',
+      'Astro steps words.',
+      '</show>',
+      '',
+    ].join('\n'),
+  });
+  const build = await buildSite(dir);
+  // A section hidden on a page gives nothing there, quietly; one no variant has still warns.
+  assert.deepEqual(build.warnings, [
+    'guides/[framework]/install.mdx:13:1: <include>./_parts.mdx#nowhere</include> names the section "nowhere", ' +
+      'but guides/[framework]/_parts.mdx has no heading or <section> with that id.',
+  ]);
+  const search = Object.values((JSON.parse(fileOf(build, '_plainnib/search.json')) as { index: { storedFields: Record<string, { path: string; text: string }> } }).index.storedFields);
+  const searched = (path: string) => search.filter((section) => section.path === path).map((section) => section.text).join('\n');
+
+  const nextCopy = fileOf(build, 'guides/next/install.md');
+  for (const output of [prose(build, 'guides/next/install/index.html'), nextCopy, searched('guides/next/install')]) {
+    assert.match(output, /Steps for next\.[^]*Next steps words\./);
+    assert.doesNotMatch(output, /Astro/);
+  }
+  assert.equal(nextCopy, "# Install\n\nSteps for next.\n\n## Steps\n\nNext steps words.\n\nCouldn't include ./\\_parts.mdx#nowhere.\n");
+
+  const astroHtml = prose(build, 'guides/astro/install/index.html');
+  for (const output of [astroHtml, fileOf(build, 'guides/astro/install.md'), searched('guides/astro/install')]) {
+    assert.match(output, /Steps for astro\.[^]*Astro setup words\.[^]*Astro heading words\.[^]*Astro steps words\./);
+    assert.doesNotMatch(output, /Next/);
+  }
+  assert.match(astroHtml, /<h2 id="astro-only">Astro only<a[^]*<h2 id="steps">Steps<a/);
+});
+
 test('a section on one line, an include in a quote, and HTML from an included file in an .mdx page', async () => {
   const build = await buildSite(
     await site({
