@@ -2,10 +2,12 @@ import type { Page } from '../content/load.ts';
 import type { CodeBlock, LineMarks, MdNode, Position, Props } from './nodes.ts';
 
 /*
- * Code blocks: the words after a fence's language (`title="…"`, `lineNumbers`, `tab="…"` and
- * `tab-group="…"`), the `[!code …]` marks written in comments, code blocks in a row that become
- * tabs, and `package-install` blocks. The words and the marks follow Fumadocs and Shiki's
- * transformers (both MIT), so pages can move between them; the code is ours.
+ * Code blocks: the words after a fence's language (`title="…"`, `lineNumbers`, `tab="…"`,
+ * `tab-group="…"` and `ts2js`), the `[!code …]` marks written in comments, code blocks in a row
+ * that become tabs, and `package-install` blocks. The words and the marks follow Fumadocs and
+ * Shiki's transformers (both MIT), so pages can move between them; the code is ours. A `ts2js`
+ * block is read here as any other, and noted: it becomes its tabs once TypeScript has started
+ * (see `src/markdown/ts2js.ts`).
  *
  * Everything here works on the Markdown tree, before any HTML is made, so the HTML, the Markdown
  * copy and search all see the code as shown.
@@ -36,10 +38,15 @@ interface FenceWords {
   /** The tab's label; `''` when `tab` has no value. */
   tab?: string;
   tabGroup?: string;
+  /** Show the JavaScript TypeScript writes from the block beside it, in tabs. */
+  ts2js?: boolean;
 }
 
 /** Install blocks become tabs in this group, so the reader's choice holds across the site. */
 export const PACKAGE_MANAGER_GROUP = 'package-manager';
+
+/** The languages a `ts2js` block can be written in, and the language of the JavaScript each gives. */
+export const TS2JS_LANGUAGES: Readonly<Record<string, 'js' | 'jsx'>> = { ts: 'js', typescript: 'js', tsx: 'jsx' };
 
 /**
  * Reads every code block in a tree: its words, its marks, and `package-install`. Code blocks in a
@@ -72,6 +79,15 @@ export function prepareCode(tree: MdNode, page: Page, warn: (message: string) =>
     if (words.tabGroup !== undefined && words.tab === undefined) {
       warn(`${where}: "tab-group" works with "tab", such as tab="npm" tab-group="${words.tabGroup}", so it is ignored.`);
     }
+    if (words.ts2js && !Object.hasOwn(TS2JS_LANGUAGES, lang.toLowerCase())) {
+      warn(`${where}: "ts2js" works with TypeScript code blocks, such as ts or tsx, so it is ignored.`);
+      words.ts2js = false;
+    }
+    if (words.ts2js && words.tab !== undefined) {
+      warn(`${where}: "ts2js" makes tabs of its own, TypeScript and JavaScript, so ${words.tabGroup === undefined ? '"tab" is' : '"tab" and "tab-group" are'} ignored.`);
+      delete words.tab;
+      delete words.tabGroup;
+    }
     // The code starts on the line after the fence; an indented block has no fence.
     const fenced = /^(?:`{3,}|~{3,})/.test(page.body.slice(node.position?.start.offset ?? 0));
     const firstLine = lineOf(node) + (fenced ? 1 : 0);
@@ -82,6 +98,7 @@ export function prepareCode(tree: MdNode, page: Page, warn: (message: string) =>
     const changed = hadWords || marks.code !== node.value;
     node.value = marks.code;
     node.data = { ...node.data, code: block };
+    if (words.ts2js) node.data.ts2js = { where, file: page.file, firstLine, sourceLines: marks.sourceLines };
     return { node, changed, words };
   };
 
@@ -187,6 +204,10 @@ function readWords(meta: string, problem: (message: string) => void): FenceWords
         if (value) words.tabGroup = value;
         else problem('"tab-group" needs a name, such as tab-group="package-manager"');
         break;
+      case 'ts2js':
+        if (value === undefined) words.ts2js = true;
+        else problem(`"ts2js" takes no value, so ts2js=${value} is ignored`);
+        break;
       default:
         problem(`"${name}" isn't something plainnib reads after a code block's language, so it is ignored`);
     }
@@ -227,10 +248,15 @@ function readMark(text: string): Mark | undefined {
  * Takes the `[!code …]` marks out of a block's code. A mark at the end of a line marks that line;
  * a mark on a line of its own marks the next line, and its line is dropped. A count (`:3`) marks
  * that many lines; a word mark lasts to the end of the block unless it has one. `[\!code …]` is
- * shown as `[!code …]`, for docs that explain the marks.
+ * shown as `[!code …]`, for docs that explain the marks. `sourceLines` gives, for each line shown,
+ * its line in `source`, counted from 0.
  */
-export function readMarks(source: string, problem: (line: number, message: string) => void = () => {}): { code: string; lines: LineMarks[] } {
+export function readMarks(
+  source: string,
+  problem: (line: number, message: string) => void = () => {},
+): { code: string; lines: LineMarks[]; sourceLines: number[] } {
   const shown: string[] = [];
+  const sourceLines: number[] = [];
   const lines: LineMarks[] = [];
   let waiting: Mark[] = [];
   let running: Mark[] = [];
@@ -265,8 +291,9 @@ export function readMarks(source: string, problem: (line: number, message: strin
     running = running.filter((mark) => mark.count > 0);
     if (Object.keys(marks).length > 0) lines[shown.length] = marks;
     shown.push(text);
+    sourceLines.push(index);
   });
-  return { code: shown.join('\n'), lines };
+  return { code: shown.join('\n'), lines, sourceLines };
 }
 
 // ---- package-install --------------------------------------------------------------------------

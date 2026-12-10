@@ -68,6 +68,8 @@ export const ENGLISH = {
   // In the page's content.
   'heading.link': 'Link to this section',
   'code.copy': 'Copy code',
+  'code.typescript': 'TypeScript',
+  'code.javascript': 'JavaScript',
   'diagram.failed': "This diagram couldn't be drawn, so its source is shown.",
   'copy.done': 'Copied',
   'copy.failed': "Couldn't copy",
@@ -97,17 +99,34 @@ export type TextKey = keyof typeof ENGLISH;
 export type Text = Readonly<Record<TextKey, string>>;
 
 /**
- * The strings only an optional feature shows, by the setting that turns it on. A language that
- * lacks one is warned about only when its feature is on, so a translated site that doesn't use a
- * feature needn't translate its strings, and a feature added later doesn't stop such a site's
- * `--strict` build.
+ * The strings only an optional feature shows, by the setting that turns it on, or for a feature no
+ * setting turns on, by the word a page uses it with: `ts2js` code blocks' tab labels. A language
+ * that lacks one is warned about only when its feature is on, or once a page uses it, so a
+ * translated site that doesn't use a feature needn't translate its strings, and a feature added
+ * later doesn't stop such a site's `--strict` build.
  */
 export const FEATURE_TEXT = {
   mermaid: ['diagram.failed'],
-} as const satisfies { [Setting in keyof SiteConfig]?: readonly TextKey[] };
+  ts2js: ['code.typescript', 'code.javascript'],
+} as const satisfies { [Feature in keyof SiteConfig | 'ts2js']?: readonly TextKey[] };
+
+/** An optional feature with strings of its own. */
+export type TextFeature = keyof typeof FEATURE_TEXT;
 
 /** Which of the optional features with strings of their own are on, as the settings say. */
-export type TextFeatures = { readonly [Setting in keyof typeof FEATURE_TEXT]?: boolean };
+export type TextFeatures = { readonly [Feature in TextFeature]?: boolean };
+
+/** The strings of a site's languages. */
+export interface SiteText {
+  /** A language's strings, by its code. A language the site doesn't have gets English. */
+  (language: string): Text;
+  /**
+   * Says that a page uses a feature no setting turns on, such as `ts2js` code blocks. The first
+   * time, each language that lacks the feature's strings is warned about, as for a feature a setting
+   * turns on.
+   */
+  use(feature: TextFeature): void;
+}
 
 /** The strings a language is warned about lacking: every one but those of features that are off. */
 export function wantedKeys(features: TextFeatures): TextKey[] {
@@ -192,16 +211,16 @@ type Given = Record<string, Record<string, string>>;
  * Reads the `text` part of the `i18n` setting, from the settings or the file it names, and returns
  * each language's strings. Warns once for each language that lacks strings, naming them, and for
  * each key or `{name}` that plainnib doesn't know, as those are likely typos. The strings of an
- * optional feature that `features` doesn't turn on aren't asked for. A setting or file of the wrong
- * shape stops the build.
+ * optional feature that `features` doesn't turn on aren't asked for, until `use` says a page uses
+ * it. A setting or file of the wrong shape stops the build.
  */
 export function readSiteText(
   i18n: I18nSetting | undefined,
   files: DataFiles,
   warn: (message: string) => void,
   features: TextFeatures = {},
-): (language: string) => Text {
-  if (!i18n) return () => ENGLISH;
+): SiteText {
+  if (!i18n) return Object.assign(() => ENGLISH, { use() {} });
   const { given, where, at } = readGiven(i18n.text, files);
   const known = new Set(Object.keys(ENGLISH));
   const wanted = wantedKeys(features);
@@ -212,6 +231,8 @@ export function readSiteText(
     }
   }
   const tables = new Map<string, Text>();
+  /** The languages warned about as having no strings at all, which needn't be told about a feature's. */
+  const told = new Set<string>();
   for (const code of i18n.languages) {
     const own = given[code] ?? {};
     const unknown = Object.keys(own).filter((key) => !known.has(key));
@@ -231,8 +252,10 @@ export function readSiteText(
     const missing = wanted.filter((key) => own[key] === undefined);
     if (!isEnglish(code) && missing.length > 0) {
       if (i18n.text === undefined) {
+        told.add(code);
         warn(`${CONFIG_FILE}: "i18n" has no "text", so the pages in "${code}" show their buttons, labels and messages in English. Add "text" with the strings in each language, such as ${TEXT_EXAMPLE}, or the path of a file that holds them.`);
       } else if (missing.length === wanted.length) {
+        told.add(code);
         warn(`${where} has no strings for "${code}", so its pages show their buttons, labels and messages in English. Add them, such as {"${code}": {"toc.title": "…"}}.`);
       } else {
         const one = missing.length === 1;
@@ -243,7 +266,19 @@ export function readSiteText(
     for (const key of Object.keys(ENGLISH) as TextKey[]) if (own[key] !== undefined) table[key] = own[key];
     tables.set(code, table);
   }
-  return (language) => tables.get(language) ?? ENGLISH;
+  const used = new Set<TextFeature>();
+  const use = (feature: TextFeature) => {
+    if (features[feature] || used.has(feature)) return;
+    used.add(feature);
+    for (const code of i18n.languages) {
+      if (isEnglish(code) || told.has(code)) continue;
+      const own = given[code] ?? {};
+      const missing = FEATURE_TEXT[feature].filter((key) => own[key] === undefined);
+      const one = missing.length === 1;
+      if (missing.length > 0) warn(`${at(code)} has no string for ${quoted(missing)}, so ${one ? 'it is' : 'they are'} shown in English.`);
+    }
+  };
+  return Object.assign((language: string) => tables.get(language) ?? ENGLISH, { use });
 }
 
 /** The `{name}` places in a string. */

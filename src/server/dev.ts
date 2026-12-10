@@ -4,6 +4,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { buildSite, type SiteBuild } from '../build.ts';
 import { MarkdownRenderer } from '../markdown/render.ts';
+import { TypeScriptService } from '../markdown/typescript.ts';
 import { handleNodeRequest } from '../mcp/http.ts';
 import { buildSource, type DocsSource } from '../mcp/source.ts';
 import { createDocsSearchHandler } from '../search/server.ts';
@@ -26,6 +27,8 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
   const root = resolve(folder);
   const log = options.log ?? console.log;
   const renderer = new MarkdownRenderer();
+  // TypeScript, once a page needs it, runs until the server stops, so a rebuild needn't start it again.
+  const typescript = new TypeScriptService(root);
   const clients = new Set<ServerResponse>();
   let build: SiteBuild | undefined;
   let error: Error | undefined;
@@ -33,7 +36,7 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
   const rebuild = async () => {
     const started = performance.now();
     try {
-      build = await buildSite(root, { dev: true, renderer });
+      build = await buildSite(root, { dev: true, renderer, typescript });
       error = undefined;
       for (const warning of build.warnings) log(`warning: ${withoutControls(warning)}`);
       log(`Built ${build.pages.length} pages in ${Math.round(performance.now() - started)} ms`);
@@ -93,7 +96,10 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
       res.end();
     });
   });
-  const port = await listen(server, options.port, options.host);
+  const port = await listen(server, options.port, options.host).catch((caught: unknown) => {
+    typescript.close();
+    throw caught;
+  });
 
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> = Promise.resolve();
@@ -120,6 +126,7 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
       server.closeAllConnections();
       await new Promise<void>((done) => server.close(() => done()));
       await running;
+      typescript.close();
       await renderer.dispose();
     },
   };

@@ -18,6 +18,7 @@ import { resolveLink, type LinkTargets } from './markdown/links.ts';
 import { drawTitles, loadMath, MATH_CSS } from './markdown/math.ts';
 import { loadMermaid } from './markdown/mermaid.ts';
 import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown/render.ts';
+import { TypeScriptService } from './markdown/typescript.ts';
 import { addApiPages, OpenApiFiles } from './openapi/site.ts';
 import { DataFiles } from './schema/files.ts';
 import { buildSearchFile, searchFilePath, type SearchDoc } from './search/index.ts';
@@ -113,6 +114,11 @@ export interface BuildOptions {
   dev?: boolean;
   /** Reuse a renderer between builds (keeps code highlighting warm in `dev`). */
   renderer?: MarkdownRenderer;
+  /**
+   * Keep TypeScript running between builds, as `dev` does, which closes it when it stops. Without
+   * it, a build starts TypeScript when a page first needs it, and closes it when the build ends.
+   */
+  typescript?: TypeScriptService;
   /**
    * With `socialImages`, what is done about the preview pictures, which takumi-js draws. `draw`,
    * the default, as `build` does: takumi-js must be installed, and the pictures are drawn as the
@@ -343,6 +349,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   };
 
   const renderer = options.renderer ?? new MarkdownRenderer();
+  // TypeScript starts only when a page needs it, and is closed with the renderer below.
+  const typescript = options.typescript ?? new TypeScriptService(root);
   const pages: PageInfo[] = [];
   const llmsPages: LlmsPage[] = [];
   const searchDocs: SearchDoc[] = [];
@@ -377,7 +385,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       const fromPage: string[] = [];
       // A copy's content is its original's, so the words plainnib adds to it, such as a callout's label, are too.
       const contentLanguage = copy && languages ? languages.default : page.language;
-      const renderOptions = { codeCopy: config.codeCopy, files: dataFiles, apis, language: contentLanguage, text: textIn(contentLanguage), math, mermaid: config.mermaid };
+      const renderOptions = { codeCopy: config.codeCopy, files: dataFiles, apis, language: contentLanguage, text: textIn(contentLanguage), math, mermaid: config.mermaid, typescript };
       const rendered = await renderer
         .render(page, pageTargets, (message) => fromPage.push(message), renderOptions)
         .catch((error: unknown) => {
@@ -439,6 +447,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       generated(htmlPath(page), { data: html });
       hasMath ||= rendered.math;
       hasMermaid ||= rendered.mermaid;
+      // Strings no setting asks for are asked for once a page uses them.
+      if (rendered.javascriptTabs) textIn.use('ts2js');
       // A copy has no feed, Markdown copy, search entries or place in the page lists of its own: they hold only real translations.
       if (copy) continue;
       if (feed) generated(feed, { data: buildFeed({ config, urls, page, entries: changelogEntries(rendered.html) }) });
@@ -476,6 +486,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       }
     }
   } finally {
+    // TypeScript is closed with the build, unless it was given to the build to keep.
+    if (!options.typescript) typescript.close();
     if (!options.renderer) await renderer.dispose();
   }
 

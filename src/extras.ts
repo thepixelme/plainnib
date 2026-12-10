@@ -28,21 +28,44 @@ export interface ExtraPackage {
   minimum: string;
   /** What `npm i -D` is given, such as `temml@^0.14.1`. */
   install: string;
+  /**
+   * Whether its release candidates are taken as well as its releases: a pre-release whose tag
+   * starts with `rc`, such as `7.1.1-rc` or `7.1.2-rc.1`, of `minimum`'s version or newer. Other
+   * pre-releases, such as betas and nightly builds, are still refused.
+   */
+  releaseCandidates?: boolean;
 }
 
 export const TEMML: ExtraPackage = { name: 'temml', minimum: '0.14.0', install: 'temml@^0.14.1' };
 export const MERMAID: ExtraPackage = { name: 'mermaid', minimum: '12.0.0', install: 'mermaid@^12.4.1' };
 export const TAKUMI: ExtraPackage = { name: 'takumi-js', minimum: '2.22.0', install: 'takumi-js@^2.22.1' };
+/**
+ * TypeScript 7.1, whose reader (`typescript/sync`) the TypeScript features use. Its release
+ * candidate is taken too: 7.1's reader was settled by then, and its stable release hadn't come.
+ */
+export const TYPESCRIPT: ExtraPackage = { name: 'typescript', minimum: '7.1.0', install: 'typescript@^7.1.1-rc', releaseCandidates: true };
 
-/** Why a package is wanted, for the message when it can't be used. */
-export interface ExtraNeed {
+/**
+ * Why a package is wanted, for the message when it can't be used: the setting that turned its
+ * feature on, or, for a feature no setting turns on, what in a page asked for it.
+ */
+export type ExtraNeed = {
   /** The feature, as a sentence starts it: `Math`. */
   feature: string;
-  /** The setting that turned it on, as written in the settings file: `"math": true`. */
-  setting: string;
   /** The content folder, which holds the settings file. The package is looked for from its project. */
   folder: string;
-}
+} & (
+  | {
+      /** The setting that turned it on, as written in the settings file: `"math": true`. */
+      setting: string;
+      reason?: undefined;
+    }
+  | {
+      /** What asked for it, said after "because": ``guide.md:12 has a `ts ts2js` block``. */
+      reason: string;
+      setting?: undefined;
+    }
+);
 
 /** A package found, of a version that works. */
 export interface FoundExtra {
@@ -79,7 +102,8 @@ function locateExtra(extra: ExtraPackage, need: ExtraNeed): { found: FoundExtra 
   const project = projectFolder(need.folder);
   const found = (project === undefined ? undefined : lookFor(extra.name, project)) ?? lookFor(extra.name, OWN_FOLDER);
   const line = lineOf(extra.minimum) ?? extra.minimum;
-  const why = `${need.feature} needs the package ${extra.name} ${extra.minimum} or a newer ${line}.x, because ${CONFIG_FILE} has ${need.setting}`;
+  const because = need.reason ?? `${CONFIG_FILE} has ${need.setting}`;
+  const why = `${need.feature} needs the package ${extra.name} ${extra.minimum} or a newer ${line}.x, because ${because}`;
   const install = installIn(project, need.folder, `npm i -D ${extra.install}`);
   if (!found) {
     const where =
@@ -90,8 +114,9 @@ function locateExtra(extra: ExtraPackage, need: ExtraNeed): { found: FoundExtra 
   }
   const { folder, manifest } = found;
   const version = typeof manifest.version === 'string' ? manifest.version : undefined;
-  const fit = version === undefined ? 'unreadable' : fits(version, extra.minimum);
+  const fit = version === undefined ? 'unreadable' : fits(version, extra.minimum, extra.releaseCandidates);
   if (version === undefined || fit !== 'yes') {
+    const releases = extra.releaseCandidates ? 'releases and release candidates' : 'releases';
     const problem =
       fit === 'unreadable'
         ? `the one found is one whose version can't be read, in ${folder}. To update it, ${install}`
@@ -99,7 +124,7 @@ function locateExtra(extra: ExtraPackage, need: ExtraNeed): { found: FoundExtra 
           ? `the one found is ${version}, in ${folder}. To update it, ${install}`
           : fit === 'newer'
             ? `the one found is ${version}, in ${folder}, and plainnib works with ${extra.name} ${line}. To install that, ${install}`
-            : `the one found is ${version}, a pre-release, in ${folder}, and plainnib works with releases of ${extra.name} ${line}. To install one, ${install}`;
+            : `the one found is ${version}, a pre-release, in ${folder}, and plainnib works with ${releases} of ${extra.name} ${line}. To install one, ${install}`;
     return { problem: `${why}, but ${problem}` };
   }
   const entry = entryOf(manifest);
@@ -223,14 +248,17 @@ export function lineOf(version: string): string | undefined {
 /**
  * Whether a version is one plainnib works with: a release, `minimum` or newer, in the same
  * line as `minimum`. `13.0.0` is newer than `12.0.0` allows, and so is `0.15.0` for `0.14.0`.
- * A pre-release, such as `12.5.0-rc.1`, is refused: it may change before its release.
+ * A pre-release, such as `12.5.0-rc.1`, is refused: it may change before its release. With
+ * `candidates`, a release candidate (a tag starting `rc`) is taken as the release it comes
+ * before: `7.1.1-rc` fits `7.1.0`, and `7.1.0-beta` and `7.2.0-dev.1` still don't.
  */
-export function fits(version: string, minimum: string): 'yes' | 'older' | 'newer' | 'pre-release' | 'unreadable' {
+export function fits(version: string, minimum: string, candidates = false): 'yes' | 'older' | 'newer' | 'pre-release' | 'unreadable' {
   const read = VERSION.exec(version.trim());
   if (!read) return 'unreadable';
-  if (!atLeast(version, minimum)) return 'older';
+  const candidate = candidates && read[4] !== undefined && read[4].startsWith('-rc');
+  if (!atLeast(candidate ? `${read[1]}.${read[2]}.${read[3]}` : version, minimum)) return 'older';
   if (lineOf(version) !== lineOf(minimum)) return 'newer';
-  return read[4] === undefined ? 'yes' : 'pre-release';
+  return read[4] === undefined || candidate ? 'yes' : 'pre-release';
 }
 
 /** The file `import` loads, relative to the package's folder: from `exports` as Node reads it for `import`, or else `main`. */
