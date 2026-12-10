@@ -1,5 +1,6 @@
 import { isNode, parseDocument, type Document } from 'yaml';
 import type { Page } from '../content/load.ts';
+import type { OpenApiFiles } from '../openapi/site.ts';
 import type { DataFile, DataFiles } from '../schema/files.ts';
 import { text, type MdNode, type Position, type Props } from './nodes.ts';
 import { markdownBlocks } from './snippet.ts';
@@ -23,9 +24,16 @@ export interface ExpandContext {
   position?: Position;
   /** Reads JSON and YAML files from the content folder. Missing when there is no content folder. */
   files?: DataFiles;
+  /** Reads OpenAPI files, each once per build. Missing when there is no content folder. */
+  apis?: OpenApiFiles;
   warn: (message: string) => void;
   /** Stops the build with a message about the component, at its place. */
   fail: (message: string) => never;
+  /**
+   * Takes an id for an element the component makes, such as a code tab's panel: `base`, or
+   * `base-1`, `base-2` when the page already has it. Headings never take it afterwards.
+   */
+  claimId: (base: string) => string;
 }
 
 /**
@@ -36,11 +44,12 @@ export interface ExpandContext {
 export type Expander = (props: Props, context: ExpandContext) => MdNode[];
 
 /**
- * A heading a component made. Its id comes from its text, as any heading's does: a repeat gets
- * `-1`, `-2`, and an id already set by hand on the page is passed over the same way.
+ * A heading a component made. Its id comes from its text, as any heading's does, or from
+ * `idText` when given: a repeat gets `-1`, `-2`, and an id already set by hand on the page is
+ * passed over the same way.
  */
-export function madeHeading(depth: number, children: MdNode[], context: ExpandContext): MdNode {
-  return { type: 'heading', depth, children, position: context.position, data: { made: true } };
+export function madeHeading(depth: number, children: MdNode[], context: ExpandContext, idText?: string): MdNode {
+  return { type: 'heading', depth, children, position: context.position, data: idText === undefined ? { made: true } : { made: true, idText } };
 }
 
 /**

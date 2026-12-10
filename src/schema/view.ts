@@ -99,6 +99,15 @@ export function schemaView(schema: unknown, context: SchemaContext, options: Sch
   return viewNode(toNode(root), options.label, context.position);
 }
 
+/**
+ * A schema's type in words, as the view writes it: `string`, `array of Order`, `Status (string)`.
+ * For a type shown on its own, such as a parameter's in a table. Broken `$ref`s read as `unknown`, quietly.
+ */
+export function schemaTypeLabel(schema: unknown, context: SchemaContext): string {
+  const state: State = { context, open: new Map(), origins: new WeakMap(), warned: new Set(), anchors: 0, count: 0, quiet: 1 };
+  return shallowLabel(schema, context.source, state, 0);
+}
+
 /** A view that shows only a short note, for a schema that couldn't be read at all. */
 export function schemaPlaceholder(message: string, options: { label?: string; position?: Position } = {}): MdNode {
   return viewNode({ type: 'schemaField', data: { schemaField: { type: '', missing: message } }, children: [] }, options.label, options.position);

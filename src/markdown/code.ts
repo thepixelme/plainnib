@@ -130,27 +130,28 @@ export function prepareCode(tree: MdNode, page: Page, warn: (message: string) =>
   return runs;
 }
 
-/** A code node holding a block that is already read. */
-function codeNode(block: CodeBlock, position?: Position): MdNode {
+/** A code node holding a block that is already read, so it is shown exactly as it is. */
+export function codeNode(block: CodeBlock, position?: Position): MdNode {
   return { type: 'code', lang: block.lang, meta: null, value: block.code, position, data: { code: block } };
 }
 
 /**
  * A tab set, built as the `Tabs` and `Tab` elements an MDX page would have, so it is drawn, written
  * into the Markdown copy and searched the same way. A group is always remembered between visits.
+ * A tab with an `id` gives its panel that id.
  */
-function tabSet(tabs: { label: string; node: MdNode }[], group: string | undefined, position?: Position): MdNode {
+export function tabSet(tabs: { label: string; node: MdNode; id?: string }[], group: string | undefined, position?: Position): MdNode {
   const props: Props = group ? { groupId: group, persist: true } : {};
   return {
     type: 'mdxJsxFlowElement',
     name: 'Tabs',
     position,
     data: { props, copyProps: { ...props }, codeTabs: true },
-    children: tabs.map(({ label, node }) => ({
+    children: tabs.map(({ label, node, id }) => ({
       type: 'mdxJsxFlowElement',
       name: 'Tab',
       position: node.position,
-      data: { props: { value: label }, copyProps: { value: label } },
+      data: { props: id === undefined ? { value: label } : ({ value: label, id } as Props), copyProps: { value: label } },
       children: [node],
     })),
   };

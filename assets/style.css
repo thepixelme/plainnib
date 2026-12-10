@@ -318,6 +318,37 @@ h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.25; letter-spacing: -0.015
 .prose :is(h2, h3) + .mcp-tool-title { margin-top: -0.3em; }
 .prose .mcp-tool-title { color: var(--muted); }
 .prose .mcp-tool-title strong { font-weight: 500; }
+
+/* API pages: each operation's method says its name in words, so colour only helps; the path marks
+   its parameters; titles inside an operation are small, so the operation's own heading leads. */
+.prose .api-operation-title { margin-bottom: 0.4em; }
+.prose .api-endpoint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 1em; }
+.api-method, .api-status { --c: var(--muted); display: inline-block; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border)); border-radius: 6px; background: color-mix(in srgb, var(--c) 10%, var(--bg)); color: var(--c); font: 700 12.5px/22px var(--mono); letter-spacing: 0.02em; white-space: nowrap; }
+.api-method { min-width: 4.2em; text-align: center; }
+.api-method-get { --c: light-dark(#1d4ed8, #7aa2ff); }
+.api-method-post { --c: light-dark(#15803d, #4ade80); }
+.api-method-put { --c: light-dark(#b45309, #fbbf24); }
+.api-method-patch { --c: light-dark(#7e22ce, #c084fc); }
+.api-method-delete { --c: light-dark(#b91c1c, #f87171); }
+.prose .api-path { padding: 2px 8px; font-size: 0.9em; line-height: 22px; overflow-wrap: anywhere; }
+.api-path-param { color: var(--accent); }
+.api-webhook { --c: light-dark(#0f766e, #2dd4bf); display: inline-block; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--c) 35%, var(--border)); border-radius: 999px; background: color-mix(in srgb, var(--c) 8%, var(--bg)); color: var(--c); font: 600 12px/22px var(--font); }
+.prose .api-deprecated { margin: 0 0 1em; }
+.prose .api-sign-in { font-size: 15px; }
+.prose .api-title { margin: 1.8em 0 0.5em; color: var(--fg); font-size: 1.05rem; }
+.prose :is(h4, h5, h6).api-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 1.4em 0 0.4em; font-size: 0.95rem; }
+.prose .api-title .type-tag { font-weight: 500; }
+.api-status-2xx { --c: light-dark(#15803d, #4ade80); }
+.api-status-3xx { --c: var(--accent); }
+.api-status-4xx { --c: light-dark(#b45309, #fbbf24); }
+.api-status-5xx { --c: light-dark(#b91c1c, #f87171); }
+.prose :is(.api-group, .api-media) { margin: 1em 0 0.4em; color: var(--muted); font-size: 14px; }
+.prose .api-group strong { color: var(--fg); font-weight: 600; }
+.prose :is(.api-group, .api-media) + :is(.type-table, .schema, .code-block) { margin-top: 0.4em; }
+.prose .api-samples > .tabs { margin: 0.5em 0 1em; }
+@media (min-width: 768px) {
+  .prose .api-endpoint { font-size: 15px; }
+}
 .prose .mcp-hints { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; list-style: none; }
 .prose .mcp-hints > li { margin: 0; }
 .mcp-hint { --c: var(--muted); padding: 0 9px; border: 1px solid color-mix(in srgb, var(--c) 35%, var(--border)); border-radius: 999px; background: color-mix(in srgb, var(--c) 8%, var(--bg)); color: var(--c); font: 500 13px/24px var(--font); }

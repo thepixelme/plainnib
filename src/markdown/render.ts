@@ -5,7 +5,8 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
-import type { Page } from '../content/load.ts';
+import { sourceOf, type Page } from '../content/load.ts';
+import type { OpenApiFiles } from '../openapi/site.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { createSlugger, isScriptUrl } from '../util.ts';
 import { prepareCode } from './code.ts';
@@ -40,6 +41,8 @@ export interface RenderedPage {
   anchors: AnchorLink[];
   /** Links to other sites (`http` and `https`), for `plainnib check`. */
   external: ExternalLink[];
+  /** The page has a "Try it" panel, so it loads the panel's script and styles. */
+  tryIt: boolean;
 }
 
 /** Where a link is written: `file:line`, counted from the top of the file. */
@@ -60,6 +63,8 @@ export interface RenderOptions {
   codeCopy?: boolean;
   /** Reads the files that components show, such as JSON Schemas. Without it, `<Schema>` shows a placeholder. */
   files?: DataFiles;
+  /** Reads OpenAPI files, for `<APIOperation>` and the pages made from the `openapi` setting. */
+  apis?: OpenApiFiles;
 }
 
 interface Edit {
@@ -92,6 +97,8 @@ export class MarkdownRenderer {
     const anchors: AnchorLink[] = [];
     const external: ExternalLink[] = [];
     const lineOf = (node: MdNode) => (node.position?.start.line ?? 1) + page.bodyLine - 1;
+    /** Where a node is written, for messages: `file:line`, or for a page made in memory, the file it is made from. */
+    const placeOf = (node: MdNode) => (page.generated ? sourceOf(page) : `${page.file}:${lineOf(node)}`);
     /** Notes a link for the checks: outside links for `check`, `#` links for the anchor check. */
     const noteLink = (url: string, resolved: ResolvedLink | undefined, where: string) => {
       if (/^https?:\/\//i.test(url)) external.push({ url, where });
@@ -108,25 +115,31 @@ export class MarkdownRenderer {
       }
       if (resolved?.broken) warn(`${where} ${resolved.broken}`);
     };
-    const tree = mdx ? parseMdx(page) : (this.#parser.parse(body) as unknown as MdNode);
-    const idsByHand = mdx ? prepareMdx(tree, { page, targets, warn, noteLink, files: options.files }) : new Map<string, string>();
+    const tree: MdNode = page.generated ? { type: 'root', children: [] } : mdx ? parseMdx(page) : (this.#parser.parse(body) as unknown as MdNode);
+    const idsByHand = mdx
+      ? prepareMdx(tree, { page, targets, warn, noteLink, files: options.files, apis: options.apis })
+      : new Map<string, string>();
     const codeRuns = prepareCode(tree, page, warn);
     const slug = createSlugger();
     const toc: TocHeading[] = [];
     const ids = new Set<string>();
     const edits: Edit[] = [];
     const code: MdNode[] = [];
+    let tryIt = false;
 
     walk(tree, (node) => {
+      if (node.data?.tryIt) tryIt = true;
       if (node.type === 'heading') {
         const text = mdText(node);
-        let id = slug(text);
+        // A heading a component made can take its id from other words, such as an operation's operationId.
+        const idText = (node.data?.made && node.data.idText) || text;
+        let id = slug(idText);
         // A heading a component made, such as an MCP tool's, moves past ids set by hand as it moves past repeats.
-        if (node.data?.made) while (idsByHand.has(id)) id = slug(text);
+        if (node.data?.made) while (idsByHand.has(id)) id = slug(idText);
         const taken = idsByHand.get(id);
         if (taken) {
           throw new Error(
-            `${page.file}:${lineOf(node)}: the heading "${text}" gets the id "${id}", which is already used at ${taken}. ` +
+            `${placeOf(node)}: the heading "${text}" gets the id "${id}", which is already used at ${taken}. ` +
               'Change the heading or the other id.',
           );
         }
@@ -135,7 +148,7 @@ export class MarkdownRenderer {
         if (node.depth === 2 || node.depth === 3) toc.push({ depth: node.depth, id, text });
       } else if ((node.type === 'link' || node.type === 'image' || node.type === 'definition') && node.url) {
         const resolved = resolveLink(node.url, page.file, targets);
-        noteLink(node.url, resolved, `${page.file}:${lineOf(node)}`);
+        noteLink(node.url, resolved, placeOf(node));
         if (!resolved) return;
         if (resolved.refused) {
           // Not linked in the page, and only the words are kept in the Markdown copy.
@@ -156,7 +169,7 @@ export class MarkdownRenderer {
           const text = rewriteHtmlLinks(body.slice(start, end), page.file, targets, 'markdown');
           edits.push({ start, end, text });
         }
-        const where = `${page.file}:${lineOf(node)}`;
+        const where = placeOf(node);
         node.value = rewriteHtmlLinks(node.value, page.file, targets, 'html', (url, resolved) => noteLink(url, resolved, where));
       } else if (node.type === 'code') {
         code.push(node);
@@ -181,8 +194,17 @@ export class MarkdownRenderer {
         markdown = markdown.slice(0, edit.start) + edit.text + markdown.slice(edit.end);
       }
     }
-    const lead = page.description ? `> ${page.description.replace(/\s*\n\s*/g, ' ')}\n\n` : '';
-    markdown = `# ${page.title}\n\n${lead}${markdown.trim()}\n`;
+    let title = page.title;
+    let lead = page.description ? `> ${page.description.replace(/\s*\n\s*/g, ' ')}\n\n` : '';
+    if (page.generated) {
+      // A made page's title and lead come from another file, such as an API's tag names: written as text, with any markup escaped.
+      const words = (value: string): MdNode => ({ type: 'text', value });
+      const plain = (type: string, value: string) =>
+        toMarkdown({ type, depth: 1, children: [type === 'heading' ? words(value) : { type: 'paragraph', children: [words(value)] }] } as never, TO_MARKDOWN).trim();
+      title = plain('heading', page.title).replace(/^# /, '');
+      if (page.description) lead = `${plain('blockquote', page.description.replace(/\s+/g, ' ').trim())}\n\n`;
+    }
+    markdown = `# ${title}\n\n${lead}${markdown.trim()}\n`;
     componentsToHtml(tree);
 
     await this.#code.prepare(code.map((node) => node.data?.code?.lang ?? node.lang ?? ''));
@@ -197,7 +219,7 @@ export class MarkdownRenderer {
     decorate(hast, ids);
     const html = this.#html.stringify(hast as never);
     const pageIds = new Set([...html.matchAll(/\sid="([^"]*)"/g)].map((match) => decodeEntities(match[1] ?? '')));
-    return { html, toc, sections, markdown, ids: pageIds, anchors, external };
+    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt };
   }
 
   /**
@@ -264,10 +286,11 @@ function refusedEdit(node: MdNode, body: string): Edit | undefined {
 function splitSections(tree: MdNode): PageSection[] {
   const sections: PageSection[] = [];
   let current: PageSection = { id: '', heading: '', text: '' };
-  const hasHeading = (node: MdNode): boolean =>
-    (node.children ?? []).some((child) => child.type === 'heading' || hasHeading(child));
+  // A quiet heading, such as "Parameters" under an operation, stays in its section's text.
+  const isSplit = (node: MdNode) => node.type === 'heading' && !node.data?.quiet;
+  const hasHeading = (node: MdNode): boolean => (node.children ?? []).some((child) => isSplit(child) || hasHeading(child));
   const visit = (node: MdNode) => {
-    if (node.type === 'heading') {
+    if (isSplit(node)) {
       sections.push(current);
       current = { id: String(node.data?.hProperties?.id ?? ''), heading: mdText(node), text: '' };
     } else if (node.type !== 'definition' && !hasHeading(node)) {

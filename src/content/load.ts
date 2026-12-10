@@ -2,6 +2,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { CONFIG_FILE, readLinks, type NavLink } from '../config.ts';
+import type { ExpandContext } from '../markdown/expand.ts';
+import type { MdNode } from '../markdown/nodes.ts';
 import { humanize } from '../util.ts';
 
 export const META_FILE = '_meta.json';
@@ -27,6 +29,27 @@ export interface Page {
   body: string;
   /** The line of the file where `body` starts, counted from 1, so messages can point into the file. */
   bodyLine: number;
+  /**
+   * Set for a page plainnib makes in memory, such as an API page made from an OpenAPI file.
+   * Its `file` is where such a page would be written, for the sidebar, `_meta.json` and links,
+   * but there is no such file: no "last updated" date, and messages name the file it is made from.
+   */
+  generated?: GeneratedPage;
+}
+
+/** What a page made in memory shows, and what it is made from. */
+export interface GeneratedPage {
+  /** The file it is made from, relative to the content folder, such as `api/openapi.yaml`. */
+  from: string;
+  /** What it is, for messages, such as `the API page for the tag "Orders"`. */
+  what: string;
+  /** Makes its content: the blocks an `.mdx` page would hold once its components are expanded. */
+  expand: (context: ExpandContext) => MdNode[];
+}
+
+/** Where a page's words come from, for messages: its file, or for a page made in memory, the file it is made from and its address. */
+export function sourceOf(page: Page): string {
+  return page.generated ? `${page.generated.from} (on the page /${page.path}${page.path ? '/' : ''})` : page.file;
 }
 
 export interface FolderMeta {
@@ -137,6 +160,16 @@ export function isGroupFolder(name: string): boolean {
   return /^\(.+\)$/.test(name);
 }
 
+/**
+ * The URL path of the page a Markdown file makes: without its extension, without folders in
+ * brackets, and `index` stands for its folder. `guides/(basics)/setup.md` → `guides/setup`.
+ */
+export function pathOfFile(file: string): string {
+  const segments = file.replace(PAGE_FILE, '').split('/').filter((segment, i, all) => i === all.length - 1 || !isGroupFolder(segment));
+  if ((segments.at(-1) ?? '').toLowerCase() === 'index') segments.pop();
+  return segments.join('/');
+}
+
 /** Splits frontmatter from Markdown and works out the page's URL path and title. Returns nothing for drafts. */
 export function parsePage(file: string, source: string): Page | undefined {
   let text = source.replace(/^﻿/, '');
@@ -178,11 +211,9 @@ export function parsePage(file: string, source: string): Page | undefined {
     }
   }
 
-  const withoutExt = file.replace(PAGE_FILE, '');
-  const segments = withoutExt.split('/').filter((segment, i, all) => i === all.length - 1 || !isGroupFolder(segment));
-  const name = segments.at(-1) ?? '';
+  const segments = pathOfFile(file).split('/').filter(Boolean);
+  const name = file.replace(PAGE_FILE, '').split('/').at(-1) ?? '';
   const isIndex = name.toLowerCase() === 'index';
-  if (isIndex) segments.pop();
   const fallbackTitle = isIndex ? (segments.length > 0 ? humanize(segments.at(-1) ?? '') : 'Home') : humanize(name);
 
   return {

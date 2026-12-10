@@ -2,11 +2,13 @@ import remarkGfm from 'remark-gfm';
 import remarkMdx from 'remark-mdx';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
-import type { Page } from '../content/load.ts';
+import { sourceOf, type Page } from '../content/load.ts';
+import type { OpenApiFiles } from '../openapi/site.ts';
+import { expandApiOperation } from '../openapi/view.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { readSchemaFile, schemaPlaceholder, schemaView, schemaViewHtml, schemaViewMarkdown } from '../schema/view.ts';
 import { icons } from '../theme/icons.ts';
-import type { Expander } from './expand.ts';
+import type { ExpandContext, Expander } from './expand.ts';
 import { resolveLink, type LinkTargets, type ResolvedLink } from './links.ts';
 import { expandMcpTools } from './mcp-tools.ts';
 import type { CalloutType, DataValue, EsNode, MdNode, MdxAttribute, Position, PropValue, Props } from './nodes.ts';
@@ -51,6 +53,12 @@ export const COMPONENTS: Record<string, ComponentSpec> = {
   TypeTable: { attributes: { type: 'object' }, required: ['type'], empty: true },
   Schema: { attributes: { src: 'text', title: 'text' }, required: ['src'], empty: true },
   McpTools: { attributes: { src: 'text', depth: 'number' }, required: ['src'], empty: true, expand: expandMcpTools },
+  APIOperation: {
+    attributes: { file: 'text', operation: 'text', depth: 'number', tryIt: 'boolean' },
+    required: ['file', 'operation'],
+    empty: true,
+    expand: expandApiOperation,
+  },
 };
 
 const CALLOUT_TYPES: Record<string, CalloutType> = {
@@ -118,6 +126,8 @@ export interface MdxCheck {
   noteLink: (url: string, resolved: ResolvedLink | undefined, where: string) => void;
   /** Reads the files that components show, such as JSON Schemas. */
   files?: DataFiles;
+  /** Reads OpenAPI files, for `<APIOperation>` and the pages made from the `openapi` setting. */
+  apis?: OpenApiFiles;
 }
 
 /** Parses an MDX page. Syntax errors stop the build, pointing at the line in the file. */
@@ -146,6 +156,31 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
     if (first) fail(page, node, `the id "${id}" is already used at ${first}. Each id on a page must be different.`);
     ids.set(id, where(page, node));
   };
+
+  /** What an expanding component, or a page made in memory, gets besides its attributes. */
+  const expandContext = (node: MdNode, at: string): ExpandContext => ({
+    page,
+    at,
+    position: node.position,
+    files: check.files,
+    apis: check.apis,
+    warn: check.warn,
+    fail: (message) => {
+      throw new Error(`${at}: ${message}`);
+    },
+    claimId: (base) => {
+      let id = base;
+      for (let n = 1; ids.has(id); n++) id = `${base}-${n}`;
+      ids.set(id, at);
+      return id;
+    },
+  });
+
+  // A page made in memory, such as an API page, is its blocks: nothing in it is written by hand.
+  if (page.generated) {
+    tree.children = page.generated.expand(expandContext(tree, sourceOf(page)));
+    return ids;
+  }
 
   const readValue = (attribute: MdxAttribute, element: MdNode): PropValue => {
     const value = attribute.value;
@@ -270,10 +305,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
     if (!isHtmlTag(name) && COMPONENTS[name]?.empty) {
       if ((node.children ?? []).length > 0) fail(page, node, `<${name}> holds nothing. Write it as <${name} … />.`);
       const expand = COMPONENTS[name]?.expand;
-      if (expand) {
-        const at = where(page, node);
-        return expand(props, { page, at, position: node.position, files: check.files, warn: check.warn, fail: (message) => fail(page, node, message) });
-      }
+      if (expand) return expand(props, expandContext(node, where(page, node)));
       node.children = name === 'TypeTable' ? typeTable(node, props) : [schema(node, props)];
       return undefined;
     }

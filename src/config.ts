@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { encodePath, isScriptUrl } from './util.ts';
 
 export const CONFIG_FILE = 'plainnib.json';
@@ -47,6 +47,20 @@ export interface SiteConfig {
   pageActions: boolean;
   /** Give every code block a button that copies its code. Default: true. */
   codeCopy: boolean;
+  /** API reference pages made from OpenAPI files. Default: none. */
+  openapi: OpenApiSetting[];
+}
+
+/** One entry of `openapi`: an OpenAPI file, and the folder its pages are made in. */
+export interface OpenApiSetting {
+  /** The OpenAPI file, relative to the content folder and inside it, such as `api/openapi.yaml`. */
+  file: string;
+  /** The folder the pages go in, relative to the content folder, such as `reference/api`. No slashes at either end. */
+  folder: string;
+  /** One page per tag (the default), or one per operation. */
+  per: 'tag' | 'operation';
+  /** Show the "Try it" panel under each operation. Default: true. */
+  tryIt: boolean;
 }
 
 const STRING_FIELDS = ['title', 'description', 'url', 'github'] as const;
@@ -94,6 +108,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     lastUpdated: (input.lastUpdated as boolean | undefined) ?? false,
     pageActions: (input.pageActions as boolean | undefined) ?? true,
     codeCopy: (input.codeCopy as boolean | undefined) ?? true,
+    openapi: readOpenApi(input.openapi),
   };
   if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');
   if (input.banner !== undefined) config.banner = readBanner(input.banner);
@@ -139,6 +154,49 @@ export function readLinks(value: unknown, key: string, file = CONFIG_FILE): NavL
     value.every((item) => isObject(item) && typeof item.text === 'string' && typeof item.href === 'string');
   if (!ok) throw new Error(`${file}: "${key}" must be a list of {"text": …, "href": …}.`);
   return (value as Record<string, string>[]).map((item) => ({ text: item.text ?? '', href: item.href ?? '' }));
+}
+
+const OPENAPI_KEYS = ['file', 'folder', 'per', 'tryIt'];
+const OPENAPI_EXAMPLE = '{"file": "api/openapi.yaml", "folder": "reference/api"}';
+
+/**
+ * Reads `openapi`: a list of `{"file": …, "folder": …}`, each with an optional `"per"` and
+ * `"tryIt"`. Paths are written relative to the content folder and must stay inside it.
+ */
+function readOpenApi(value: unknown): OpenApiSetting[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error(`${CONFIG_FILE}: "openapi" must be a list, such as [${OPENAPI_EXAMPLE}].`);
+  return value.map((item, i): OpenApiSetting => {
+    const at = `"openapi[${i}]"`;
+    if (!isObject(item)) throw new Error(`${CONFIG_FILE}: ${at} must be an object, such as ${OPENAPI_EXAMPLE}.`);
+    for (const key of Object.keys(item)) {
+      if (!OPENAPI_KEYS.includes(key)) {
+        throw new Error(`${CONFIG_FILE}: ${at} has "${key}", which isn't one of its settings: ${OPENAPI_KEYS.map((k) => `"${k}"`).join(', ')}.`);
+      }
+    }
+    const path = (key: 'file' | 'folder', example: string): string => {
+      const raw = item[key];
+      if (typeof raw !== 'string' || raw.trim() === '') {
+        throw new Error(`${CONFIG_FILE}: ${at} needs "${key}", such as "${example}".`);
+      }
+      const written = raw.trim().replaceAll('\\', '/');
+      const normal = posix.normalize(written).replace(/^\.\/+/, '').replace(/\/+$/, '');
+      const outside = normal === '..' || normal.startsWith('../');
+      if (written.startsWith('/') || /^[a-z][a-z\d+.-]*:/i.test(written) || outside || normal === '.' || normal === '') {
+        throw new Error(`${CONFIG_FILE}: ${at}."${key}" must be a path inside the content folder, written relative to it, such as "${example}", not ${JSON.stringify(raw)}.`);
+      }
+      return normal;
+    };
+    const file = path('file', 'api/openapi.yaml');
+    const folder = path('folder', 'reference/api');
+    if (item.per !== undefined && item.per !== 'tag' && item.per !== 'operation') {
+      throw new Error(`${CONFIG_FILE}: ${at}."per" must be "tag" (one page per tag) or "operation" (one page per operation), not ${JSON.stringify(item.per)}.`);
+    }
+    if (item.tryIt !== undefined && typeof item.tryIt !== 'boolean') {
+      throw new Error(`${CONFIG_FILE}: ${at}."tryIt" must be true or false.`);
+    }
+    return { file, folder, per: item.per === 'operation' ? 'operation' : 'tag', tryIt: item.tryIt !== false };
+  });
 }
 
 function readBanner(value: unknown): Banner {

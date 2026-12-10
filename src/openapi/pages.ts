@@ -87,7 +87,7 @@ export function planPages(model: ApiModel, entry: OpenApiEntry): ApiPagePlan {
   const addPage = (page: Omit<ApiPage, 'operations'>, operations: ApiOperation[], isHome: (operation: ApiOperation) => boolean) => {
     const anchor = createSlugger();
     const shown = operations.map((operation) => {
-      const placed = { operation, anchor: anchor(slugText(operationName(operation))), primary: isHome(operation) };
+      const placed = { operation, anchor: anchor(operationAnchorText(operation)), primary: isHome(operation) };
       if (placed.primary && !homes.has(operation)) homes.set(operation, { operation, path: page.path, anchor: placed.anchor });
       return placed;
     });
@@ -141,6 +141,15 @@ export function findOperation(model: ApiModel, name: string): ApiOperation | und
   const path = (match[2] ?? '').trim();
   const found = model.operations.filter((operation) => operation.method === method && operation.path === path);
   return found.find((operation) => !operation.isWebhook) ?? found[0];
+}
+
+/**
+ * The words an operation's anchor is made from, by the same slugger as headings: its operationId,
+ * else its method and path, with each run of punctuation (such as the `/{}` of a path) made one
+ * space. Pages and `<APIOperation>` give the operation's heading its id from these.
+ */
+export function operationAnchorText(operation: ApiOperation): string {
+  return slugText(operationName(operation));
 }
 
 /** What an operation's address and anchor are made from: its operationId, else its method and path. */

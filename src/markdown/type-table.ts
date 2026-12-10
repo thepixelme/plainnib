@@ -1,4 +1,4 @@
-import { el, inlineCode, mdText, text, walk, type DataValue, type MdNode, type Position, type TypeField } from './nodes.ts';
+import { el, inlineCode, mdText, text, walk, type DataValue, type MdNode, type Position, type Props, type TypeField } from './nodes.ts';
 import { dedent, markdownBlocks } from './snippet.ts';
 
 /*
@@ -64,11 +64,35 @@ export function readTypeTable(type: { [key: string]: DataValue }, check: TypeTab
 }
 
 /**
+ * A type table made in code rather than written in a page, such as an API operation's parameters.
+ * `nameLabel` heads the first column in place of "Field".
+ */
+export function typeTableNode(
+  fields: { field: TypeField; description: MdNode[] }[],
+  options: { nameLabel?: string; position?: Position } = {},
+): MdNode {
+  const props: Props = options.nameLabel === undefined ? {} : { nameLabel: options.nameLabel };
+  return {
+    type: 'mdxJsxFlowElement',
+    name: 'TypeTable',
+    position: options.position,
+    data: { props, copyProps: { ...props } },
+    children: fields.map(({ field, description }) => ({ type: 'typeField', data: { typeField: field }, children: description, position: options.position })),
+  };
+}
+
+/** The first column's heading: "Field", unless the table was made with another. */
+function nameLabel(node: MdNode, copy: boolean): string {
+  const label = (copy ? node.data?.copyProps : node.data?.props)?.nameLabel;
+  return typeof label === 'string' ? label : 'Field';
+}
+
+/**
  * The table for the page: name, type and default in a row, and the description in a row of its
  * own underneath, so the table fits a phone. Each field is a `<tbody>` of its own.
  */
 export function typeTableHtml(node: MdNode, convert: (nodes: MdNode[]) => MdNode[]): MdNode {
-  const head = el('thead', {}, [el('tr', {}, ['Field', 'Type', 'Default'].map((label) => el('th', { scope: 'col' }, [text(label)])))]);
+  const head = el('thead', {}, [el('tr', {}, [nameLabel(node, false), 'Type', 'Default'].map((label) => el('th', { scope: 'col' }, [text(label)])))]);
   const fields = (node.children ?? []).map((item) => {
     const field = item.data?.typeField ?? { name: '', type: '', required: false, deprecated: false };
     const name = el('code', { className: ['type-name'] }, [text(field.name)]);
@@ -91,7 +115,7 @@ export function typeTableHtml(node: MdNode, convert: (nodes: MdNode[]) => MdNode
 /** The table for the Markdown copy: Field, Type, Default and Description, one line per field. */
 export function typeTableMarkdown(node: MdNode, convert: (nodes: MdNode[]) => MdNode[]): MdNode[] {
   const row = (cells: MdNode[][]): MdNode => ({ type: 'tableRow', children: cells.map((children) => ({ type: 'tableCell', children })) });
-  const rows = [row([[text('Field')], [text('Type')], [text('Default')], [text('Description')]])];
+  const rows = [row([[text(nameLabel(node, true))], [text('Type')], [text('Default')], [text('Description')]])];
   for (const item of node.children ?? []) {
     const field = item.data?.typeField;
     if (!field) continue;

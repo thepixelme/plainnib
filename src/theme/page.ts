@@ -30,6 +30,8 @@ export interface PageView {
   actions?: NavLink[];
   /** The day the page was last committed, such as `2026-12-08`. */
   lastUpdated?: string;
+  /** The page has a "Try it" panel, so it loads the panel's styles and script. */
+  tryIt?: boolean;
   /** Adds the live-reload script used by `plainnib dev`. */
   dev?: boolean;
 }
@@ -69,10 +71,12 @@ export function renderPage(view: PageView): string {
       `<link rel="icon" href="${esc(assetHref(logo.light, urls))}" media="(prefers-color-scheme: light)">\n` +
         `<link rel="icon" href="${esc(assetHref(logo.dark, urls))}" media="(prefers-color-scheme: dark)">`,
     `<link rel="stylesheet" href="${esc(urls.href('_plainnib/style.css'))}">`,
+    view.tryIt && `<link rel="stylesheet" href="${esc(urls.href('_plainnib/try-it.css'))}">`,
     config.accent &&
       `<style>:root{--accent:light-dark(${config.accent.light},${config.accent.dark});--accent-soft:color-mix(in srgb,var(--accent) 14%,var(--bg))}</style>`,
     `<script>${headScript(config.banner?.id)}</script>`,
     `<script type="module" src="${esc(urls.href('_plainnib/app.js'))}"></script>`,
+    view.tryIt && `<script type="module" src="${esc(urls.href('_plainnib/try-it.js'))}"></script>`,
   ];
 
   const tocList = home ? '' : renderToc(view.toc);

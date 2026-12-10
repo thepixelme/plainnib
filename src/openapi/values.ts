@@ -301,6 +301,11 @@ export function objectFields(schema: ApiSchema | undefined, files: DataFiles | u
   return [...fields].map(([name, field]) => ({ name, schema: field, required: required.has(name) }));
 }
 
+/** A schema with its `$ref`s followed and its `allOf` parts merged into it, one level down: for its `default`, `enum` and the like. */
+export function flatSchema(schema: ApiSchema | undefined, files: DataFiles | undefined): { value: Record<string, unknown>; source: SchemaSource } | undefined {
+  return schema && flatten(schema.schema, schema.source, files);
+}
+
 /** A schema with its `$ref`s followed and its `allOf` parts merged into it, one level down. */
 function flatten(raw: unknown, from: SchemaSource, files: DataFiles | undefined): { value: Obj; source: SchemaSource } | undefined {
   const seen = new Set<string>();

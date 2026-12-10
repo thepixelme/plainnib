@@ -2,13 +2,14 @@ import { copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
-import { loadContent, type Page } from './content/load.ts';
+import { loadContent, sourceOf, type Page } from './content/load.ts';
 import { gitDates } from './content/git.ts';
 import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, type TreeFolder } from './content/tree.ts';
 import { accentWarnings } from './theme/colour.ts';
 import { buildLlmsFull, buildLlmsTxt, llmsSections, type LlmsPage } from './llms/index.ts';
 import { resolveLink, type LinkTargets } from './markdown/links.ts';
 import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown/render.ts';
+import { addApiPages, OpenApiFiles } from './openapi/site.ts';
 import { DataFiles } from './schema/files.ts';
 import { buildSearchFile, type SearchDoc } from './search/index.ts';
 import { notFoundHtml, renderPage } from './theme/page.ts';
@@ -79,8 +80,13 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const config = await loadConfig(root);
   const urls = siteUrls(config);
   const content = await loadContent(root, { ignore: options.ignore });
-  const tree = buildTree(content);
   const warnings = content.warnings;
+  // Read afresh on every build, so the dev server shows a schema or API file's changes.
+  const dataFiles = new DataFiles(root);
+  const apis = new OpenApiFiles(dataFiles, config.openapi, (message) => warnings.push(message));
+  // API pages are made before the sidebar, so they take their place in it like written pages.
+  addApiPages(content, config.openapi, apis);
+  const tree = buildTree(content);
   const notes: string[] = [];
   warnings.push(...accentWarnings(config.accent));
   let dates = new Map<string, string>();
@@ -98,7 +104,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   }
   const sequenceOf = (page: Page) => sequences.get(tabOf(tree, page)?.path ?? '') ?? [];
   const targets: LinkTargets = {
-    byFile: new Map(content.pages.map((page) => [page.file, page])),
+    // A page made in memory, such as `reference/api/orders.md`, answers links to `.md` and `.mdx` alike.
+    byFile: new Map(content.pages.flatMap((page): [string, Page][] => (page.generated ? [[page.file, page], [`${page.file}x`, page]] : [[page.file, page]]))),
     byPath: new Map(content.pages.map((page) => [page.path, page])),
     assets: new Set(content.assets),
     urls,
@@ -114,8 +121,6 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   };
 
   const renderer = options.renderer ?? new MarkdownRenderer();
-  // Read afresh on every build, so the dev server shows a schema file's changes.
-  const dataFiles = new DataFiles(root);
   const pages: PageInfo[] = [];
   const llmsPages: LlmsPage[] = [];
   const searchDocs: SearchDoc[] = [];
@@ -128,11 +133,13 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       const rendered = await renderer.render(page, targets, (message) => warnings.push(message), {
         codeCopy: config.codeCopy,
         files: dataFiles,
+        apis,
       });
       idsByPath.set(page.path, rendered.ids);
       anchors.push(...rendered.anchors);
       externalLinks.push(...rendered.external);
-      const lastUpdated = dates.get(page.file);
+      // A page made in memory has no file of its own, so git knows no date for it.
+      const lastUpdated = page.generated ? undefined : dates.get(page.file);
       // A home page's buttons are checked like any other link in the page.
       const actions = page.actions.flatMap((action) => {
         const resolved = resolveLink(action.href, page.file, targets);
@@ -152,6 +159,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         lastUpdated,
         prev: position > 0 ? inSidebar[position - 1] : undefined,
         next: position !== -1 ? inSidebar[position + 1] : undefined,
+        tryIt: rendered.tryIt,
         dev: options.dev,
       });
       generated(htmlPath(page), { data: html });
@@ -191,7 +199,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   for (const anchor of anchors) {
     if (idsByPath.get(anchor.path)?.has(anchor.fragment) || anchor.fragment === 'top') continue;
     const target = targets.byPath.get(anchor.path);
-    const which = anchor.where.startsWith(`${target?.file}:`) ? 'this page' : (target?.file ?? 'that page');
+    const own = target && (anchor.where.startsWith(`${target.file}:`) || anchor.where === sourceOf(target));
+    const which = own ? 'this page' : target?.generated ? `the page /${target.path}/ (made from ${target.generated.from})` : (target?.file ?? 'that page');
     warnings.push(`${anchor.where} links to #${anchor.fragment}, but ${which} has no heading or element with that id.`);
   }
 
@@ -201,6 +210,9 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   generated('.nojekyll', { data: '' });
   generated('_plainnib/style.css', { source: join(ASSETS_DIR, 'style.css') });
   generated('_plainnib/app.js', { source: join(ASSETS_DIR, 'app.js') });
+  // The "Try it" panel's script and styles: only pages with a panel load them.
+  generated('_plainnib/try-it.css', { source: join(ASSETS_DIR, 'try-it.css') });
+  generated('_plainnib/try-it.js', { source: join(ASSETS_DIR, 'try-it.js') });
   generated('_plainnib/minisearch.js', { source: MINISEARCH_FILE });
   generated('_plainnib/search.json', { data: JSON.stringify(buildSearchFile(searchDocs)) });
   const pagesFile: PagesFile = {

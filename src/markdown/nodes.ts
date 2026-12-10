@@ -63,6 +63,12 @@ export interface NodeData {
   copy?: MdNode[];
   /** A heading a component made (see `src/markdown/expand.ts`). Its id moves past ids set by hand instead of clashing. */
   made?: boolean;
+  /** For a heading a component made: the words its id is made from, in place of its text, such as an operation's `operationId`. */
+  idText?: string;
+  /** A heading that is only in the Markdown copy, such as "Parameters" under an operation: it starts no search section of its own. */
+  quiet?: boolean;
+  /** The "Try it" panel's place: a page that has one loads the panel's script and styles. */
+  tryIt?: boolean;
 }
 
 /** A field of a `<TypeTable>`, apart from its description. */
