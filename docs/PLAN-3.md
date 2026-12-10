@@ -1,6 +1,6 @@
 # plainnib: plan for phase 3
 
-Status: approved 2026-12-09. Phase 3a is done (2026-12-09): built, reviewed, fixed and checked in a browser. The questions at the end are still open; 3b and 3c wait on them.
+Status: approved 2026-12-09. Phase 3a is done (2026-12-09): built, reviewed, fixed and checked in a browser. Answered on 2026-12-09: 3b next, then 3c; yes to the four 3c packages; yes to type tables reading folders named in the settings. Still open: the docs site's address.
 
 Phase 3 is writing and site extras (see the feature list in [PLAN.md](PLAN.md)). Phases 1, 2a and 2b are done. The rules don't change: no framework, and every line is our own. Fumadocs is the reference for what a feature does, never for code. Each section says which ideas are borrowed and which are ours. Fumadocs' behaviour was read from its documentation at fumadocs.dev on 2026-12-09.
 
@@ -461,9 +461,9 @@ What else was considered, from npm and GitHub on 2026-12-09:
 
 ## Questions
 
-1. After 3a, which part next: translations and variants (3b), or math, diagrams and the rest (3c)? The plan assumes 3b.
-2. May 3c use Temml (math), Mermaid (diagrams), Takumi (preview images) and TypeScript 7.1 once it's stable? Sites install each only if they turn its feature on, and plainnib uses them only in its separate extras tests. Nothing is needed before 3c starts.
+1. After 3a, which part next: translations and variants (3b), or math, diagrams and the rest (3c)? The plan assumes 3b. **Answered: 3b, then 3c.**
+2. May 3c use Temml (math), Mermaid (diagrams), Takumi (preview images) and TypeScript 7.1 once it's stable? Sites install each only if they turn its feature on, and plainnib uses them only in its separate extras tests. Nothing is needed before 3c starts. **Answered: yes.**
 3. What address will the project's own docs have? `site/plainnib.json` has no `url`, and the feed, preview tags and preview images need one. It doesn't block building: the tests use a test site with an address.
-4. Generated type tables usually read a package's own source, outside the content folder. May a site name extra folders for them in its settings? The 2b rule says pages show only files inside the content folder. The plan assumes yes, for folders named in the settings only. Nothing is needed before 3c.
+4. Generated type tables usually read a package's own source, outside the content folder. May a site name extra folders for them in its settings? The 2b rule says pages show only files inside the content folder. The plan assumes yes, for folders named in the settings only. Nothing is needed before 3c. **Answered: yes.**
 
 Still open from 2b, and not part of phase 3: whether the first real API to document has an OpenAPI file, and which version. 3.0 and 3.1 are read; 3.2 is refused.
