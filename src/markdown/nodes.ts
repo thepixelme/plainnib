@@ -61,6 +61,8 @@ export interface NodeData {
   refused?: boolean;
   /** A field of a `<TypeTable>`; its description is the node's children. */
   typeField?: TypeField;
+  /** An `<AutoTypeTable>`, whose fields TypeScript reads once it has started (see `src/markdown/auto-type-table.ts`). */
+  autoTypeTable?: AutoTypeTableRequest;
   /** The parts of a JSON Schema view (see `src/schema/view.ts`). */
   schemaView?: { label?: string };
   schemaField?: SchemaFieldFacts;
@@ -137,6 +139,18 @@ export interface TypeField {
   default?: string;
   required: boolean;
   deprecated: boolean;
+}
+
+/** An `<AutoTypeTable>` as written: the file and the type it names, and where it is. */
+export interface AutoTypeTableRequest {
+  /** The file, as written: relative to `from`. */
+  path: string;
+  /** The type's name, as the file exports it. */
+  name: string;
+  /** The file the tag is written in, relative to the content folder: the page, or a file it includes. */
+  from: string;
+  /** Where the tag is written, as `file:line:column`, for messages. */
+  at: string;
 }
 
 /** What `[!code …]` marks asked for on one line. */

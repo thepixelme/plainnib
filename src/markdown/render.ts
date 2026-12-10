@@ -10,6 +10,7 @@ import type { OpenApiFiles } from '../openapi/site.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { ENGLISH, type Text } from '../theme/text.ts';
 import { createSlugger, esc, isScriptUrl } from '../util.ts';
+import { autoTypeTables, type TypeFiles } from './auto-type-table.ts';
 import { changelogTimeline } from './changelog.ts';
 import type { SourceEdit } from './headings.ts';
 import { CodeHighlighter } from './highlight.ts';
@@ -93,6 +94,11 @@ export interface RenderOptions {
    * Without it, such a page stops with an error.
    */
   typescript?: TypeScriptService;
+  /**
+   * The TypeScript files `<AutoTypeTable>`s read in the build, from the content folder and the
+   * `typeSources` setting's folders. Without it, a page's tables read only from the content folder.
+   */
+  typeFiles?: TypeFiles;
 }
 
 /** How the Markdown copies are written out. Math is written as it was, between its dollar signs. */
@@ -167,6 +173,8 @@ export class MarkdownRenderer {
     sources.prepare(tree);
     // `ts2js` code blocks become TypeScript and JavaScript tabs, in their places, before anything reads the tree.
     const tabbed = await javascriptTabs(tree, { typescript: options.typescript, warn, strings });
+    // Each `<AutoTypeTable>` becomes the type table TypeScript reads from its file, in its place.
+    await autoTypeTables(tree, { typescript: options.typescript, files: options.typeFiles, warn, adopt: (made, tag) => sources.adopt(made, tag) });
     /** Where a node is written, for messages: `file:line`, or for a page made in memory, the file it is made from. */
     const placeOf = (node: MdNode) => sources.placeOf(node);
     const slug = createSlugger();

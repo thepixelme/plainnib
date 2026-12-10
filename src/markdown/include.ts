@@ -115,6 +115,15 @@ export class PageSources {
   }
 
   /**
+   * Notes that nodes made after the page was read, such as the fields of an `<AutoTypeTable>`, are
+   * written where `tag` is: in an included file, their links are read from it, and messages name it.
+   */
+  adopt(nodes: MdNode[], tag: MdNode): void {
+    const source = this.#sourceOf.get(tag);
+    if (source) for (const node of nodes) this.#own(node, source);
+  }
+
+  /**
    * Gets a page's tree ready to render: checks its components, reads its code blocks and heading
    * marks, and puts each included file's content in place of its `<include>`.
    */

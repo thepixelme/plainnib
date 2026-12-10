@@ -62,6 +62,8 @@ export const COMPONENTS: Record<string, ComponentSpec> = {
   // The page's own table of contents, inside the page. Its text is its label.
   InlineTOC: { attributes: {}, ignored: ['items'] },
   TypeTable: { attributes: { type: 'object' }, required: ['type'], empty: true },
+  // A type table whose fields TypeScript reads from a file (see `src/markdown/auto-type-table.ts`).
+  AutoTypeTable: { attributes: { path: 'text', name: 'text' }, required: ['path', 'name'], empty: true },
   Schema: { attributes: { src: 'text', title: 'text' }, required: ['src'], empty: true },
   McpTools: { attributes: { src: 'text', depth: 'number' }, required: ['src'], empty: true, expand: expandMcpTools },
   APIOperation: {
@@ -320,6 +322,14 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
       if (spec.within && parentName !== spec.within) {
         fail(page, node, `<${name}> has to be inside <${spec.within}>.`);
       }
+      // Fumadocs' `type` writes a type in the page, which would be shown in place of the file's: not ignored, as an unknown attribute is.
+      if (name === 'AutoTypeTable' && values.type !== undefined) {
+        fail(
+          page,
+          node,
+          `<AutoTypeTable> reads a type from a TypeScript file, so it takes no "type". ${AUTO_TYPE_TABLE_EXAMPLE} Or write the table out with <TypeTable>.`,
+        );
+      }
       for (const [key, value] of Object.entries(values)) {
         const kind = spec.attributes[key];
         if (!kind) {
@@ -363,6 +373,16 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
       if ((node.children ?? []).length > 0) fail(page, node, `<${name}> holds nothing. Write it as <${name} … />.`);
       const expand = COMPONENTS[name]?.expand;
       if (expand) return expand(props, expandContext(node, where(page, node)));
+      if (name === 'AutoTypeTable') {
+        // Read once TypeScript has started, after the page is ready (see `src/markdown/auto-type-table.ts`).
+        for (const key of ['path', 'name']) {
+          if (String(props[key]).trim() === '') fail(page, node, `"${key}" on <AutoTypeTable> is empty. ${AUTO_TYPE_TABLE_EXAMPLE}`);
+        }
+        node.children = [];
+        const request = { path: String(props.path).trim(), name: String(props.name).trim(), from: page.file, at: where(page, node) };
+        node.data = { ...node.data, autoTypeTable: request };
+        return undefined;
+      }
       node.children = name === 'TypeTable' ? typeTable(node, props) : [schema(node, props)];
       return undefined;
     }
@@ -478,6 +498,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
 }
 
 const SHOW_EXAMPLE = "<show when={props.framework === 'astro'}>";
+const AUTO_TYPE_TABLE_EXAMPLE = 'Name a TypeScript file, written relative to this page, and the type it exports: <AutoTypeTable path="./types.ts" name="Options" />.';
 
 /** Added to the "is code" messages when the code reads `props`. */
 const propsHint = (source: string | undefined) =>
