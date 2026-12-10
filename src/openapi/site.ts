@@ -1,5 +1,6 @@
 import { CONFIG_FILE, type OpenApiSetting } from '../config.ts';
-import { addressKey, pathOfFile, sameFolder, type Content, type Page } from '../content/load.ts';
+import type { Languages } from '../content/i18n.ts';
+import { addressKey, DEFAULT_LANGUAGE, pathOfFile, sameFolder, type Content, type Page } from '../content/load.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { loadOpenApi } from './load.ts';
 import type { ApiModel } from './model.ts';
@@ -75,7 +76,9 @@ export function addApiPages(content: Content, settings: OpenApiSetting[], apis: 
   const taken = new Map<string, Page>(content.pages.map((page) => [addressKey(page.path), page]));
   /** Folders whose order plainnib set, because they have no `_meta.json`. */
   const ordered = new Set<string>();
+  const languages = content.i18n;
   const claim = (page: Page) => {
+    languages?.checkPage(page);
     const earlier = taken.get(addressKey(page.path));
     if (earlier) {
       const hint = earlier.generated
@@ -89,6 +92,14 @@ export function addApiPages(content: Content, settings: OpenApiSetting[], apis: 
   };
 
   for (const setting of settings) {
+    // With a folder per language, API pages are made in the default language's, and shown untranslated in the others.
+    const main = languages?.default;
+    if (languages?.parser === 'dir' && setting.folder !== main && !setting.folder.startsWith(`${main}/`)) {
+      throw new Error(
+        `${CONFIG_FILE}: the "openapi" entry for ${setting.file} makes its pages in ${setting.folder}, outside the "${main}" folder. ` +
+          `With "parser": "dir" in the "i18n" setting, API pages go in the default language's folder, such as "${main}/${setting.folder}".`,
+      );
+    }
     const model = apis.model(setting.file);
     const plan = planPages(model, { file: setting.file, folder: setting.folder, per: setting.per });
     const pages = new Map<ApiPage, Page>();
@@ -96,7 +107,7 @@ export function addApiPages(content: Content, settings: OpenApiSetting[], apis: 
     for (const planned of plan.pages) {
       const lead = planned.description === undefined ? undefined : plainLine(planned.description);
       const what = setting.per === 'operation' ? `the API page for ${planned.operations[0]?.operation.key ?? planned.title}` : planned.tag ? `the API page for the tag "${planned.tag.name}"` : 'the API page for operations with no tag';
-      const page = generatedPage(`${plan.folder}/${planned.slug}.md`, planned.title, lead ?? '', {
+      const page = generatedPage(languages, `${plan.folder}/${planned.slug}.md`, planned.title, lead ?? '', {
         from: model.file,
         what,
         expand: (context) => apiPageBlocks(model, planned, { lead: lead !== undefined, tryIt: setting.tryIt }, context),
@@ -106,12 +117,14 @@ export function addApiPages(content: Content, settings: OpenApiSetting[], apis: 
     }
 
     const indexFile = `${plan.folder}/index.md`;
-    const indexPath = pathOfFile(indexFile);
-    const written = content.pages.find((page) => !page.generated && page.path === indexPath && /(^|\/)index\.mdx?$/i.test(page.file));
+    const indexPath = pathOfFile(baseFileOf(languages, indexFile));
+    const written = content.pages.find(
+      (page) => !page.generated && page.language === (main ?? DEFAULT_LANGUAGE) && page.basePath === indexPath && /(^|\/)index\.mdx?$/i.test(page.baseFile),
+    );
     if (!written) {
       const lead = plainLine(model.info.summary);
       made.unshift(
-        generatedPage(indexFile, model.info.title.replace(/\s+/g, ' ').trim() || 'API', lead ?? '', {
+        generatedPage(languages, indexFile, model.info.title.replace(/\s+/g, ' ').trim() || 'API', lead ?? '', {
           from: model.file,
           what: 'the API overview page',
           expand: (context) => apiIndexBlocks(model, plan, (planned) => pages.get(planned) as Page, { lead: lead !== undefined, per: setting.per }, context),
@@ -123,18 +136,29 @@ export function addApiPages(content: Content, settings: OpenApiSetting[], apis: 
     content.pages.push(...made);
     // In the file's order, unless the folder has a _meta.json of its own; pages written in the folder come after.
     const slugs = plan.pages.map((planned) => planned.slug);
-    const meta = content.metas.get(plan.folder);
+    const folder = baseFileOf(languages, plan.folder);
+    const meta = content.metas.get(folder);
     if (!meta) {
-      content.metas.set(plan.folder, { pages: [...slugs, '...'] });
-      ordered.add(plan.folder);
-    } else if (ordered.has(plan.folder) && meta.pages) {
+      content.metas.set(folder, { pages: [...slugs, '...'] });
+      ordered.add(folder);
+    } else if (ordered.has(folder) && meta.pages) {
       meta.pages.splice(meta.pages.length - 1, 0, ...slugs);
     }
   }
 }
 
-function generatedPage(file: string, title: string, description: string, generated: NonNullable<Page['generated']>): Page {
-  return { file, path: pathOfFile(file), title, description, layout: 'docs', actions: [], format: 'mdx', body: '', bodyLine: 1, generated };
+/** A file or folder as the default language names it: without the default language's folder, with a folder per language. */
+function baseFileOf(languages: Languages | undefined, file: string): string {
+  if (languages?.parser !== 'dir') return file;
+  return file === languages.default ? '' : file.slice(languages.default.length + 1);
+}
+
+/** A page made in memory, in the default language. */
+function generatedPage(languages: Languages | undefined, file: string, title: string, description: string, generated: NonNullable<Page['generated']>): Page {
+  const baseFile = baseFileOf(languages, file);
+  const path = pathOfFile(baseFile);
+  const language = languages?.default ?? DEFAULT_LANGUAGE;
+  return { file, path, language, basePath: path, baseFile, title, description, layout: 'docs', actions: [], format: 'mdx', body: '', bodyLine: 1, generated };
 }
 
 function describe(page: Page): string {

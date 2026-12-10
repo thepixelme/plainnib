@@ -3,10 +3,11 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
 import { readFrontmatterSchema } from './content/frontmatter.ts';
-import { loadContent, sourceOf, type Page } from './content/load.ts';
+import { addUntranslatedPages, Languages } from './content/i18n.ts';
+import { DEFAULT_LANGUAGE, loadContent, sourceOf, type Page } from './content/load.ts';
 import { gitDates, gitHistory, type FileHistory } from './content/git.ts';
 import { editLinks } from './content/github.ts';
-import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, type TreeFolder } from './content/tree.ts';
+import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, type SiteTree, type TreeFolder } from './content/tree.ts';
 import { accentWarnings } from './theme/colour.ts';
 import { buildFeed, feedPath } from './feed/rss.ts';
 import { buildLlmsFull, buildLlmsTxt, llmsSections, type LlmsPage } from './llms/index.ts';
@@ -30,6 +31,8 @@ export interface OutputFile {
 export interface PageInfo {
   /** URL path relative to the site root, without slashes at either end. `''` is the home page. */
   path: string;
+  /** The page's language: a code from the `i18n` setting, or `en` without one. */
+  language: string;
   title: string;
   description: string;
   /** Title of the top-level folder, as readers see it; `''` for pages at the top level. */
@@ -100,12 +103,21 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     const list = keywords.length > 1 ? `${keywords.slice(0, -1).join(', ')} and ${keywords.at(-1)}` : keywords[0];
     notes.push(`The frontmatter schema in ${frontmatter.file} uses ${list}, which plainnib doesn't check, so pages aren't held to ${keywords.length > 1 ? 'them' : 'it'}.`);
   }
-  const content = await loadContent(root, { ignore: options.ignore, frontmatter });
+  const languages = config.i18n ? new Languages(config.i18n) : undefined;
+  const content = await loadContent(root, { ignore: options.ignore, frontmatter, i18n: languages });
   const warnings = content.warnings;
   const apis = new OpenApiFiles(dataFiles, config.openapi, (message) => warnings.push(message));
   // API pages are made before the sidebar, so they take their place in it like written pages.
   addApiPages(content, config.openapi, apis);
-  const tree = buildTree(content);
+  // Then each page not yet translated into a language is shown there as it is, so every language has every page.
+  addUntranslatedPages(content);
+  /** The languages, the default first. */
+  const codes = languages?.all ?? [DEFAULT_LANGUAGE];
+  const trees = new Map(codes.map((code) => [code, buildTree(content, code)]));
+  /** The default language's sidebar, which the "not found" page shows. */
+  const tree = trees.get(codes[0] ?? DEFAULT_LANGUAGE) as SiteTree;
+  const treeOf = (page: Page) => trees.get(page.language) ?? tree;
+  const pagesIn = (code: string) => (languages ? content.pages.filter((page) => page.language === code) : content.pages);
   warnings.push(...accentWarnings(config.accent));
   let dates = new Map<string, string>();
   let history = new Map<string, FileHistory>();
@@ -120,26 +132,90 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     dates = git.dates;
     if (git.warning) warnings.push(git.warning);
   }
-  const ordered = pagesInOrder(tree, content.pages);
-  // Previous and next links stay inside a page's tab; outside the tabs, they skip the tabs' pages.
+  // Each language's pages in its sidebar's order, the default language's first.
+  const ordered = codes.flatMap((code) => pagesInOrder(trees.get(code) as SiteTree, pagesIn(code)));
+  // Previous and next links stay inside a page's language and tab; outside the tabs, they skip the tabs' pages.
   const sequences = new Map<string, Page[]>();
-  for (const page of pagesInOrder(tree, [])) {
-    const scope = tabOf(tree, page)?.path ?? '';
-    sequences.set(scope, [...(sequences.get(scope) ?? []), page]);
+  const scopeOf = (page: Page) => `${page.language}\n${tabOf(treeOf(page), page)?.path ?? ''}`;
+  for (const code of codes) {
+    for (const page of pagesInOrder(trees.get(code) as SiteTree, [])) {
+      sequences.set(scopeOf(page), [...(sequences.get(scopeOf(page)) ?? []), page]);
+    }
   }
-  const sequenceOf = (page: Page) => sequences.get(tabOf(tree, page)?.path ?? '') ?? [];
+  const sequenceOf = (page: Page) => sequences.get(scopeOf(page)) ?? [];
+  // A page made in memory, such as `reference/api/orders.md`, answers links to `.md` and `.mdx` alike.
+  const fileKeys = (page: Page, file: string) => (page.generated ? [file, `${file}x`] : [file]);
+  const byFile = new Map<string, Page>();
+  for (const page of content.pages) {
+    if (!page.untranslated) for (const key of fileKeys(page, page.file)) byFile.set(key, page);
+  }
+  // With translations, a link can name a page's file in any language, `install.vi.md` or `vi/install.md`, translated yet or not.
+  for (const page of languages ? content.pages : []) {
+    for (const key of fileKeys(page, languages?.fileIn(page.language, page.baseFile) ?? page.file)) {
+      if (!byFile.has(key)) byFile.set(key, page);
+    }
+  }
+  // With a folder per language, the default language's files are served without its folder.
+  const assetPaths = new Map(content.assets.flatMap((file): [string, string][] => {
+    const served = languages?.assetPath(file) ?? file;
+    return served === file ? [] : [[file, served]];
+  }));
   const targets: LinkTargets = {
-    // A page made in memory, such as `reference/api/orders.md`, answers links to `.md` and `.mdx` alike.
-    byFile: new Map(content.pages.flatMap((page): [string, Page][] => (page.generated ? [[page.file, page], [`${page.file}x`, page]] : [[page.file, page]]))),
+    byFile,
     byPath: new Map(content.pages.map((page) => [page.path, page])),
     assets: new Set(content.assets),
+    ...(assetPaths.size > 0 ? { assetPaths } : {}),
     urls,
   };
-  const pictureOf = previewPictures(config, urls, targets.assets, (message) => warnings.push(message));
+  /** Each page's version in each language, by language and address without the prefix. */
+  const versions = new Map(content.pages.map((page) => [`${page.language}\n${page.basePath}`, page]));
+  const idsByPath = new Map<string, Set<string>>();
+  const languageTargets = new Map<string, LinkTargets>();
+  /**
+   * What links in a page go to: in another language than the default, a link to a default-language
+   * page goes to its version in the page's language, so readers stay in their language. A link to
+   * a page in another language stays as written.
+   */
+  const targetsFor = (page: Page): LinkTargets => {
+    if (!languages || page.language === languages.default) return targets;
+    const copy = page.untranslated === true;
+    const key = `${page.language}\n${copy}`;
+    let found = languageTargets.get(key);
+    if (!found) {
+      const language = page.language;
+      // A page written only in this language also answers to its address without the prefix, and
+      // with translations beside their pages, to its file's name without the language: `tips.md` for `tips.vi.md`.
+      const ownFiles = new Map(byFile);
+      const ownPaths = new Map(targets.byPath);
+      for (const each of pagesIn(language)) {
+        if (each.untranslated || versions.has(`${languages.default}\n${each.basePath}`)) continue;
+        if (!ownPaths.has(each.basePath)) ownPaths.set(each.basePath, each);
+        if (languages.parser !== 'dot') continue;
+        for (const key of fileKeys(each, each.baseFile)) if (!ownFiles.has(key)) ownFiles.set(key, each);
+      }
+      found = {
+        ...targets,
+        byFile: ownFiles,
+        byPath: ownPaths,
+        localize: (target, fragment) => {
+          if (target.language !== languages.default) return target;
+          const version = versions.get(`${language}\n${target.basePath}`);
+          if (!version) return target;
+          // In a copy, a `#` part the translation lacks goes to the original: the copy's readers can't fix it.
+          // Copies are built last, so every translation's ids are known by then.
+          if (copy && fragment && fragment !== 'top' && !version.untranslated && !idsByPath.get(version.path)?.has(fragment)) return target;
+          return version;
+        },
+      };
+      languageTargets.set(key, found);
+    }
+    return found;
+  };
+  const pictureOf = previewPictures(config, urls, targets.assets, (message) => warnings.push(message), assetPaths);
   const editLink = await editLinks(root, config.github, (message) => warnings.push(message));
 
   const files = new Map<string, OutputFile>();
-  for (const asset of content.assets) files.set(asset, { source: join(root, ...asset.split('/')) });
+  for (const asset of content.assets) files.set(assetPaths.get(asset) ?? asset, { source: join(root, ...asset.split('/')) });
   const generated = (path: string, file: OutputFile) => {
     if (files.has(path) && files.get(path)?.source) {
       warnings.push(`${path} in the content folder is replaced by a file plainnib makes.`);
@@ -151,47 +227,64 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const pages: PageInfo[] = [];
   const llmsPages: LlmsPage[] = [];
   const searchDocs: SearchDoc[] = [];
-  const idsByPath = new Map<string, Set<string>>();
   const anchors: AnchorLink[] = [];
   const navLinks = [...settingsLinks(config), ...folderLinks(tree)];
+  // Another language's sidebar repeats the default's `_meta.json` links where it has no `_meta` file of its own.
+  const seen = new Set(navLinks.map((link) => `${link.where}\n${link.url}`));
+  for (const code of codes.slice(1)) {
+    for (const link of folderLinks(trees.get(code) as SiteTree)) {
+      const key = `${link.where}\n${link.url}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      navLinks.push(link);
+    }
+  }
   const externalLinks: ExternalLink[] = navLinks.filter((link) => isWeb(link.url));
   // A snippet many pages include would repeat its warnings once for each page, so a warning another
   // page already gave is left out. Repeats within one page stay: each is a place to fix.
   const pageWarnings = new Set<string>();
+  // Copies of untranslated pages come last, so a link in one can check the ids of the translations it goes to.
+  const renderOrder = [...ordered.filter((page) => !page.untranslated), ...ordered.filter((page) => page.untranslated)];
   try {
-    for (const page of ordered) {
+    for (const page of renderOrder) {
+      // A copy shows its original's words, whose problems the original's page reports.
+      const copy = page.untranslated === true;
+      const pageTargets = targetsFor(page);
       const fromPage: string[] = [];
       const rendered = await renderer
-        .render(page, targets, (message) => fromPage.push(message), { codeCopy: config.codeCopy, files: dataFiles, apis })
+        .render(page, pageTargets, (message) => fromPage.push(message), { codeCopy: config.codeCopy, files: dataFiles, apis })
         .catch((error: unknown) => {
           // Quotes or lists inside each other thousands deep are more than the Markdown tools can follow.
           if (error instanceof RangeError) throw new Error(`${sourceOf(page)} is nested too deeply to build. Keep quotes and lists within a few dozen levels.`);
           throw error;
         });
-      warnings.push(...fromPage.filter((message) => !pageWarnings.has(message)));
-      for (const message of fromPage) pageWarnings.add(message);
+      if (!copy) {
+        warnings.push(...fromPage.filter((message) => !pageWarnings.has(message)));
+        for (const message of fromPage) pageWarnings.add(message);
+        anchors.push(...rendered.anchors);
+        externalLinks.push(...rendered.external);
+      }
       idsByPath.set(page.path, rendered.ids);
-      anchors.push(...rendered.anchors);
-      externalLinks.push(...rendered.external);
       // A page made in memory has no file of its own, so git knows no date for it.
       const lastUpdated = page.generated ? undefined : dates.get(page.file);
       // A home page's buttons are checked like any other link in the page.
       const actions = page.actions.flatMap((action) => {
-        const resolved = resolveLink(action.href, page.file, targets);
-        if (resolved?.broken) warnings.push(`${page.file}: a button ${resolved.broken}.`);
+        const resolved = resolveLink(action.href, page.file, pageTargets);
+        if (resolved?.broken && !copy) warnings.push(`${page.file}: a button ${resolved.broken}.`);
         return resolved?.refused ? [] : [{ text: action.text, href: resolved?.html ?? action.href }];
       });
+      const pageTree = treeOf(page);
       const inSidebar = sequenceOf(page);
       const position = inSidebar.indexOf(page);
-      // A changelog page's feed sits beside it. Feed readers need full addresses, so without `url` there is none.
-      const feed = page.layout === 'changelog' && config.url ? feedPath(page.path) : undefined;
-      if (page.layout === 'changelog' && !config.url) {
+      // A changelog page's feed sits beside it; a copy links to its original's. Feed readers need full addresses, so without `url` there is none.
+      const feed = page.layout === 'changelog' && config.url ? feedPath(copy ? page.basePath : page.path) : undefined;
+      if (page.layout === 'changelog' && !config.url && !copy) {
         notes.push(`${page.file} is a changelog page, but gets no RSS feed: a feed needs full addresses, so add "url" to ${CONFIG_FILE}.`);
       }
       const html = renderPage({
         config,
         urls,
-        tree,
+        tree: pageTree,
         page,
         html: rendered.html,
         toc: rendered.toc,
@@ -209,15 +302,18 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         dev: options.dev,
       });
       generated(htmlPath(page), { data: html });
+      // A copy has no feed, Markdown copy, search entries or place in the page lists of its own: they hold only real translations.
+      if (copy) continue;
       if (feed) generated(feed, { data: buildFeed({ config, urls, page, entries: changelogEntries(rendered.html) }) });
       const markdownPath = urls.markdownPath(page.path);
       generated(markdownPath, { data: rendered.markdown });
 
       const info: PageInfo = {
         path: page.path,
+        language: page.language,
         title: page.title,
         description: page.description,
-        section: sectionOf(tree, page),
+        section: sectionOf(pageTree, page),
         sectionName: sectionNameOf(page),
         url: urls.absolutePage(page.path),
         markdown: markdownPath,
@@ -314,7 +410,7 @@ function folderLinks(folder: TreeFolder): ExternalLink[] {
   return folder.children.flatMap((node) => {
     if (node.type === 'folder') return folderLinks(node);
     if (node.type !== 'link') return [];
-    return [{ url: node.href, where: `${folder.path ? `${folder.path}/` : ''}_meta.json` }];
+    return [{ url: node.href, where: node.where }];
   });
 }
 

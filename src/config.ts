@@ -73,7 +73,27 @@ export interface SiteConfig {
    * the content folder, written relative to it, or the schema itself. Default: none.
    */
   frontmatter?: string | Record<string, unknown>;
+  /** The languages the content is written in, and how files say theirs. Default: none, one language. */
+  i18n?: I18nSetting;
 }
+
+/** The `i18n` setting. */
+export interface I18nSetting {
+  /** The language of files that don't name one. Its pages' addresses have no language in front. */
+  defaultLanguage: string;
+  /** Every language, the default one included, as codes such as `vi` or `pt-BR`. */
+  languages: string[];
+  /** `dot`: a translation sits beside its page, `install.vi.md` beside `install.md`. `dir`: each language has a folder, `vi/install.md`. Default: `dot`. */
+  parser: 'dot' | 'dir';
+  /** Each language's name, such as `{"vi": "Tiếng Việt"}`. A language without one is called by its code. */
+  names: Record<string, string>;
+}
+
+/**
+ * A language code, which becomes part of page addresses: a language in 2 or 3 small letters, then
+ * optionally a script in 4 letters and a region in 2 capitals or 3 digits: `vi`, `pt-BR`, `zh-Hans`, `zh-Hant-TW`.
+ */
+export const LANGUAGE_CODE = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|\d{3}))?$/;
 
 /** The `search` setting. */
 export interface SearchSetting {
@@ -173,6 +193,8 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     openapi: readOpenApi(input.openapi),
     ...readFrontmatter(input.frontmatter),
   };
+  const i18n = readI18n(input.i18n);
+  if (i18n) config.i18n = i18n;
   if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');
   if (input.banner !== undefined) config.banner = readBanner(input.banner);
   const github = readGitHub(input.github);
@@ -354,7 +376,69 @@ function readSearch(value: unknown): SearchSetting {
   return { server: value.server === true };
 }
 
-const FEEDBACK_EXAMPLE = '{"url": "https://example.com/docs-feedback"} or {"github": true}';
+const I18N_KEYS = ['defaultLanguage', 'languages', 'parser', 'names'];
+const I18N_EXAMPLE = '{"defaultLanguage": "en", "languages": ["en", "vi"]}';
+
+/**
+ * Reads `i18n`: the default language, every language as a code, the file layout, and the
+ * languages' names. Codes become part of page addresses, so they are checked.
+ */
+function readI18n(value: unknown): I18nSetting | undefined {
+  if (value === undefined) return undefined;
+  if (!isObject(value)) throw new Error(`${CONFIG_FILE}: "i18n" must be an object, such as ${I18N_EXAMPLE}.`);
+  for (const key of Object.keys(value)) {
+    if (!I18N_KEYS.includes(key)) {
+      throw new Error(`${CONFIG_FILE}: "i18n" has "${key}", which isn't one of its settings: ${I18N_KEYS.map((k) => `"${k}"`).join(', ')}.`);
+    }
+  }
+  const { languages } = value;
+  if (!Array.isArray(languages) || languages.length === 0 || !languages.every((code) => typeof code === 'string')) {
+    throw new Error(`${CONFIG_FILE}: "i18n.languages" must be a list of language codes, the default language's included, such as ["en", "vi"].`);
+  }
+  const seen = new Set<string>();
+  for (const code of languages as string[]) {
+    if (!LANGUAGE_CODE.test(code)) {
+      throw new Error(
+        `${CONFIG_FILE}: "i18n.languages" has ${JSON.stringify(code)}, which isn't a language code. Codes become part of page addresses, ` +
+          'so each is a language in 2 or 3 small letters, then optionally a script and a region: "vi", "pt-BR", "zh-Hans", "zh-Hant-TW".',
+      );
+    }
+    // Codes are compared without capitals, as addresses are on a Mac or Windows disk.
+    if (seen.has(code.toLowerCase())) throw new Error(`${CONFIG_FILE}: "i18n.languages" has "${code}" twice. List each language once.`);
+    seen.add(code.toLowerCase());
+  }
+  const list = (languages as string[]).map((code) => `"${code}"`).join(', ');
+  const fallback = value.defaultLanguage;
+  if (fallback === undefined) {
+    throw new Error(`${CONFIG_FILE}: "i18n" needs "defaultLanguage", the language of files that don't name one: one of ${list}.`);
+  }
+  if (typeof fallback !== 'string' || !languages.includes(fallback)) {
+    throw new Error(`${CONFIG_FILE}: "i18n.defaultLanguage" must be one of the codes in "i18n.languages" (${list}), not ${JSON.stringify(fallback)}.`);
+  }
+  const parser = value.parser ?? 'dot';
+  if (parser !== 'dot' && parser !== 'dir') {
+    throw new Error(
+      `${CONFIG_FILE}: "i18n.parser" must be "dot", for translations beside their pages (install.vi.md beside install.md), ` +
+        `or "dir", for a folder per language (en/install.md and vi/install.md), not ${JSON.stringify(parser)}.`,
+    );
+  }
+  const names: Record<string, string> = {};
+  if (value.names !== undefined) {
+    if (!isObject(value.names)) throw new Error(`${CONFIG_FILE}: "i18n.names" must be an object of language names, such as {"vi": "Tiếng Việt"}.`);
+    for (const [code, name] of Object.entries(value.names)) {
+      if (!languages.includes(code)) {
+        throw new Error(`${CONFIG_FILE}: "i18n.names" names "${code}", which isn't one of the codes in "i18n.languages" (${list}).`);
+      }
+      if (typeof name !== 'string' || name.trim() === '') {
+        throw new Error(`${CONFIG_FILE}: "i18n.names"."${code}" must be the language's name, such as "Tiếng Việt".`);
+      }
+      names[code] = name.trim();
+    }
+  }
+  return { defaultLanguage: fallback, languages: [...(languages as string[])], parser, names };
+}
+
+const FEEDBACK_EXAMPLE ='{"url": "https://example.com/docs-feedback"} or {"github": true}';
 /** Hosts `feedback.url` may name with plain `http://`, for testing on this computer. */
 const FEEDBACK_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 

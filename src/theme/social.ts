@@ -19,6 +19,7 @@ export function previewPictures(
   urls: SiteUrls,
   assets: Set<string>,
   warn: (message: string) => void,
+  assetPaths?: Map<string, string>,
 ): (page: Page) => string | undefined {
   const find = (value: string, fromFile: string): string | undefined => {
     // A full address stays as it is, tidied by the URL parser.
@@ -33,7 +34,7 @@ export function previewPictures(
     path = path.replaceAll('\\', '/');
     const fromDir = path.startsWith('/') ? '' : posix.dirname(fromFile);
     const file = posix.normalize(posix.join(fromDir === '.' ? '' : fromDir, path.replace(/^\/+/, '')));
-    if (assets.has(file)) return urls.absolute(file);
+    if (assets.has(file)) return urls.absolute(assetPaths?.get(file) ?? file);
     warn(`${fromFile}: the image ${value} isn't a file in the content folder.`);
     return undefined;
   };
@@ -65,7 +66,8 @@ export function socialTags({ config, urls, page, title, description, image }: So
   const tags = [
     og('title', title),
     description && og('description', description),
-    full && og('url', urls.absolutePage(page.path)),
+    // A page shown untranslated points at its original, as its canonical link does.
+    full && og('url', urls.absolutePage(page.untranslated ? page.basePath : page.path)),
     full && og('site_name', config.title),
     full && og('type', 'website'),
     picture && og('image', picture),

@@ -11,6 +11,13 @@ export interface LinkTargets {
   byPath: Map<string, Page>;
   /** Other files in the content folder. */
   assets: Set<string>;
+  /** Where assets are served, for those served somewhere other than their file's path, such as a translation's images. */
+  assetPaths?: Map<string, string>;
+  /**
+   * With translations: the version of a page that a link goes to, given the page found and the
+   * part after `#`, so a link stays in the language of the page it is written in.
+   */
+  localize?: (page: Page, fragment: string | undefined) => Page;
   urls: SiteUrls;
 }
 
@@ -73,25 +80,31 @@ export function resolveLink(url: string, fromFile: string, targets: LinkTargets)
   } catch {
     // Keep it as written.
   }
-  const toPage = (page: Page, markdown: string): ResolvedLink => ({
-    html: urls.pageHref(page.path) + suffix,
-    markdown: markdown + suffix,
-    page,
-    ...(fragment ? { fragment } : {}),
-  });
+  const toPage = (found: Page, byFile: boolean): ResolvedLink => {
+    const page = targets.localize?.(found, fragment) ?? found;
+    // A page shown untranslated has no Markdown copy of its own: its original's is the same.
+    const copy = page.untranslated ? page.basePath : page.path;
+    return {
+      html: urls.pageHref(page.path) + suffix,
+      markdown: (byFile ? urls.absolute(urls.markdownPath(copy)) : urls.absolutePage(page.path)) + suffix,
+      page,
+      ...(fragment ? { fragment } : {}),
+    };
+  };
 
   if (/\.mdx?$/i.test(target)) {
     const page = targets.byFile.get(target);
     if (!page) {
       return { html: url, markdown: url, broken: `links to ${path}, but there is no such page (or it is a draft)` };
     }
-    return toPage(page, urls.absolute(urls.markdownPath(page.path)));
+    return toPage(page, true);
   }
   if (targets.assets.has(target)) {
-    return { html: urls.href(target) + suffix, markdown: urls.absolute(target) + suffix, file: target };
+    const served = targets.assetPaths?.get(target) ?? target;
+    return { html: urls.href(served) + suffix, markdown: urls.absolute(served) + suffix, file: target };
   }
   const page = targets.byPath.get(target);
-  if (page) return toPage(page, urls.absolutePage(page.path));
+  if (page) return toPage(page, false);
   const href = urls.href(target) + (trailingSlash && target !== '' ? '/' : '');
   const result: ResolvedLink = { html: href + suffix, markdown: urls.absolute(target) + suffix };
   if (!path.startsWith('/')) result.broken = `links to ${path}, but there is no such file`;

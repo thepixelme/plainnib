@@ -1,5 +1,6 @@
 import type { NavLink, SiteConfig, SiteUrls } from '../config.ts';
-import type { Page } from '../content/load.ts';
+import { untranslatedNotice } from '../content/i18n.ts';
+import { DEFAULT_LANGUAGE, type Page } from '../content/load.ts';
 import {
   breadcrumbsOf,
   firstPage,
@@ -59,6 +60,20 @@ function headScript(bannerId: string | undefined): string {
   return `(()=>{const d=document.documentElement;d.classList.add("js");try{const t=localStorage.getItem(${JSON.stringify(THEME_KEY)});if(t==="light"||t==="dark")d.dataset.theme=t;${banner}}catch{}})()`.replaceAll('<', '\\u003c');
 }
 
+/**
+ * The address a page's canonical link, preview tags and Markdown copy go by: its own, or for a
+ * page shown untranslated, its original's.
+ */
+function ownPath(page: Page): string {
+  return page.untranslated ? page.basePath : page.path;
+}
+
+/** The home page of a page's language: the site's, or with translations, `/vi/` for a Vietnamese page. */
+function homeOf({ config, urls, page }: PageView): string {
+  const language = page?.language;
+  return language && config.i18n && language !== config.i18n.defaultLanguage ? urls.pageHref(language) : urls.base;
+}
+
 export function renderPage(view: PageView): string {
   const { config, urls, page, tree } = view;
   const title = page ? page.title : 'Page not found';
@@ -72,9 +87,9 @@ export function renderPage(view: PageView): string {
     `<title>${esc(docTitle)}</title>`,
     description && `<meta name="description" content="${esc(description)}">`,
     config.credit && '<meta name="generator" content="plainnib">',
-    page && config.url && `<link rel="canonical" href="${esc(urls.absolutePage(page.path))}">`,
+    page && config.url && `<link rel="canonical" href="${esc(urls.absolutePage(ownPath(page)))}">`,
     ...(page ? socialTags({ config, urls, page, title, description, image: view.image }) : []),
-    page && `<link rel="alternate" type="text/markdown" href="${esc(urls.href(urls.markdownPath(page.path)))}">`,
+    page && `<link rel="alternate" type="text/markdown" href="${esc(urls.href(urls.markdownPath(ownPath(page))))}">`,
     view.feed && `<link rel="alternate" type="application/rss+xml" title="${esc(docTitle)}" href="${esc(view.feed)}">`,
     logo && logo.light === logo.dark && `<link rel="icon" href="${esc(assetHref(logo.light, urls))}">`,
     logo &&
@@ -112,7 +127,7 @@ export function renderPage(view: PageView): string {
     '<article>',
     home ? renderHero(view, title) : renderTitle(view, title),
     tocList ? `<details class="toc-inline"><summary>On this page</summary>${tocList}</details>` : '',
-    `<div class="prose">${view.html}</div>`,
+    `<div class="prose">${renderUntranslated(view)}${view.html}</div>`,
     home ? '' : renderFeedback(view),
     editLink || lastUpdated ? `<div class="page-meta">${editLink}${lastUpdated}</div>` : '',
     home ? '' : renderHistory(view),
@@ -129,12 +144,19 @@ export function renderPage(view: PageView): string {
   return [
     '<!doctype html>',
     // `data-search-server` has the browser ask the search endpoint, and tells `serve` to answer it.
-    `<html lang="en" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${config.search.server ? ' data-search-server' : ''}>`,
+    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${config.search.server ? ' data-search-server' : ''}>`,
     `<head>\n${head.filter(Boolean).join('\n')}\n</head>`,
     `<body>\n${body.filter(Boolean).join('\n')}\n</body>`,
     '</html>',
     '',
   ].join('\n');
+}
+
+/** The notice at the top of a page shown in a language it isn't translated into, styled as a note. */
+function renderUntranslated({ config, page }: PageView): string {
+  if (!page?.untranslated || !config.i18n) return '';
+  const text = untranslatedNotice(config.i18n, page.language);
+  return `<div class="callout callout-info untranslated" role="note"><span class="callout-icon">${icons.info}</span><div class="callout-content"><p>${esc(text)}</p></div></div>`;
 }
 
 /** The body of the "not found" page. */
@@ -158,7 +180,7 @@ export const OPEN_IN = [
 /** "Copy Markdown", which needs JavaScript and so starts hidden, and links that open the page in an AI app. */
 function renderPageActions({ config, urls, page }: PageView): string {
   if (!page || !config.pageActions) return '';
-  const markdownPath = urls.markdownPath(page.path);
+  const markdownPath = urls.markdownPath(ownPath(page));
   const actions = [
     `<button type="button" class="page-action" data-copy-markdown="${esc(urls.href(markdownPath))}" hidden>${icons.copy}<span>Copy Markdown</span></button>`,
   ];
@@ -217,7 +239,8 @@ function renderBanner({ config, urls }: PageView): string {
   return `<div class="banner"${banner.id ? ` data-banner="${esc(banner.id)}"` : ''}><p>${text}</p>${close}</div>`;
 }
 
-function renderHeader({ config, urls }: PageView): string {
+function renderHeader(view: PageView): string {
+  const { config, urls } = view;
   const logo = config.logo;
   const logoHtml = !logo
     ? ''
@@ -229,7 +252,7 @@ function renderHeader({ config, urls }: PageView): string {
   return [
     '<header class="topbar">',
     `<button class="icon-btn menu-btn" type="button" data-menu aria-controls="sidebar" aria-expanded="false" aria-label="Open the menu">${icons.menu}</button>`,
-    `<a class="brand" href="${esc(urls.base)}">${logoHtml}<span>${esc(config.title)}</span></a>`,
+    `<a class="brand" href="${esc(homeOf(view))}">${logoHtml}<span>${esc(config.title)}</span></a>`,
     '<div class="topbar-end">',
     config.links.length
       ? `<nav class="nav-links" aria-label="Links">${config.links.map((link) => `<a href="${esc(urls.link(link.href))}">${esc(link.text)}</a>`).join('')}</nav>`
@@ -271,10 +294,11 @@ function renderSidebar(view: PageView): string {
   return `<ul>${items.join('')}</ul>`;
 }
 
-function renderTabSwitcher({ tree, urls, config }: PageView, current: TreeFolder): string {
+function renderTabSwitcher(view: PageView, current: TreeFolder): string {
+  const { tree, urls, config } = view;
   const entries = tabsOf(tree).map((tab) => `<li>${tabLink(tab, urls, 'tab-entry', tab === current)}</li>`);
   entries.push(
-    `<li><a class="tab-entry" href="${esc(urls.base)}"><span class="tab-text">${esc(config.title)}<small>All other pages</small></span></a></li>`,
+    `<li><a class="tab-entry" href="${esc(homeOf(view))}"><span class="tab-text">${esc(config.title)}<small>All other pages</small></span></a></li>`,
   );
   return [
     '<details class="tab-switcher">',
@@ -314,7 +338,7 @@ function renderItem(node: TreeNode, current: Page | undefined, urls: SiteUrls): 
     case 'folder': {
       const open =
         node.defaultOpen ||
-        (current !== undefined && (current === node.index || current.file.startsWith(`${node.path}/`)));
+        (current !== undefined && (current === node.index || current.baseFile.startsWith(`${node.path}/`)));
       const label = node.index
         ? pageLink(node.index, current, urls, node.title, node.icon)
         : `<span>${iconHtml(node.icon, urls)}${esc(node.title)}</span>`;

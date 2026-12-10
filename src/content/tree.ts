@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { compareTitles, humanize, isScriptUrl } from '../util.ts';
-import { isGroupFolder, META_FILE, type Content, type Page } from './load.ts';
+import { isGroupFolder, META_FILE, type Content, type FolderMeta, type Page } from './load.ts';
 
 /** An icon from `_meta.json` or frontmatter: text such as an emoji, or an image in the content folder. */
 export type Icon = { kind: 'text'; text: string } | { kind: 'image'; path: string; mask: boolean };
@@ -37,6 +37,8 @@ export interface TreeLink {
   /** A full address, or a path inside the site starting with `/`. */
   href: string;
   external: boolean;
+  /** The `_meta` file it is written in, for messages. */
+  where: string;
 }
 
 export type TreeNode = TreePage | TreeFolder | TreeSeparator | TreeLink;
@@ -49,12 +51,40 @@ export interface SiteTree extends TreeFolder {
 const REST = '...';
 const REST_REVERSED = 'z...a';
 
-/** Builds the sidebar from the folders, ordered by each folder's `_meta.json`, otherwise by title. */
-export function buildTree(content: Content): SiteTree {
+/**
+ * Builds the sidebar from the folders, ordered by each folder's `_meta.json`, otherwise by title.
+ * With translations, each language has a sidebar of its own: the default language's shape, with
+ * each page in that language (translated, or a copy), plus the pages written only in it. Labels
+ * and order come from the language's `_meta` files, each setting falling back to the default
+ * language's.
+ */
+export function buildTree(content: Content, language = content.i18n?.default): SiteTree {
   const folderOf = (file: string) => (file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '');
   const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
   const assets = new Set(content.assets);
-  const warn = (message: string) => content.warnings.push(message);
+  const pages = content.i18n ? content.pages.filter((page) => page.language === language) : content.pages;
+  const other = content.i18n !== undefined && language !== content.i18n.default;
+  const own = other ? content.languageMetas?.get(language ?? '') : undefined;
+  // Another language's sidebar falls back to the default's `_meta.json` files, whose problems the default's sidebar has said.
+  const warn = (message: string) => {
+    if (!other || !content.warnings.includes(message)) content.warnings.push(message);
+  };
+  /** A folder's settings, each from the language's `_meta` file if it has it, or else the default's. */
+  const metaOf = (path: string): FolderMeta | undefined => {
+    const fallback = content.metas.get(path);
+    const mine = own?.get(path);
+    if (!mine) return fallback;
+    const merged: FolderMeta = { ...fallback };
+    for (const [key, value] of Object.entries(mine)) if (value !== undefined) Object.assign(merged, { [key]: value });
+    return merged;
+  };
+  /** The `_meta` file a folder's setting comes from, for messages and for icons written relative to it. */
+  const fileOf = (path: string, key: keyof FolderMeta): string => {
+    const meta = own?.get(path)?.[key] !== undefined ? own?.get(path) : content.metas.get(path);
+    return meta?.file ?? (path ? `${path}/${META_FILE}` : META_FILE);
+  };
+  // With translations in language folders, a file in the default language's folder is served without it.
+  const served = (file: string) => content.i18n?.assetPath(file) ?? file;
 
   const folders = new Map<string, TreeFolder>();
   const getFolder = (path: string): TreeFolder => {
@@ -68,28 +98,30 @@ export function buildTree(content: Content): SiteTree {
   };
 
   getFolder('');
-  for (const page of content.pages) {
-    const dir = folderOf(page.file);
-    const isIndex = /^index\.mdx?$/i.test(nameOf(page.file));
+  for (const page of pages) {
+    const dir = folderOf(page.baseFile);
+    const isIndex = /^index\.mdx?$/i.test(nameOf(page.baseFile));
     if (isIndex && dir !== '') {
       getFolder(dir).index = page;
     } else {
-      const icon = resolveIcon(page.icon, dir, assets, page.file, warn);
+      // An icon is read from the page's own folder, which is its file's, not the sidebar's.
+      const icon = resolveIcon(page.icon, folderOf(page.file), assets, page.file, warn, served);
       getFolder(dir).children.push(icon ? { type: 'page', page, icon } : { type: 'page', page });
     }
   }
 
   const order = (folder: TreeFolder) => {
-    const meta = content.metas.get(folder.path);
-    const where = folder.path ? `${folder.path}/${META_FILE}` : META_FILE;
+    const meta = metaOf(folder.path);
+    const where = fileOf(folder.path, 'pages');
     const name = nameOf(folder.path);
     folder.title = meta?.title ?? folder.index?.title ?? humanize(isGroupFolder(name) ? name.slice(1, -1) : name);
     folder.description = meta?.description ?? '';
     folder.defaultOpen = meta?.defaultOpen ?? false;
-    folder.icon = resolveIcon(meta?.icon, folder.path, assets, where, warn);
+    const iconFile = fileOf(folder.path, 'icon');
+    folder.icon = resolveIcon(meta?.icon, folderOf(iconFile), assets, iconFile, warn, served);
     if (meta?.root) {
       if (folder.path === '' || folder.path.includes('/') || isGroupFolder(name)) {
-        warn(`${where}: only a top-level folder can be a tab, so "root" is ignored here.`);
+        warn(`${fileOf(folder.path, 'root')}: only a top-level folder can be a tab, so "root" is ignored here.`);
       } else {
         folder.tab = true;
       }
@@ -99,9 +131,10 @@ export function buildTree(content: Content): SiteTree {
     folder.children = folder.children.filter((child) => child.type !== 'folder' || hasPages(child));
 
     const label = (node: TreeNode) => (node.type === 'page' ? node.page.title : node.title);
+    // A translation is listed by its original's name: `install`, for `install.vi.md` too.
     const key = (node: TreeNode) =>
-      node.type === 'page' ? nameOf(node.page.file).replace(/\.mdx?$/i, '') : node.type === 'folder' ? nameOf(node.path) : '';
-    const isHome = (node: TreeNode) => node.type === 'page' && node.page.path === '';
+      node.type === 'page' ? nameOf(node.page.baseFile).replace(/\.mdx?$/i, '') : node.type === 'folder' ? nameOf(node.path) : '';
+    const isHome = (node: TreeNode) => node.type === 'page' && node.page.basePath === '';
     const byTitle = (a: TreeNode, b: TreeNode) =>
       Number(isHome(b)) - Number(isHome(a)) || compareTitles(label(a), label(b));
 
@@ -150,7 +183,7 @@ export function buildTree(content: Content): SiteTree {
           warn(`${where}: the link "${entry}" needs a full address, or a path starting with /.`);
           continue;
         }
-        result.push({ type: 'link', title: link[1] ?? '', href, external });
+        result.push({ type: 'link', title: link[1] ?? '', href, external, where });
         continue;
       }
       if (entry.startsWith('...')) {
@@ -194,6 +227,7 @@ function resolveIcon(
   assets: Set<string>,
   where: string,
   warn: (message: string) => void,
+  served: (file: string) => string,
 ): Icon | undefined {
   if (!value) return undefined;
   if (!/^\.{0,2}\//.test(value)) return { kind: 'text', text: value };
@@ -203,7 +237,7 @@ function resolveIcon(
     return undefined;
   }
   const lower = path.toLowerCase();
-  return { kind: 'image', path, mask: lower.endsWith('.svg') && !lower.endsWith('.color.svg') };
+  return { kind: 'image', path: served(path), mask: lower.endsWith('.svg') && !lower.endsWith('.color.svg') };
 }
 
 /**
@@ -231,7 +265,8 @@ export function sectionNameOf(page: Page): string {
 }
 
 function topFolderName(page: Page): string {
-  const top = page.file.includes('/') ? page.file.slice(0, page.file.indexOf('/')) : '';
+  const file = page.baseFile;
+  const top = file.includes('/') ? file.slice(0, file.indexOf('/')) : '';
   return isGroupFolder(top) ? '' : top;
 }
 
@@ -261,7 +296,7 @@ export function firstPage(folder: TreeFolder): Page | undefined {
 
 /** The folders above a page, outermost first, for its breadcrumbs. A folder's own page doesn't list the folder. */
 export function breadcrumbsOf(tree: SiteTree, page: Page): TreeFolder[] {
-  const parts = page.file.split('/').slice(0, -1);
+  const parts = page.baseFile.split('/').slice(0, -1);
   const crumbs: TreeFolder[] = [];
   for (let i = 1; i <= parts.length; i++) {
     const folder = tree.folders.get(parts.slice(0, i).join('/'));

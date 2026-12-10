@@ -1,0 +1,10 @@
+{
+  "title": "Docs",
+  "url": "https://example.com/docs/",
+  "i18n": {
+    "defaultLanguage": "en",
+    "parser": "dir",
+    "languages": ["en", "vi", "ja"],
+    "names": { "en": "English", "vi": "Tiếng Việt" }
+  }
+}
