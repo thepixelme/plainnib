@@ -61,6 +61,7 @@ setupReveal();
 setupToc();
 setupCopyMarkdown();
 setupCodeCopy();
+setupHoverInfo();
 setupSearch();
 setupZoom();
 setupStars();
@@ -401,8 +402,8 @@ function setupCodeCopy() {
     button.addEventListener('click', async () => {
       let copied = true;
       try {
-        // Line numbers are drawn by CSS, so the text holds only the code.
-        await navigator.clipboard.writeText(code.textContent ?? '');
+        // Line numbers are drawn by CSS, so the text holds only the code, once hover info's popups and boxes are left out.
+        await navigator.clipboard.writeText(codeText(code));
       } catch {
         copied = false;
       }
@@ -415,6 +416,37 @@ function setupCodeCopy() {
       }, 2000);
     });
   }
+}
+
+/**
+ * A code block's code as text, without what hover info adds to it: popups, and the boxes under lines.
+ * @param {Element} code
+ */
+function codeText(code) {
+  if (!code.querySelector('[data-no-copy]')) return code.textContent ?? '';
+  const copy = /** @type {Element} */ (code.cloneNode(true));
+  for (const added of copy.querySelectorAll('[data-no-copy]')) added.remove();
+  return copy.textContent ?? '';
+}
+
+/**
+ * Hover info's popups open on hover and on focus with CSS alone. With this script, Escape also
+ * closes the one open, until the pointer or the focus leaves its name, so it never stands in the way.
+ */
+function setupHoverInfo() {
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    for (const hover of document.querySelectorAll('.twoslash-hover:hover, .twoslash-hover:focus-within')) {
+      hover.setAttribute('data-dismissed', '');
+      const reopen = () => {
+        hover.removeAttribute('data-dismissed');
+        hover.removeEventListener('pointerleave', reopen);
+        hover.removeEventListener('focusout', reopen);
+      };
+      hover.addEventListener('pointerleave', reopen);
+      hover.addEventListener('focusout', reopen);
+    }
+  });
 }
 
 function setupSearch() {

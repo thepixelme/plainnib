@@ -449,6 +449,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       hasMermaid ||= rendered.mermaid;
       // Strings no setting asks for are asked for once a page uses them.
       if (rendered.javascriptTabs) textIn.use('ts2js');
+      if (rendered.hoverInfo) textIn.use('twoslash');
       // A copy has no feed, Markdown copy, search entries or place in the page lists of its own: they hold only real translations.
       if (copy) continue;
       if (feed) generated(feed, { data: buildFeed({ config, urls, page, entries: changelogEntries(rendered.html) }) });

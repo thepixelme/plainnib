@@ -3,11 +3,12 @@ import type { CodeBlock, LineMarks, MdNode, Position, Props } from './nodes.ts';
 
 /*
  * Code blocks: the words after a fence's language (`title="…"`, `lineNumbers`, `tab="…"`,
- * `tab-group="…"` and `ts2js`), the `[!code …]` marks written in comments, code blocks in a row
- * that become tabs, and `package-install` blocks. The words and the marks follow Fumadocs and
- * Shiki's transformers (both MIT), so pages can move between them; the code is ours. A `ts2js`
- * block is read here as any other, and noted: it becomes its tabs once TypeScript has started
- * (see `src/markdown/ts2js.ts`).
+ * `tab-group="…"`, `ts2js` and `twoslash`), the `[!code …]` marks written in comments, code blocks
+ * in a row that become tabs, and `package-install` blocks. The words and the marks follow Fumadocs
+ * and Shiki's transformers (both MIT), so pages can move between them; the code is ours. A `ts2js`
+ * or `twoslash` block is read here as any other, and noted: once TypeScript has started, a `ts2js`
+ * block becomes its tabs (see `src/markdown/ts2js.ts`), and a `twoslash` block gets its hover info
+ * (see `src/markdown/hover.ts`).
  *
  * Everything here works on the Markdown tree, before any HTML is made, so the HTML, the Markdown
  * copy and search all see the code as shown.
@@ -40,12 +41,17 @@ interface FenceWords {
   tabGroup?: string;
   /** Show the JavaScript TypeScript writes from the block beside it, in tabs. */
   ts2js?: boolean;
+  /** Check the block with TypeScript, and show the types of its names. */
+  twoslash?: boolean;
 }
 
 /** Install blocks become tabs in this group, so the reader's choice holds across the site. */
 export const PACKAGE_MANAGER_GROUP = 'package-manager';
 
-/** The languages a `ts2js` block can be written in, and the language of the JavaScript each gives. */
+/**
+ * The languages a `ts2js` block can be written in, and the language of the JavaScript each gives.
+ * A `twoslash` block can be written in the same ones.
+ */
 export const TS2JS_LANGUAGES: Readonly<Record<string, 'js' | 'jsx'>> = { ts: 'js', typescript: 'js', tsx: 'jsx' };
 
 /**
@@ -79,6 +85,15 @@ export function prepareCode(tree: MdNode, page: Page, warn: (message: string) =>
     if (words.tabGroup !== undefined && words.tab === undefined) {
       warn(`${where}: "tab-group" works with "tab", such as tab="npm" tab-group="${words.tabGroup}", so it is ignored.`);
     }
+    if (words.twoslash && !Object.hasOwn(TS2JS_LANGUAGES, lang.toLowerCase())) {
+      warn(`${where}: "twoslash" works with TypeScript code blocks, such as ts or tsx, so it is ignored.`);
+      words.twoslash = false;
+    }
+    // Hover info marks, such as `// ^?`, would be written into the JavaScript too, so one block can't have both.
+    if (words.twoslash && words.ts2js) {
+      warn(`${where}: "twoslash" and "ts2js" can't be used on one block, so "ts2js" is ignored.`);
+      words.ts2js = false;
+    }
     if (words.ts2js && !Object.hasOwn(TS2JS_LANGUAGES, lang.toLowerCase())) {
       warn(`${where}: "ts2js" works with TypeScript code blocks, such as ts or tsx, so it is ignored.`);
       words.ts2js = false;
@@ -99,6 +114,7 @@ export function prepareCode(tree: MdNode, page: Page, warn: (message: string) =>
     node.value = marks.code;
     node.data = { ...node.data, code: block };
     if (words.ts2js) node.data.ts2js = { where, file: page.file, firstLine, sourceLines: marks.sourceLines };
+    if (words.twoslash) node.data.twoslash = { where, file: page.file, firstLine, sourceLines: marks.sourceLines };
     return { node, changed, words };
   };
 
@@ -207,6 +223,10 @@ function readWords(meta: string, problem: (message: string) => void): FenceWords
       case 'ts2js':
         if (value === undefined) words.ts2js = true;
         else problem(`"ts2js" takes no value, so ts2js=${value} is ignored`);
+        break;
+      case 'twoslash':
+        if (value === undefined) words.twoslash = true;
+        else problem(`"twoslash" takes no value, so twoslash=${value} is ignored`);
         break;
       default:
         problem(`"${name}" isn't something plainnib reads after a code block's language, so it is ignored`);

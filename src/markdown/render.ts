@@ -13,6 +13,7 @@ import { createSlugger, esc, isScriptUrl } from '../util.ts';
 import { changelogTimeline } from './changelog.ts';
 import type { SourceEdit } from './headings.ts';
 import { CodeHighlighter } from './highlight.ts';
+import { hoverInfo } from './hover.ts';
 import { sizeImages } from './images.ts';
 import { followLead, PageSources, type Source } from './include.ts';
 import { isAddressAttribute, resolveLink, rewriteHtmlLinks, type LinkTargets, type ResolvedLink } from './links.ts';
@@ -54,6 +55,8 @@ export interface RenderedPage {
   mermaid: boolean;
   /** The page has JavaScript tabs, from `ts2js` code blocks, whose labels are strings of their own. */
   javascriptTabs: boolean;
+  /** The page has hover info, from `twoslash` code blocks, whose boxes have words of their own for screen readers. */
+  hoverInfo: boolean;
 }
 
 /** Where a link is written: `file:line`, counted from the top of the file. */
@@ -89,7 +92,7 @@ export interface RenderOptions {
   /** With the `mermaid` setting, `mermaid` code blocks become diagrams, drawn in the reader's browser. */
   mermaid?: boolean;
   /**
-   * Starts TypeScript for the first page that needs it, such as one with a `ts2js` code block.
+   * Starts TypeScript for the first page that needs it, such as one with a `ts2js` or `twoslash` code block.
    * Without it, such a page stops with an error.
    */
   typescript?: TypeScriptService;
@@ -167,6 +170,8 @@ export class MarkdownRenderer {
     sources.prepare(tree);
     // `ts2js` code blocks become TypeScript and JavaScript tabs, in their places, before anything reads the tree.
     const tabbed = await javascriptTabs(tree, { typescript: options.typescript, warn, strings });
+    // `twoslash` code blocks are checked by TypeScript, for their hover info and the code they show.
+    const hovered = await hoverInfo(tree, { typescript: options.typescript, warn, strings });
     /** Where a node is written, for messages: `file:line`, or for a page made in memory, the file it is made from. */
     const placeOf = (node: MdNode) => sources.placeOf(node);
     const slug = createSlugger();
@@ -294,7 +299,7 @@ export class MarkdownRenderer {
     const html = this.#html.stringify(hast as never);
     const pageIds = new Set([...html.matchAll(/\sid="([^"]*)"/g)].map((match) => decodeEntities(match[1] ?? '')));
     const mermaid = (diagrams?.size ?? 0) > 0;
-    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt, math: hasMath, mermaid, javascriptTabs: tabbed > 0 };
+    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt, math: hasMath, mermaid, javascriptTabs: tabbed > 0, hoverInfo: hovered > 0 };
   }
 
   /**

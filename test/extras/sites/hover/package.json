@@ -1,0 +1,5 @@
+{
+  "name": "plainnib-hover-test-site",
+  "private": true,
+  "description": "A site whose code blocks have hover info, found from test/extras/node_modules as Node would find it from here."
+}
