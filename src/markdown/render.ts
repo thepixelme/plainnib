@@ -18,6 +18,7 @@ import { followLead, PageSources, type Source } from './include.ts';
 import { isAddressAttribute, resolveLink, rewriteHtmlLinks, type LinkTargets, type ResolvedLink } from './links.ts';
 import { drawMath, type MathDrawer } from './math.ts';
 import { mathAsText, mathSyntax, mathToMarkdown } from './math-syntax.ts';
+import { diagramHtml, findDiagrams } from './mermaid.ts';
 import { componentsToHtml, componentsToMarkdown, markAlerts, parseMdx } from './mdx.ts';
 import { mdText, walk, type HastNode, type MdNode, type TocHeading } from './nodes.ts';
 
@@ -47,6 +48,8 @@ export interface RenderedPage {
   tryIt: boolean;
   /** The page has math drawn, so it loads the math stylesheet. */
   math: boolean;
+  /** The page has a Mermaid diagram, so it loads the script that draws it. */
+  mermaid: boolean;
 }
 
 /** Where a link is written: `file:line`, counted from the top of the file. */
@@ -79,6 +82,8 @@ export interface RenderOptions {
   text?: Text;
   /** With the `math` setting, draws the math that pages hold; without it, dollar signs are text. */
   math?: MathDrawer;
+  /** With the `mermaid` setting, `mermaid` code blocks become diagrams, drawn in the reader's browser. */
+  mermaid?: boolean;
 }
 
 /** How the Markdown copies are written out. Math is written as it was, between its dollar signs. */
@@ -241,19 +246,22 @@ export class MarkdownRenderer {
     componentsToHtml(tree, strings);
     if (page.layout === 'changelog') changelogTimeline(tree, options.language);
 
+    // A diagram shows as its code block until the browser draws it.
+    const diagrams = options.mermaid ? findDiagrams(left, { warn, placeOf }) : undefined;
     await this.#code.prepare(left.map((node) => node.data?.code?.lang ?? node.lang ?? ''));
     for (const node of left) {
       const block = node.data?.code ?? { lang: node.lang ?? '', code: node.value ?? '', lines: [] };
       const html = await this.#code.toHtml(block, { copy: options.codeCopy !== false, copyLabel: strings['code.copy'] });
+      const diagram = diagrams?.get(node);
       node.type = 'html';
-      node.value = html;
+      node.value = diagram ? diagramHtml(html, diagram, strings) : html;
     }
 
     const hast = (await this.#html.run(tree as never)) as unknown as HastNode;
     decorate(hast, ids, strings['heading.link']);
     const html = this.#html.stringify(hast as never);
     const pageIds = new Set([...html.matchAll(/\sid="([^"]*)"/g)].map((match) => decodeEntities(match[1] ?? '')));
-    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt, math: hasMath };
+    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt, math: hasMath, mermaid: (diagrams?.size ?? 0) > 0 };
   }
 
   /**

@@ -80,6 +80,11 @@ export interface SiteConfig {
    * `temml` package, which the site installs. Default: false, because dollar signs are common in docs.
    */
   math: boolean;
+  /**
+   * Draw `mermaid` code blocks as diagrams, with Mermaid in the reader's browser. Needs the
+   * `mermaid` package, which the site installs. Default: false.
+   */
+  mermaid: boolean;
 }
 
 /** The `i18n` setting. */
@@ -175,7 +180,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
       throw new Error(`${CONFIG_FILE}: "${key}" must be a string.`);
     }
   }
-  for (const key of ['credit', 'lastUpdated', 'pageHistory', 'pageActions', 'codeCopy', 'imageZoom', 'math'] as const) {
+  for (const key of ['credit', 'lastUpdated', 'pageHistory', 'pageActions', 'codeCopy', 'imageZoom', 'math', 'mermaid'] as const) {
     if (input[key] !== undefined && typeof input[key] !== 'boolean') {
       throw new Error(`${CONFIG_FILE}: "${key}" must be true or false.`);
     }
@@ -200,6 +205,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     codeCopy: (input.codeCopy as boolean | undefined) ?? true,
     imageZoom: (input.imageZoom as boolean | undefined) ?? true,
     math: input.math === true,
+    mermaid: input.mermaid === true,
     search: readSearch(input.search),
     openapi: readOpenApi(input.openapi),
     ...readFrontmatter(input.frontmatter),

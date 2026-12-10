@@ -1,0 +1,11 @@
+/* plainnib Mermaid diagrams. Loaded after style.css on pages that have one. A diagram shows as
+   its code block until assets/mermaid.js draws it, and again, under a note, when it can't be drawn. */
+
+.prose .diagram { margin: 1em 0; }
+.prose .diagram > .code-block { margin: 0; }
+.prose .diagram > [hidden] { display: none; }
+/* Mermaid gives its picture a width of 100% and its own size as the largest; wider ones scroll. */
+.prose .diagram-drawing { overflow-x: auto; overflow-y: hidden; }
+.prose .diagram-drawing > svg { display: block; height: auto; margin: 0 auto; }
+.prose .diagram-title { margin: 0 0 0.5em; color: var(--muted); font-size: 14px; font-weight: 600; text-align: center; }
+.prose .diagram-note { margin: 0 0 0.5em; color: var(--muted); font-size: 14px; }

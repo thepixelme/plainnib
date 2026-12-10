@@ -11,5 +11,5 @@
     "types": [],
     "skipLibCheck": true
   },
-  "files": ["app.js", "try-it.js"]
+  "files": ["app.js", "try-it.js", "mermaid.js"]
 }

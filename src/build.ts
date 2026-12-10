@@ -15,6 +15,7 @@ import { llmsFiles, type LlmsPage } from './llms/index.ts';
 import { changelogEntries } from './markdown/changelog.ts';
 import { resolveLink, type LinkTargets } from './markdown/links.ts';
 import { loadMath, MATH_CSS } from './markdown/math.ts';
+import { loadMermaid } from './markdown/mermaid.ts';
 import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown/render.ts';
 import { addApiPages, OpenApiFiles } from './openapi/site.ts';
 import { DataFiles } from './schema/files.ts';
@@ -119,6 +120,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const urls = siteUrls(config);
   // A package a feature needs is looked for only when the feature is on, before anything else is read.
   const math = config.math ? await loadMath(root) : undefined;
+  const mermaid = config.mermaid ? await loadMermaid(root) : undefined;
   // Read afresh on every build, so the dev server shows a schema or API file's changes.
   const dataFiles = new DataFiles(root);
   const notes: string[] = [];
@@ -329,6 +331,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   // page already gave is left out. Repeats within one page stay: each is a place to fix.
   const pageWarnings = new Set<string>();
   let hasMath = false;
+  let hasMermaid = false;
   // Copies of untranslated pages come last, so a link in one can check the ids of the translations it goes to.
   const renderOrder = [...ordered.filter((page) => !page.untranslated), ...ordered.filter((page) => page.untranslated)];
   try {
@@ -339,7 +342,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       const fromPage: string[] = [];
       // A copy's content is its original's, so the words plainnib adds to it, such as a callout's label, are too.
       const contentLanguage = copy && languages ? languages.default : page.language;
-      const renderOptions = { codeCopy: config.codeCopy, files: dataFiles, apis, language: contentLanguage, text: textIn(contentLanguage), math };
+      const renderOptions = { codeCopy: config.codeCopy, files: dataFiles, apis, language: contentLanguage, text: textIn(contentLanguage), math, mermaid: config.mermaid };
       const rendered = await renderer
         .render(page, pageTargets, (message) => fromPage.push(message), renderOptions)
         .catch((error: unknown) => {
@@ -388,6 +391,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         next: position !== -1 ? inSidebar[position + 1] : undefined,
         tryIt: rendered.tryIt,
         math: rendered.math,
+        mermaid: rendered.mermaid,
         feed: feed && urls.href(feed),
         dev: options.dev,
         text: textIn(page.language),
@@ -395,6 +399,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       });
       generated(htmlPath(page), { data: html });
       hasMath ||= rendered.math;
+      hasMermaid ||= rendered.mermaid;
       // A copy has no feed, Markdown copy, search entries or place in the page lists of its own: they hold only real translations.
       if (copy) continue;
       if (feed) generated(feed, { data: buildFeed({ config, urls, page, entries: changelogEntries(rendered.html) }) });
@@ -468,6 +473,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   generated('_plainnib/minisearch.js', { source: MINISEARCH_FILE });
   // Math's stylesheet, once, when a page has math.
   if (math && hasMath) generated(MATH_CSS, { data: math.css });
+  // Our diagram script and Mermaid's files, once, when a page has a diagram.
+  for (const file of mermaid && hasMermaid ? mermaid.files : []) generated(file.path, { source: file.source });
   // Each language has its own search index, of its real translations: `search.json` for the default language, `search.vi.json` for Vietnamese.
   const languageOfPage = new Map(pages.map((page) => [page.path, page.language]));
   for (const code of codes) {

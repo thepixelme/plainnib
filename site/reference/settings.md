@@ -48,6 +48,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `codeCopy` | `true` | Gives every code block a button that copies its code. Set it to `false` to remove the buttons |
 | `imageZoom` | `true` | Opens an image shown smaller than its file at full size when it is clicked. Set it to `false` to turn this off |
 | `math` | `false` | Draws TeX between dollar signs, `$…$` in a line and `$$` on lines of their own, and in `math` code blocks, as math when the site is built. Needs the `temml` package: run `npm i -D temml` in the site's folder |
+| `mermaid` | `false` | Draws `mermaid` code blocks as diagrams, with Mermaid in the reader's browser; without JavaScript they show as code. Needs the `mermaid` package: run `npm i -D mermaid` in the site's folder |
 | `search` | `{"server": false}` | `{"server": true}` sends each search to a [search endpoint](../guides/search.md#a-search-endpoint) instead of downloading the index |
 | `feedback` | none | Asks "Was this page helpful?" under each page: `{"url": …}` posts the answer to your own address, and `{"github": true}` opens a GitHub issue with it. See [Feedback](../guides/feedback.md) |
 | `frontmatter` | none | A JSON Schema that each page's frontmatter is checked against: the path of a JSON or YAML file in the content folder, or the schema itself. See [Your own keys](../guides/writing-pages.md#your-own-keys) |
