@@ -16,6 +16,10 @@ When the site is built, each page is split into sections, one per heading, and i
 
 The [MCP server](ai-agents.md) reads the same index, so agents and people get the same results, and agents can limit a search to one tab too.
 
+## In several languages
+
+On a site with [translations](translations.md#search-in-each-language), each language has its own index, such as `/_plainnib/search.vi.json`, and readers search only their language's pages. Accents are ignored, so `duong` finds `đường`, and Chinese, Japanese and Thai are matched by pairs of characters, since they don't put spaces between words.
+
 ## A search endpoint
 
 On a large site, the index is large too, and a reader downloads all of it before their first result. With a search endpoint, each search asks a server instead, and the index isn't downloaded:
@@ -68,6 +72,7 @@ export default createDocsSearchHandler({ site: 'dist' });
 | `q` | The words to search for, up to 200 characters. Required |
 | `limit` | How many results to give, from 1 to 20. The default is 10, as many as the search dialog shows |
 | `section` | A top-level folder's name, such as `guides`, to search only that folder |
+| `lang` | On a site with [translations](translations.md), the language to search, such as `vi` |
 
 - Each parameter can be given once. A bad parameter gets status 400, and an index that can't be read status 500, each with an `error` in plain words.
 - It answers `GET` and `HEAD` requests only.

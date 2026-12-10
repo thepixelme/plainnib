@@ -26,6 +26,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
   "feedback": { "github": true },
   "frontmatter": "frontmatter.schema.json",
   "openapi": [{ "file": "api/openapi.yaml", "folder": "reference/api" }],
+  "i18n": { "defaultLanguage": "en", "languages": ["en", "vi"], "text": "i18n/text.json" },
   "credit": true
 }
 ```
@@ -50,6 +51,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `feedback` | none | Asks "Was this page helpful?" under each page: `{"url": …}` posts the answer to your own address, and `{"github": true}` opens a GitHub issue with it. See [Feedback](../guides/feedback.md) |
 | `frontmatter` | none | A JSON Schema that each page's frontmatter is checked against: the path of a JSON or YAML file in the content folder, or the schema itself. See [Your own keys](../guides/writing-pages.md#your-own-keys) |
 | `openapi` | none | Makes API reference pages from OpenAPI files: a list of entries, described [below](#openapi) |
+| `i18n` | none | Makes the site in several languages, or in one that isn't English: described [below](#i18n). See [Translations](../guides/translations.md) |
 | `credit` | `true` | Shows "Built with plainnib" in the footer and a `generator` tag in each page. Set it to `false` to remove both |
 
 Without `url`, links in `llms.txt` and the Markdown copies are paths, and `build` prints a note saying so. Link previews then have no picture, and [changelog pages](../guides/changelog.md) no feed. A `javascript:` link in `links`, `banner` or `github` stops the build, since it would be on every page. [Home page and look](../guides/home-and-look.md) shows the logo, links, banner and accent in use.
@@ -86,3 +88,29 @@ Each entry of `openapi` makes the pages for one OpenAPI file. [API reference pag
 | `tryIt` | `true` | `false` leaves out the "Try it" panel |
 
 `file` and `folder` must be inside the content folder. An entry with another key, or a path that leaves the content folder, stops the build.
+
+## i18n
+
+`i18n` names the languages of the site and how its files say theirs. [Translations](../guides/translations.md) shows it in use.
+
+```json
+{
+  "i18n": {
+    "defaultLanguage": "en",
+    "languages": ["en", "vi", "ja"],
+    "parser": "dot",
+    "names": { "vi": "Tiếng Việt" },
+    "text": "i18n/text.json"
+  }
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `defaultLanguage` | none, required | The language of files that don't name one. Its pages' addresses have no language in front |
+| `languages` | none, required | Every language, the default one included, as codes such as `vi`, `pt-BR` or `zh-Hans` |
+| `parser` | `"dot"` | `"dot"`: a translation sits beside its page, `install.vi.md` beside `install.md`. `"dir"`: each language has a folder, `en/install.md` and `vi/install.md` |
+| `names` | none | Each language's name. Without one, a language is called by its own name for itself, such as "日本語" for `ja` |
+| `text` | none | The [interface's words](../guides/translations.md#the-interface-in-each-language) in each language: `{"vi": {"toc.title": "Trên trang này"}}`, or the path of a JSON or YAML file in the content folder that holds them |
+
+Another key, a code that isn't a language code, or a `defaultLanguage` that isn't in `languages` stops the build.

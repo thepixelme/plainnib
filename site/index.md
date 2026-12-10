@@ -16,6 +16,7 @@ plainnib turns a folder of Markdown files into a documentation website. Point it
 - search that works on any static host, with no server and no account;
 - [code blocks](guides/writing-pages.md#code-blocks) highlighted in light and dark, with titles, marked lines, tabs and a copy button, and a layout that works on a phone;
 - [API reference pages](guides/api-reference.md) made from an OpenAPI file, with a panel to try each request, and [pages for an MCP server's tools](guides/mcp-tools.mdx);
+- [translations](guides/translations.md), with a sidebar, search and files for AI tools in each language, and [page variants](guides/page-variants.md), which make a page once for each framework or other value;
 - [text included](guides/including-files.md) in several pages from one file, a [changelog](guides/changelog.md) with an RSS feed, and [edit links and each page's history](guides/github.md) from GitHub and git;
 - broken links and missing headings reported on every build;
 - `llms.txt`, `llms-full.txt` and a Markdown copy of every page, for AI tools, with buttons to copy a page or open it in ChatGPT or Claude;
