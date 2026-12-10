@@ -255,9 +255,24 @@ Each line is a package name, with its flags, or an npm command:
 
 Install blocks are all in the `package-manager` group, the same as a [`Tabs` component](components.mdx#tabs) with `groupId="package-manager"`, so a reader who picks pnpm once sees pnpm everywhere.
 
+### TypeScript and JavaScript
+
+Two more words, after `ts` or `tsx`, have TypeScript read the block when the site is built:
+
+````markdown
+```ts ts2js
+export const double = (n: number): number => n * 2;
+```
+````
+
+- `ts2js` shows the block in two tabs: the TypeScript, and the JavaScript TypeScript writes from it. See [JavaScript tabs](typescript.md#javascript-tabs).
+- `twoslash` checks the block, and shows what each name is when the reader points at it. See [Hover info](typescript.md#hover-info).
+
+Both need the `typescript` package, 7.1, which the site installs itself; see [TypeScript code](typescript.md).
+
 ### In the Markdown copy
 
-The Markdown copies, `llms-full.txt`, search and the [MCP server](ai-agents.md) see each block as it is shown: the marks and the words after the language are taken out, a title becomes a bold line above its block, each tab becomes its label in bold followed by its block, and an install block becomes the four commands, each under its label.
+The Markdown copies, `llms-full.txt`, search and the [MCP server](ai-agents.md) see each block as it is shown: the marks and the words after the language are taken out, a title becomes a bold line above its block, each tab becomes its label in bold followed by its block, and an install block becomes the four commands, each under its label. A `twoslash` block keeps what TypeScript says under its lines, as comments; see [Markdown copies, search and agents](typescript.md#markdown-copies-search-and-agents).
 
 A word after the language that plainnib doesn't read, such as `showLineNumbers`, is a warning, so `--strict` catches a typo.
 

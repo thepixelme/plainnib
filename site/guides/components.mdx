@@ -252,7 +252,17 @@ Each field can have:
 
 A long description can go in backticks over several lines; the indent the lines share is taken away. Links in it are checked like the page's own. A key that isn't one of these is a warning.
 
-Tables are written by hand: plainnib doesn't yet make them from TypeScript types, as Fumadocs' `AutoTypeTable` does.
+### From TypeScript types
+
+`AutoTypeTable` makes the same table from a type in a TypeScript file, when the site is built:
+
+```mdx
+<AutoTypeTable path="../src/options.ts" name="ClientOptions" />
+```
+
+`path` is the file, written relative to the page, and `name` an interface or object type it exports. Each field's type, whether it's required, its default, whether it's deprecated, and its description come from the file and its doc comments. The file must be in the content folder, or in a folder named in the [`typeSources` setting](../reference/settings.md).
+
+It needs the `typescript` package, 7.1, which is still a release candidate. See [Generated type tables](typescript.md#generated-type-tables).
 
 ## JSON Schema
 
@@ -319,6 +329,7 @@ AI tools, search and the MCP server read each page as Markdown, so every compone
 | Files | a tree drawn in a code block |
 | InlineTOC | a list of links to the headings; search leaves it out |
 | TypeTable | a table with a column for each field's description |
+| AutoTypeTable | the same table as TypeTable |
 | Schema | its title or type in bold, then a nested list of its fields |
 | APIOperation | headings, tables and lists, with the curl sample |
 | McpTools | a heading for each tool, its description and hints, and its input and output as nested lists |

@@ -54,6 +54,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `feedback` | none | Asks "Was this page helpful?" under each page: `{"url": …}` posts the answer to your own address, and `{"github": true}` opens a GitHub issue with it. See [Feedback](../guides/feedback.md) |
 | `frontmatter` | none | A JSON Schema that each page's frontmatter is checked against: the path of a JSON or YAML file in the content folder, or the schema itself. See [Your own keys](../guides/writing-pages.md#your-own-keys) |
 | `openapi` | none | Makes API reference pages from OpenAPI files: a list of entries, described [below](#openapi) |
+| `typeSources` | none | Folders besides the content folder whose TypeScript files [`<AutoTypeTable>`](../guides/typescript.md#generated-type-tables) may read, such as a package's own source: `["../src"]`. Each is written relative to `plainnib.json`, and must be there. See [Where types are read from](../guides/typescript.md#where-types-are-read-from) |
 | `i18n` | none | Makes the site in several languages, or in one that isn't English: described [below](#i18n). See [Translations](../guides/translations.md) |
 | `credit` | `true` | Shows "Built with plainnib" in the footer and a `generator` tag in each page. Set it to `false` to remove both |
 
@@ -61,15 +62,16 @@ Without `url`, links in `llms.txt` and the Markdown copies are paths, and `build
 
 ## Optional packages
 
-Three settings use a package that plainnib doesn't install. A site that turns one on installs its package itself:
+Three settings, and the [TypeScript features](../guides/typescript.md), use a package that plainnib doesn't install. A site that uses one installs its package itself:
 
-| Setting | Package | Versions that work | Install it with |
+| Used by | Package | Versions that work | Install it with |
 |---|---|---|---|
 | `math` | `temml` | 0.14.0 or a newer 0.14.x | `npm i -D temml@^0.14.1` |
 | `mermaid` | `mermaid` | 12.0.0 or a newer 12.x | `npm i -D mermaid@^12.4.1` |
 | `socialImages` | `takumi-js` | 2.22.0 or a newer 2.x | `npm i -D takumi-js@^2.22.1` |
+| `ts2js` and `twoslash` code blocks, and `<AutoTypeTable>` | `typescript` | 7.1.0 or a newer 7.x, and their release candidates, such as 7.1.1-rc | `npm i -D typescript@^7.1.1-rc` |
 
-A newer major version, such as Mermaid 13, may change what plainnib relies on, so it isn't used until a version of plainnib is made for it. For a package whose version starts with `0.`, such as Temml, a new minor version, such as 0.15, counts as a major one. Pre-releases, such as `12.5.0-rc.1`, aren't used either.
+A newer major version, such as Mermaid 13, may change what plainnib relies on, so it isn't used until a version of plainnib is made for it. For a package whose version starts with `0.`, such as Temml, a new minor version, such as 0.15, counts as a major one. Pre-releases, such as `12.5.0-rc.1`, aren't used either, except TypeScript's release candidates: on 10 December 2026, TypeScript 7.1 is still a release candidate, and the command above installs its release once there is one. TypeScript's betas and nightly builds aren't used.
 
 ### Where to install them
 
@@ -89,13 +91,15 @@ When the content folder is the project, its `package.json`, `package-lock.json`,
 
 ### When a package is looked for
 
-A package is looked for only when its setting is on. For `socialImages`, only `build` needs Takumi, since it draws the pictures: `dev` and the [MCP server](../guides/ai-agents.md#the-mcp-server) don't look for it, and `check` uses it only when it is installed, for its warnings about characters no font draws.
+A package is looked for only when its setting is on. TypeScript has no setting: it is looked for when a page first uses a feature that needs it, so a site that uses none never looks for it. For `socialImages`, only `build` needs Takumi, since it draws the pictures: `dev` and the [MCP server](../guides/ai-agents.md#the-mcp-server) don't look for it, and `check` uses it only when it is installed, for its warnings about characters no font draws.
 
 Missing, of a version that doesn't work, or damaged, the package stops the build, with a message naming the setting, where it looked, and the command to run and the folder to run it in:
 
 ```text
 error: Math needs the package temml 0.14.0 or a newer 0.14.x, because plainnib.json has "math": true, but it isn't installed: it was looked for from /projects/shop, which holds the site's package.json, and beside plainnib. To install it, run this in /projects/shop: npm i -D temml@^0.14.1
 ```
+
+For TypeScript, the message names the page and line that need it in place of the setting, such as ``because guide.md:12 has a `ts ts2js` block``.
 
 Without a `package.json`, the message says to make one in the folder above the content folder, with `npm init -y`, then install the package there.
 

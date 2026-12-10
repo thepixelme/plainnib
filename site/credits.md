@@ -42,9 +42,10 @@ plainnib is released under the [MIT licence](https://github.com/thepixelme/plain
 - page variants, from Fumadocs' pages on path params and Remark Show: `[name]` folders, `staticParams` in folder files and frontmatter, pages written for one value replacing the ones made for them, and `props` with `<show when>`;
 - the `$`, `$$` and `math` syntax for math (from remark-math, which Fumadocs uses);
 - `mermaid` code blocks drawn as diagrams by Mermaid;
-- a preview picture drawn for each page.
+- a preview picture drawn for each page;
+- `ts2js` code blocks with a JavaScript tab, hover info with the `^?`, `@errors`, `@noErrors` and `---cut---` marks (from Twoslash, which Fumadocs uses), and `AutoTypeTable`.
 
-Ours, not Fumadocs': tab groups that are always remembered, marks taken out of the Markdown copies and search, the `Schema` and `McpTools` components and the `tools` command, API pages made in memory with one page per tag, a "Try it" panel with no proxy that saves nothing, the checks on heading ids, `_` files and the limits on what `<include>` reads, `@2x` images and zoom in a plain `<dialog>`, `slug` in the frontmatter, a JSON Schema in the settings whose fields reach agents, star counts read by the browser and off by default, history without email addresses, the changelog layout for any page with its RSS feed, saving releases to a file instead of fetching them at each build, one search index shared by the browser, the MCP server and the endpoint, with the browser falling back to it, feedback sent as plain JSON to the site's own address or as a GitHub issue the reader submits, the language settings in the JSON settings file, the notice on pages not translated yet, a language menu that works without JavaScript, search that ignores accents, `llms.txt` files for each language, a small strict reader for `when` instead of running it as code, variants named in search and for agents, our own reader for math, drawn as MathML instead of KaTeX's HTML, Mermaid loaded only on pages with a diagram and drawn again when the theme changes, and preview pictures drawn from our own template when the site is built, instead of on request.
+Ours, not Fumadocs': tab groups that are always remembered, marks taken out of the Markdown copies and search, the `Schema` and `McpTools` components and the `tools` command, API pages made in memory with one page per tag, a "Try it" panel with no proxy that saves nothing, the checks on heading ids, `_` files and the limits on what `<include>` reads, `@2x` images and zoom in a plain `<dialog>`, `slug` in the frontmatter, a JSON Schema in the settings whose fields reach agents, star counts read by the browser and off by default, history without email addresses, the changelog layout for any page with its RSS feed, saving releases to a file instead of fetching them at each build, one search index shared by the browser, the MCP server and the endpoint, with the browser falling back to it, feedback sent as plain JSON to the site's own address or as a GitHub issue the reader submits, the language settings in the JSON settings file, the notice on pages not translated yet, a language menu that works without JavaScript, search that ignores accents, `llms.txt` files for each language, a small strict reader for `when` instead of running it as code, variants named in search and for agents, our own reader for math, drawn as MathML instead of KaTeX's HTML, Mermaid loaded only on pages with a diagram and drawn again when the theme changes, preview pictures drawn from our own template when the site is built, instead of on request, and hover info read from TypeScript 7.1's own checker instead of the Twoslash package, with popups that need no script.
 
 GitHub's alert syntax (`> [!NOTE]`) comes from GitHub, not Fumadocs.
 
@@ -56,8 +57,9 @@ GitHub's alert syntax (`> [!NOTE]`) comes from GitHub, not Fumadocs.
 - the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) and [Zod](https://zod.dev) for the MCP server;
 - [yaml](https://eemeli.org/yaml/) for frontmatter, and for schemas and OpenAPI files written in YAML.
 
-Three optional features use packages that a site installs itself when it turns the feature on:
+Optional features use packages that a site installs itself when it uses the feature:
 
 - [Temml](https://temml.org) draws [math](guides/math.md) as MathML;
 - [Mermaid](https://mermaid.js.org) draws [diagrams](guides/diagrams.md) in the reader's browser;
-- [Takumi](https://takumi.kane.tw/docs/) draws the [preview pictures](guides/home-and-look.md#pictures-drawn-for-each-page).
+- [Takumi](https://takumi.kane.tw/docs/) draws the [preview pictures](guides/home-and-look.md#pictures-drawn-for-each-page);
+- [TypeScript](https://www.typescriptlang.org) 7.1 reads the code for [JavaScript tabs, hover info and type tables](guides/typescript.md).
