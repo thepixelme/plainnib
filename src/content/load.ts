@@ -4,6 +4,7 @@ import { isMap, isScalar, isSeq, parse as parseYaml, parseDocument, type Node } 
 import { CONFIG_FILE, isPictureForm, readLinks, type NavLink } from '../config.ts';
 import type { ExpandContext } from '../markdown/expand.ts';
 import type { MdNode } from '../markdown/nodes.ts';
+import { missingValue, PROP_IN_TEXT } from '../markdown/show.ts';
 import { humanize } from '../util.ts';
 import { checkFrontmatter, type FrontmatterSchema } from './frontmatter.ts';
 import type { Languages } from './i18n.ts';
@@ -68,6 +69,15 @@ export interface Page {
    * `{props.framework}` and `<show when>` in `.mdx` pages. Unset outside variant folders.
    */
   props?: Record<string, string>;
+  /**
+   * Set on each page made from a file in a `[name]` folder, and on a page written for one value
+   * that replaces one of them: that file as the default language names it, with its `[name]`
+   * folders (`guides/[framework]/install.mdx`), which links to it name, and the page's place
+   * among the pages made from it, in the order of their values.
+   */
+  variant?: { file: string; index: number };
+  /** `staticParams` from the frontmatter of a page in `[name]` folders: the values to make it for. Unset on the pages made. */
+  staticParams?: Record<string, string>[];
 }
 
 /** What a page made in memory shows, and what it is made from. */
@@ -96,9 +106,21 @@ export interface FolderMeta {
   defaultOpen?: boolean;
   /** A top-level folder that is a tab of its own in the sidebar. */
   root?: boolean;
+  /** In a `[name]` folder's `_meta.json`, its values: `[{ "framework": "next" }, …]`, as written, checked when its pages are made. */
+  staticParams?: Record<string, unknown>[];
 }
 
-const META_KEYS = new Set(['title', 'pages', 'icon', 'description', 'defaultOpen', 'root', '$schema']);
+/** A folder made for one value of a `[name]` folder, such as `guides/astro` for `guides/[framework]`. */
+export interface ValueFolder {
+  /** The `[name]` folder, as the default language names it: `guides/[framework]`. */
+  folder: string;
+  name: string;
+  value: string;
+  /** Its place among the folder's values. */
+  index: number;
+}
+
+const META_KEYS = new Set(['title', 'pages', 'icon', 'description', 'defaultOpen', 'root', 'staticParams', '$schema']);
 
 export interface Content {
   root: string;
@@ -111,6 +133,8 @@ export interface Content {
   languageMetas?: Map<string, Map<string, FolderMeta>>;
   /** With translations: the languages, and which language each file is in. */
   i18n?: Languages;
+  /** With `[name]` folders: the folder made for each value, by its path as the default language names it, `guides/astro`. */
+  variants?: Map<string, ValueFolder>;
   warnings: string[];
 }
 
@@ -171,7 +195,18 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
             // `_meta.json` and `_meta.en.json` beside it, when "en" is the default language.
             throw new Error(`${earlier.file} and ${rel} would both order ${meta.folder ? `the folder ${meta.folder}` : 'the top folder'} in "${main}", the default language. Keep one of them.`);
           }
-          metas?.set(meta.folder, await readMeta(full, rel, warn));
+          const read = await readMeta(full, rel, warn);
+          if (read.staticParams) {
+            // Values make addresses, which every language shares, so only the default language's count.
+            if (variantFolderName(meta.folder.slice(meta.folder.lastIndexOf('/') + 1)) === undefined) {
+              warn(`${rel}: "staticParams" gives the values of a [name] folder, and ${meta.folder ? `the folder ${meta.folder}` : 'the top folder'} isn't one, so it is ignored.`);
+              delete read.staticParams;
+            } else if (meta.language !== main) {
+              warn(`${rel}: "staticParams" is read only from the default language's ${META_FILE}, since every language has the same addresses, so it is ignored here.`);
+              delete read.staticParams;
+            }
+          }
+          metas?.set(meta.folder, read);
         } else if (isPartFile(rel)) {
           // A snippet for pages to include: neither a page nor a file of the site.
           continue;
@@ -232,9 +267,15 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
   content.pages = found.flatMap((file) => pages.get(file.rel) ?? []);
 
   for (const page of content.pages) languages?.checkPage(page);
+  checkAddresses(content.pages);
+  return content;
+}
+
+/** Stops the build when two pages would have the same address, or addresses that differ only in capitals. */
+export function checkAddresses(pages: Page[]): void {
   // On a Mac or Windows, /Intro and /intro are one folder, so one page would replace the other.
   const byPath = new Map<string, Page>();
-  for (const page of content.pages) {
+  for (const page of pages) {
     const key = addressKey(page.path);
     const clash = byPath.get(key);
     if (clash !== undefined) {
@@ -248,7 +289,6 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
     }
     byPath.set(key, page);
   }
-  return content;
 }
 
 /** An address as readers see it: `/guides/install/`, or `/` for the home page. */
@@ -274,6 +314,10 @@ async function readMeta(file: string, rel: string, warn: (message: string) => vo
   if (meta.pages !== undefined && !(Array.isArray(meta.pages) && meta.pages.every((p) => typeof p === 'string'))) {
     throw new Error(`${rel}: "pages" must be a list of names.`);
   }
+  if (meta.staticParams !== undefined && !isListOfObjects(meta.staticParams)) {
+    const name = variantFolderName(rel.split('/').at(-2) ?? '') || 'name';
+    throw new Error(`${rel}: "staticParams" must be a list with an item for each value, such as [{ "${name}": "one" }, { "${name}": "two" }].`);
+  }
   for (const key of Object.keys(meta)) {
     if (!META_KEYS.has(key)) warn(`${rel}: "${key}" isn't a setting plainnib knows, so it is ignored.`);
   }
@@ -285,12 +329,116 @@ async function readMeta(file: string, rel: string, warn: (message: string) => vo
     description: meta.description as string | undefined,
     defaultOpen: meta.defaultOpen as boolean | undefined,
     root: meta.root as boolean | undefined,
+    ...(meta.staticParams ? { staticParams: meta.staticParams as Record<string, unknown>[] } : {}),
   };
 }
+
+const isListOfObjects = (value: unknown): value is Record<string, unknown>[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'object' && item !== null && !Array.isArray(item));
 
 /** A folder named in brackets, such as `(start)`, groups pages without adding to their URL. */
 export function isGroupFolder(name: string): boolean {
   return /^\(.+\)$/.test(name);
+}
+
+/*
+ * Variant folders: a folder named `[name]`, such as `guides/[framework]/`, makes each page inside
+ * it once for each of its values, given by `staticParams` (see `src/content/variants.ts`). These
+ * checks are here because a page's frontmatter can give the values too.
+ */
+
+/** The name of a `[name]` folder, or nothing for another folder. */
+export function variantFolderName(segment: string): string | undefined {
+  return /^\[(.*)\]$/.exec(segment)?.[1];
+}
+
+/** What a `[name]` folder can be called: pages read its value as `props.name`. */
+const VALUE_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+/**
+ * The `[name]` folders a page's file sits in, as the default language names it (`baseFile`): each
+ * one's place among the file's parts, and its name. Stops the build when a name can't be read as
+ * `props.name`, or when two of the folders have the same name.
+ */
+export function variantFoldersOf(file: string, baseFile: string): { at: number; name: string }[] {
+  if (!baseFile.includes('[')) return [];
+  const found: { at: number; name: string }[] = [];
+  baseFile.split('/').slice(0, -1).forEach((part, at) => {
+    const name = variantFolderName(part);
+    if (name === undefined) return;
+    if (!VALUE_NAME.test(name)) {
+      const fixed = name.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^[^A-Za-z]+/, '').replace(/_+$/, '') || 'framework';
+      const why = name ? `whose name pages can't read as props.${name}` : 'which has no name';
+      throw new Error(
+        `${file} is in the folder [${name}], ${why}. A [name] folder's name starts with a letter, then has letters, digits or "_". ` +
+          `Rename the folder, such as [${fixed}].`,
+      );
+    }
+    if (found.some((each) => each.name === name)) {
+      throw new Error(`${file} is in two folders named [${name}], so props.${name} would have two values. Rename one of them.`);
+    }
+    found.push({ at, name });
+  });
+  return found;
+}
+
+/**
+ * Checks a `staticParams` list, from a `[name]` folder's `_meta.json` (`for: 'folder'`) or a page's
+ * frontmatter (`for: 'page'`), and gives its values: each item has a value for each of `names`,
+ * each value can be one part of an address, and no two items make the same addresses. `at(i)` says
+ * where item `i` is written, and `at()` where the list is, for messages.
+ */
+export function checkParams(list: Record<string, unknown>[], names: string[], at: (i?: number) => string, scope: 'folder' | 'page'): Record<string, string>[] {
+  const example = `{ ${names.map((name) => `"${name}": "…"`).join(', ')} }`;
+  const each = scope === 'folder' ? `Each item gives this folder's value, such as ${example}.` : `Each item gives a value for each [name] folder the page is in, such as ${example}.`;
+  if (list.length === 0) throw new Error(`${at()}: "staticParams" is empty, so no page would be made. List an item for each value, such as [${example}].`);
+  const shown = (values: Record<string, string>) =>
+    names.length === 1 ? JSON.stringify(values[names[0] ?? '']) : `{ ${names.map((name) => `"${name}": ${JSON.stringify(values[name])}`).join(', ')} }`;
+  const seen = new Map<string, Record<string, string>>();
+  return list.map((item, i) => {
+    const where = at(i);
+    for (const key of Object.keys(item)) {
+      if (names.includes(key)) continue;
+      const but = scope === 'folder' ? `this folder is [${names[0]}]` : `the page isn't in a folder [${key}]`;
+      throw new Error(`${where}: item ${i + 1} of "staticParams" has "${key}", but ${but}. ${each}`);
+    }
+    const values: Record<string, string> = {};
+    for (const name of names) {
+      if (!Object.hasOwn(item, name)) throw new Error(`${where}: item ${i + 1} of "staticParams" has no "${name}". ${each}`);
+      const value = item[name];
+      if (typeof value !== 'string') {
+        const quote = typeof value === 'number' ? `; write it in quotes, such as "${value}"` : '';
+        throw new Error(`${where}: in "staticParams", the value of [${name}] must be text, not ${JSON.stringify(value) ?? String(value)}${quote}.`);
+      }
+      const problem = addressPartProblem(value);
+      if (problem) {
+        throw new Error(`${where}: in "staticParams", the value of [${name}] ${problem}. Values become part of addresses, so use letters, digits, "-", "_" and ".".`);
+      }
+      values[name] = value;
+    }
+    const key = addressKey(names.map((name) => values[name]).join('/'));
+    const earlier = seen.get(key);
+    if (earlier) {
+      const twice = names.every((name) => earlier[name] === values[name]);
+      throw new Error(`${where}: "staticParams" lists ${twice ? `${shown(values)} twice` : `${shown(earlier)} and ${shown(values)}, ${sameFolder}`}. Keep one of them.`);
+    }
+    seen.set(key, values);
+    return values;
+  });
+}
+
+/**
+ * Why a value can't be one part of an address, as `slug` and a `[name]` folder's values must be,
+ * worded to follow their name ("can't be …", "must be …"). Nothing when it can.
+ */
+function addressPartProblem(value: string): string | undefined {
+  if (value === '.' || value === '..') return `can't be "${value}", which names a folder rather than a page`;
+  // `index` would give the page an address like a folder's own page, whose Markdown copy is the folder's.
+  if (value.toLowerCase() === 'index') return `can't be "${value}", the name of a folder's own page`;
+  if (!SLUG.test(value)) return `must be one part of an address, not ${JSON.stringify(value)}`;
+  // Names starting with `.` are left out everywhere else, and many hosts hide them.
+  if (value.startsWith('.')) return `can't start with ".", as files and folders whose names do are left out of the site`;
+  return undefined;
 }
 
 /**
@@ -432,23 +580,34 @@ export function parsePage(file: string, source: string, options: PageOptions = {
       const quote = typeof slug === 'number' ? `; write a number in quotes, such as slug: "${slug}"` : '';
       throw new Error(`${at}: "slug" in the frontmatter must be text${quote}.`);
     }
-    const allowed = 'Use letters, digits, "-", "_" and ".", such as "intro"';
-    if (slug === '.' || slug === '..') {
-      throw new Error(`${at}: "slug" in the frontmatter can't be "${slug}", which names a folder rather than a page. ${allowed}.`);
-    }
-    // `index` would give the page an address like a folder's own page, whose Markdown copy is the folder's.
-    if (slug.toLowerCase() === 'index') {
-      throw new Error(`${at}: "slug" in the frontmatter can't be "${slug}", the name of a folder's own page. ${allowed}.`);
-    }
-    if (!SLUG.test(slug)) {
-      throw new Error(`${at}: "slug" in the frontmatter must be one part of an address, not ${JSON.stringify(slug)}. ${allowed}.`);
-    }
-    // Names starting with `.` are left out everywhere else, and many hosts hide them.
-    if (slug.startsWith('.')) {
-      throw new Error(`${at}: "slug" in the frontmatter can't start with ".", as files and folders whose names do are left out of the site. ${allowed}.`);
-    }
+    const problem = addressPartProblem(slug);
+    if (problem) throw new Error(`${at}: "slug" in the frontmatter ${problem}. Use letters, digits, "-", "_" and ".", such as "intro".`);
     // Only the last part changes: the page stays in its folder, as its file does.
     segments[segments.length - 1] = slug;
+  }
+
+  // In `[name]` folders, the frontmatter can give the values to make the page for, and its title and description can name them.
+  const variants = variantFoldersOf(file, baseFile).map((folder) => folder.name);
+  let staticParams: Record<string, string>[] | undefined;
+  if (data.staticParams !== undefined) {
+    const at = (i?: number) => `${file}${lineAt(lineOf(i === undefined ? ['staticParams'] : ['staticParams', i]))}`;
+    if (!isListOfObjects(data.staticParams)) {
+      const name = variants[0] ?? 'name';
+      throw new Error(`${at()}: "staticParams" in the frontmatter must be a list with an item for each page to make, such as [{ "${name}": "one" }, { "${name}": "two" }].`);
+    }
+    if (variants.length === 0) {
+      options.warn?.(`${at()}: "staticParams" in the frontmatter gives the values of the [name] folders a page is in, and this page isn't in one, so it is ignored.`);
+    } else {
+      staticParams = checkParams(data.staticParams, variants, at, 'page');
+    }
+  }
+  if (variants.length > 0) {
+    for (const [key, value] of [['title', title], ['description', data.description]] as const) {
+      for (const match of typeof value === 'string' ? value.matchAll(PROP_IN_TEXT) : []) {
+        const name = match[1] ?? '';
+        if (!variants.includes(name)) throw new Error(`${file}${lineAt(lineOf([key]))}: ${missingValue(`${match[0]} in the ${key}`, name, variants)}`);
+      }
+    }
   }
 
   const basePath = place?.original ? place.original.basePath : segments.join('/');
@@ -468,6 +627,7 @@ export function parsePage(file: string, source: string, options: PageOptions = {
     format: /\.mdx$/i.test(file) ? 'mdx' : 'md',
     body: text,
     bodyLine: source.slice(0, source.length - text.length).split('\n').length,
+    ...(staticParams ? { staticParams } : {}),
   };
   if (options.frontmatter) {
     const checked = checkFrontmatter(options.frontmatter, data);

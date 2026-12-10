@@ -14,7 +14,7 @@ import { decodeReferences, isAddressAttribute, resolveLink, type LinkTargets, ty
 import { expandMcpTools } from './mcp-tools.ts';
 import type { CalloutType, DataValue, EsNode, MdNode, MdxAttribute, Position, PropValue, Props, TocHeading } from './nodes.ts';
 import { el, mdText, paragraph, strong, text, walk } from './nodes.ts';
-import { NotAllowed, propName, readWhen, WHEN_PARTS } from './show.ts';
+import { missingValue, NotAllowed, propName, readWhen, WHEN_PARTS } from './show.ts';
 import { readTypeTable, typeTableHtml, typeTableMarkdown } from './type-table.ts';
 import { isScriptUrl } from '../util.ts';
 
@@ -481,12 +481,6 @@ const propsHint = (source: string | undefined) =>
 /** The one expression in `{…}`, when there is exactly one. */
 const onlyExpression = (estree: { body: EsNode[] } | undefined) => (estree?.body.length === 1 ? estree.body[0]?.expression : undefined);
 
-/** Names in quotes, joined as words: `"a"`, `"a" and "b"`, `"a", "b" and "c"`. */
-function listed(names: string[]): string {
-  const quoted = names.map((name) => `"${name}"`);
-  return quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}` : (quoted[0] ?? '');
-}
-
 /**
  * Reads what an `.mdx` page does with its values (`page.props`, from the variant folders it sits
  * in): `{props.name}` in text, and as an attribute's whole value, becomes the value as plain text,
@@ -498,21 +492,7 @@ function applyProps(tree: MdNode, page: Page): void {
   const valueOf = (name: string, subject: string, at: { position?: Position }): string => {
     const props = page.props ?? {};
     if (Object.hasOwn(props, name)) return props[name] ?? '';
-    const names = Object.keys(props);
-    if (names.length === 0) {
-      fail(
-        page,
-        at,
-        `${subject} asks for the value "${name}", but this page isn't inside a [name] folder, so it has no values. ` +
-          `Values come from the folders a page sits in, such as [${name}]/.`,
-      );
-    }
-    fail(
-      page,
-      at,
-      `${subject} asks for the value "${name}", but this page has only ${listed(names)}. ` +
-        `Each is named after its folder, without the brackets: [${names[0]}]/ gives props.${names[0]}.`,
-    );
+    fail(page, at, missingValue(subject, name, Object.keys(props)));
   };
 
   /** Whether a `<show>`'s condition holds. */

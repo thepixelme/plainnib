@@ -4,10 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
 import { readFrontmatterSchema } from './content/frontmatter.ts';
 import { addUntranslatedPages, Languages } from './content/i18n.ts';
-import { DEFAULT_LANGUAGE, loadContent, sourceOf, type Page } from './content/load.ts';
+import { DEFAULT_LANGUAGE, loadContent, slashed, sourceOf, type Page } from './content/load.ts';
 import { gitDates, gitHistory, type FileHistory } from './content/git.ts';
 import { editLinks } from './content/github.ts';
-import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, type SiteTree, type TreeFolder } from './content/tree.ts';
+import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, titleWithValues, type SiteTree, type TreeFolder } from './content/tree.ts';
+import { addVariantPages } from './content/variants.ts';
 import { accentWarnings } from './theme/colour.ts';
 import { buildFeed, feedPath } from './feed/rss.ts';
 import { llmsFiles, type LlmsPage } from './llms/index.ts';
@@ -51,6 +52,11 @@ export interface PageInfo {
    * with their values as plain JSON. Left out for pages that set none.
    */
   fields?: Record<string, unknown>;
+  /**
+   * For a page made once for each value of the `[name]` folders it is in, its values, such as
+   * `{ "framework": "astro" }`. Left out for other pages.
+   */
+  props?: Record<string, string>;
 }
 
 /** One of the site's languages, in `/_plainnib/pages.json`. */
@@ -121,6 +127,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   }
   const languages = config.i18n ? new Languages(config.i18n) : undefined;
   const content = await loadContent(root, { ignore: options.ignore, frontmatter, i18n: languages });
+  // A page in `[name]` folders becomes a page for each value, before API pages and copies of untranslated pages take their addresses.
+  addVariantPages(content);
   const warnings = content.warnings;
   // The words plainnib writes into pages, in each language.
   const textIn = readSiteText(config.i18n, dataFiles, (message) => warnings.push(message));
@@ -168,8 +176,9 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     if (!page.untranslated) for (const key of fileKeys(page, page.file)) byFile.set(key, page);
   }
   // With translations, a link can name a page's file in any language, `install.vi.md` or `vi/install.md`, translated yet or not.
+  // A page made for a value is named by the file it is made from, `[framework]/install.vi.md`.
   for (const page of languages ? content.pages : []) {
-    for (const key of fileKeys(page, languages?.fileIn(page.language, page.baseFile) ?? page.file)) {
+    for (const key of fileKeys(page, languages?.fileIn(page.language, page.variant?.file ?? page.baseFile) ?? page.file)) {
       if (!byFile.has(key)) byFile.set(key, page);
     }
   }
@@ -208,7 +217,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
    * page goes to its version in the page's language, so readers stay in their language. A link to
    * a page in another language stays as written.
    */
-  const targetsFor = (page: Page): LinkTargets => {
+  const languageTargetsFor = (page: Page): LinkTargets => {
     if (!languages || page.language === languages.default) return targets;
     const copy = page.untranslated === true;
     const key = `${page.language}\n${copy}`;
@@ -223,7 +232,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         if (each.untranslated || versions.has(`${languages.default}\n${each.basePath}`)) continue;
         if (!ownPaths.has(each.basePath)) ownPaths.set(each.basePath, each);
         if (languages.parser !== 'dot') continue;
-        for (const key of fileKeys(each, each.baseFile)) if (!ownFiles.has(key)) ownFiles.set(key, each);
+        for (const key of fileKeys(each, each.variant?.file ?? each.baseFile)) if (!ownFiles.has(key)) ownFiles.set(key, each);
       }
       found = {
         ...targets,
@@ -242,6 +251,45 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       languageTargets.set(key, found);
     }
     return found;
+  };
+  /** The pages made from each file in `[name]` folders, by language and that file, in the order of their values. */
+  const madeFrom = new Map<string, Page[]>();
+  for (const page of content.pages) {
+    if (!page.variant) continue;
+    const key = `${page.language}\n${page.variant.file}`;
+    madeFrom.set(key, [...(madeFrom.get(key) ?? []), page]);
+  }
+  for (const made of madeFrom.values()) made.sort((a, b) => (a.variant?.index ?? 0) - (b.variant?.index ?? 0));
+  /**
+   * What links in a page go to. With `[name]` folders, a link to a file in one goes to the page made
+   * for the linking page's values. When the linking page has no value for one of the file's
+   * folders, or values the file isn't made for, it goes to the first of the pages that fit, with a
+   * warning that names an address to link instead.
+   */
+  const targetsFor = (page: Page): LinkTargets => {
+    const base = languageTargetsFor(page);
+    if (madeFrom.size === 0) return base;
+    const own = page.props ?? {};
+    const has = (name: string) => Object.hasOwn(own, name);
+    return {
+      ...base,
+      variant: (found, fragment) => {
+        const made = madeFrom.get(`${found.language}\n${found.variant?.file}`) ?? [found];
+        const names = Object.keys(found.props ?? {});
+        const missing = names.filter((name) => !has(name));
+        const agree = made.filter((each) => names.every((name) => !has(name) || each.props?.[name] === own[name]));
+        const choices = agree.length > 0 ? agree : made;
+        const shown = (each: Page) => base.localize?.(each, fragment) ?? each;
+        const chosen = shown(choices[0] ?? found);
+        if (choices.length < 2 || (agree.length > 0 && missing.length === 0)) return { page: chosen };
+        const why =
+          agree.length === 0
+            ? `which has no page for ${names.filter(has).map((name) => `${name} "${own[name]}"`).join(' and ')}`
+            : `which is a page for each ${missing.join(' and ')}`;
+        const other = shown(choices[1] ?? found);
+        return { page: chosen, note: `${why}, so it goes to the first, ${slashed(chosen.path)}. To choose one, link its address instead, such as ${slashed(other.path)}` };
+      },
+    };
   };
   const pictureOf = previewPictures(config, urls, targets.assets, (message) => warnings.push(message), assetPaths);
   const editLink = await editLinks(root, config.github, (message) => warnings.push(message));
@@ -356,15 +404,18 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         markdown: markdownPath,
         ...(lastUpdated ? { lastUpdated } : {}),
         ...(page.fields ? { fields: page.fields } : {}),
+        ...(page.props ? { props: page.props } : {}),
       };
       pages.push(info);
-      llmsPages.push({ ...info, markdownUrl: urls.absolute(markdownPath), markdown: rendered.markdown });
+      // Search results and llms.txt name the values of a page made for each, so its pages can be told apart: "Install (Astro)".
+      const title = titleWithValues(pageTree, page);
+      llmsPages.push({ ...info, title, markdownUrl: urls.absolute(markdownPath), markdown: rendered.markdown });
       for (const section of rendered.sections) {
         searchDocs.push({
           id: searchDocs.length,
           path: page.path,
           anchor: section.id,
-          title: page.title,
+          title,
           heading: section.heading,
           url: urls.pageHref(page.path) + (section.id ? `#${section.id}` : ''),
           section: info.sectionName,
@@ -377,12 +428,22 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   }
 
   // `#` links can only be checked once every page's ids are known.
+  // The pages made from one file in `[name]` folders hold the same links, so a warning they share is given once.
+  const anchorWarnings = new Set<string>();
   for (const anchor of anchors) {
     if (idsByPath.get(anchor.path)?.has(anchor.fragment) || anchor.fragment === 'top') continue;
     const target = targets.byPath.get(anchor.path);
     const own = target && (anchor.where.startsWith(`${target.file}:`) || anchor.where === sourceOf(target));
-    const which = own ? 'this page' : target?.generated ? `the page /${target.path}/ (made from ${target.generated.from})` : (target?.file ?? 'that page');
-    warnings.push(`${anchor.where} links to #${anchor.fragment}, but ${which} has no heading or element with that id.`);
+    let which = own ? 'this page' : target?.generated ? `the page /${target.path}/ (made from ${target.generated.from})` : (target?.file ?? 'that page');
+    // When some of the pages made from a file in `[name]` folders have the id, such as by <show>, the one that doesn't is named by its address.
+    const made = target?.variant ? (madeFrom.get(`${target.language}\n${target.variant.file}`) ?? []) : [];
+    if (made.some((each) => idsByPath.get(each.path)?.has(anchor.fragment))) {
+      which = own ? `this page at /${target?.path}/` : `the page /${target?.path}/ (made from ${target?.file})`;
+    }
+    const message = `${anchor.where} links to #${anchor.fragment}, but ${which} has no heading or element with that id.`;
+    if (target?.variant && anchorWarnings.has(message)) continue;
+    anchorWarnings.add(message);
+    warnings.push(message);
   }
 
   // One "not found" page, in the default language.

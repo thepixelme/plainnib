@@ -11,7 +11,7 @@ import type { DataFiles } from '../schema/files.ts';
  * The frontmatter keys plainnib reads itself, in `parsePage`. Keep this in step with it: with
  * a schema set, a key that is neither one of these nor in the schema's `properties` is warned about.
  */
-export const BUILT_IN_FRONTMATTER: readonly string[] = ['title', 'description', 'icon', 'image', 'layout', 'actions', 'draft', 'slug', 'feedback'];
+export const BUILT_IN_FRONTMATTER: readonly string[] = ['title', 'description', 'icon', 'image', 'layout', 'actions', 'draft', 'slug', 'feedback', 'staticParams'];
 
 const BUILT_IN = new Set(BUILT_IN_FRONTMATTER);
 
