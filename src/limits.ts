@@ -2,7 +2,8 @@
  * Limits on what a page shows from a data file, such as an OpenAPI file or a tool list, so that a
  * broken or hostile file can't stop a build or swell its pages: how deeply nested a value or a
  * schema is followed, how long a printed example may be, how large and how deeply nested the
- * files a page includes may be, and how much a page can include in all.
+ * files a page includes may be, and how much a page can include in all. Also how many pages
+ * `[name]` folders can make.
  */
 
 /** The largest file a page can include, in bytes. */
@@ -17,6 +18,15 @@ export const MAX_INCLUDE_DEPTH = 10;
 export const MAX_INCLUDES = 1000;
 /** How much text, in bytes, one page can include in all, counting a file again each time it is included. */
 export const MAX_INCLUDED_BYTES = 5 * 1024 * 1024;
+
+/**
+ * How many pages one file in `[name]` folders can make: one for each value, or each set of values
+ * of the folders inside each other. Without it, a few folders of ten values each, inside each
+ * other, would make millions of pages from one file and run the build out of memory.
+ */
+export const MAX_PAGE_VARIANTS = 1000;
+/** How many pages the files in `[name]` folders can make in all, in every language. */
+export const MAX_VARIANT_PAGES = 20_000;
 
 /** How many levels deep a value or a schema from a file is followed. Real files stay far below it. */
 export const MAX_NESTING = 64;

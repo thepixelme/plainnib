@@ -317,4 +317,4 @@ Without the `i18n` setting, every page is in English, and a file named like a tr
 
 ## With page variants
 
-Translations and [page variants](page-variants.md) work together: a translation in a `[name]` folder is made for each value, as its original is. See [With translations](page-variants.md#with-translations).
+Translations and [page variants](page-variants.md) work together: a translation in a `[name]` folder is made for each value, as its original is, and a page written for one value takes that value's address in every language, through its own translation or untranslated. See [With translations](page-variants.md#with-translations).
