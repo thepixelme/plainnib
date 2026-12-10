@@ -6,6 +6,7 @@ import type { ExpandContext } from '../markdown/expand.ts';
 import type { MdNode } from '../markdown/nodes.ts';
 import { humanize } from '../util.ts';
 import { checkFrontmatter, type FrontmatterSchema } from './frontmatter.ts';
+import type { Languages } from './i18n.ts';
 
 export const META_FILE = '_meta.json';
 /** Files that become pages. */
@@ -16,6 +17,20 @@ export interface Page {
   file: string;
   /** URL path relative to the site root, without slashes at either end. `''` is the home page. */
   path: string;
+  /** The page's language: a code from the `i18n` setting, or `'en'` without one. */
+  language: string;
+  /** The address without the language's prefix: the same for a page and its translations, and `path` in the default language. */
+  basePath: string;
+  /**
+   * The file as the default language names it, which places the page in the sidebar:
+   * `guides/install.md` for `guides/install.vi.md` or `vi/guides/install.md`. `file` without translations.
+   */
+  baseFile: string;
+  /**
+   * Set on a copy of a default-language page in a language it isn't translated into. It shows the
+   * original's content and keeps its `file`, so the edit link, history and date are the original's.
+   */
+  untranslated?: true;
   title: string;
   description: string;
   /** `icon` from the frontmatter: a path to an image, or short text such as an emoji. */
@@ -66,6 +81,8 @@ export function sourceOf(page: Page): string {
 }
 
 export interface FolderMeta {
+  /** The `_meta` file, relative to the content folder, for messages. Unset for one plainnib makes. */
+  file?: string;
   title?: string;
   pages?: string[];
   icon?: string;
@@ -83,8 +100,12 @@ export interface Content {
   pages: Page[];
   /** Other files (images and the like), relative paths with `/` separators. */
   assets: string[];
-  /** `_meta.json` of each folder, keyed by folder path (`''` for the root). */
+  /** `_meta.json` of each folder, keyed by folder path (`''` for the root), as the default language names it. */
   metas: Map<string, FolderMeta>;
+  /** With translations: the other languages' `_meta` files, by language, then as `metas`. */
+  languageMetas?: Map<string, Map<string, FolderMeta>>;
+  /** With translations: the languages, and which language each file is in. */
+  i18n?: Languages;
   warnings: string[];
 }
 
@@ -93,18 +114,29 @@ export interface LoadOptions {
   ignore?: string[];
   /** The `frontmatter` setting's schema, which every page's frontmatter is checked against. */
   frontmatter?: FrontmatterSchema;
+  /** The `i18n` setting's languages, which files name in their names or folders. */
+  i18n?: Languages;
 }
 
 /**
  * Reads a content folder: every `.md` and `.mdx` file becomes a page, other files are kept as
  * assets. Markdown files named `_…`, or inside a folder named `_…`, are left out (see `isPartFile`).
+ * With the `i18n` setting, each file's name or folder says its language (see `Languages`).
  */
 export async function loadContent(folder: string, options: LoadOptions = {}): Promise<Content> {
   const root = resolve(folder);
   const ignore = new Set((options.ignore ?? []).map((path) => resolve(path)));
+  const languages = options.i18n;
+  const main = languages?.default ?? DEFAULT_LANGUAGE;
   const content: Content = { root, pages: [], assets: [], metas: new Map(), warnings: [] };
-  const byPath = new Map<string, Page>();
-  const pageOptions: PageOptions = { frontmatter: options.frontmatter, warn: (message) => content.warnings.push(message) };
+  if (languages) {
+    content.i18n = languages;
+    content.languageMetas = new Map(languages.others.map((code) => [code, new Map()]));
+  }
+  const warn = (message: string) => content.warnings.push(message);
+  const pageOptions: PageOptions = { frontmatter: options.frontmatter, warn };
+  /** Page files in the order they are found, with their language and their file as the default language names it. */
+  const found: { rel: string; full: string; language: string; baseFile: string }[] = [];
 
   async function walk(dir: string): Promise<void> {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -118,30 +150,38 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
         await walk(full);
       } else if (entry.isFile()) {
         if (rel === CONFIG_FILE) continue;
-        if (entry.name === META_FILE) {
-          const folderPath = rel.slice(0, -META_FILE.length).replace(/\/$/, '');
-          content.metas.set(folderPath, await readMeta(full, rel, (message) => content.warnings.push(message)));
+        const meta = languages
+          ? languages.metaFile(rel)
+          : entry.name === META_FILE
+            ? { language: main, folder: rel.slice(0, -META_FILE.length).replace(/\/$/, '') }
+            : undefined;
+        if (meta) {
+          if (meta.language === undefined) {
+            warn(`${rel} isn't in a language's folder, so it is ignored. With "parser": "dir" in the "i18n" setting, each language's ${META_FILE} files go in its folder, such as ${main}/${rel}.`);
+            continue;
+          }
+          const metas = meta.language === main ? content.metas : content.languageMetas?.get(meta.language);
+          const earlier = metas?.get(meta.folder);
+          if (earlier) {
+            // `_meta.json` and `_meta.en.json` beside it, when "en" is the default language.
+            throw new Error(`${earlier.file} and ${rel} would both order ${meta.folder ? `the folder ${meta.folder}` : 'the top folder'} in "${main}", the default language. Keep one of them.`);
+          }
+          metas?.set(meta.folder, await readMeta(full, rel, warn));
         } else if (isPartFile(rel)) {
           // A snippet for pages to include: neither a page nor a file of the site.
           continue;
         } else if (PAGE_FILE.test(entry.name)) {
-          const page = parsePage(rel, await readFile(full, 'utf8'), pageOptions);
-          if (!page) continue;
-          // On a Mac or Windows, /Intro and /intro are one folder, so one page would replace the other.
-          const key = addressKey(page.path);
-          const clash = byPath.get(key);
-          if (clash !== undefined) {
-            // A page whose address isn't its file's has a `slug`, which may be the thing to change.
-            const slugged = [clash, page].some((each) => each.path !== pathOfFile(each.file));
-            const where =
-              clash.path === page.path
-                ? `would both be the page at /${page.path}`
-                : `would be the pages at /${clash.path} and /${page.path}, ${sameFolder}`;
-            throw new Error(`${clash.file} and ${rel} ${where}. Rename one of them${slugged ? ', or change its "slug"' : ''}.`);
+          const place = languages ? languages.pageFile(rel) : { language: main, baseFile: rel };
+          if (!place) {
+            const [first, second] = languages?.all ?? [];
+            throw new Error(
+              `${rel} isn't in a language's folder. With "parser": "dir" in the "i18n" setting, each page goes in the folder of its language, ` +
+                `such as ${first}/${rel}${second ? ` or ${second}/${rel}` : ''}.`,
+            );
           }
-          byPath.set(key, page);
-          content.pages.push(page);
+          found.push({ rel, full, ...place });
         } else {
+          languages?.checkAsset(rel);
           content.assets.push(rel);
         }
       }
@@ -149,8 +189,65 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
   }
 
   await walk(root);
+  // With a folder per language, `en/img/a.png` is served at `img/a.png`, where a file outside the language folders can be too.
+  if (languages?.parser === 'dir') {
+    const served = new Map<string, string>();
+    for (const file of content.assets) {
+      const path = languages.assetPath(file);
+      const earlier = served.get(path);
+      if (earlier !== undefined) throw new Error(`${earlier} and ${file} would both be served at /${path}. Rename or remove one of them.`);
+      served.set(path, file);
+    }
+  }
+
+  // The default language's pages come first, so each translation finds the page it translates.
+  const pages = new Map<string, Page>();
+  const originals = new Map<string, Page>();
+  const stem = (file: string) => file.replace(PAGE_FILE, '');
+  for (const file of found) {
+    if (file.language !== main) continue;
+    const page = parsePage(file.rel, await readFile(file.full, 'utf8'), { ...pageOptions, language: { code: main, baseFile: file.baseFile, prefix: '' } });
+    if (!page) continue;
+    const twin = originals.get(stem(file.baseFile));
+    // `install.md` and `install.en.md`. Two files that differ only in their extension are left to the address check below.
+    if (twin && stem(twin.file) !== stem(page.file)) {
+      throw new Error(`${twin.file} and ${page.file} would both be the page at ${slashed(page.basePath)}, since a file without a language in its name is in the default language, "${main}". Keep one of them.`);
+    }
+    if (!twin) originals.set(stem(file.baseFile), page);
+    pages.set(file.rel, page);
+  }
+  for (const file of found) {
+    if (file.language === main) continue;
+    // A translation takes its original's address. A page with no original exists only in its own language.
+    const original = originals.get(stem(file.baseFile));
+    const language = { code: file.language, baseFile: file.baseFile, prefix: file.language, ...(original ? { original } : {}) };
+    const page = parsePage(file.rel, await readFile(file.full, 'utf8'), { ...pageOptions, language });
+    if (page) pages.set(file.rel, page);
+  }
+  content.pages = found.flatMap((file) => pages.get(file.rel) ?? []);
+
+  for (const page of content.pages) languages?.checkPage(page);
+  // On a Mac or Windows, /Intro and /intro are one folder, so one page would replace the other.
+  const byPath = new Map<string, Page>();
+  for (const page of content.pages) {
+    const key = addressKey(page.path);
+    const clash = byPath.get(key);
+    if (clash !== undefined) {
+      // A page whose address isn't its file's has a `slug`, which may be the thing to change.
+      const slugged = [clash, page].some((each) => each.basePath !== pathOfFile(each.baseFile));
+      const where =
+        clash.path === page.path
+          ? `would both be the page at /${page.path}`
+          : `would be the pages at /${clash.path} and /${page.path}, ${sameFolder}`;
+      throw new Error(`${clash.file} and ${page.file} ${where}. Rename one of them${slugged ? ', or change its "slug"' : ''}.`);
+    }
+    byPath.set(key, page);
+  }
   return content;
 }
+
+/** An address as readers see it: `/guides/install/`, or `/` for the home page. */
+export const slashed = (path: string): string => (path ? `/${path}/` : '/');
 
 async function readMeta(file: string, rel: string, warn: (message: string) => void): Promise<FolderMeta> {
   let raw: unknown;
@@ -176,6 +273,7 @@ async function readMeta(file: string, rel: string, warn: (message: string) => vo
     if (!META_KEYS.has(key)) warn(`${rel}: "${key}" isn't a setting plainnib knows, so it is ignored.`);
   }
   return {
+    file: rel,
     title: meta.title as string | undefined,
     pages: meta.pages as string[] | undefined,
     icon: meta.icon as string | undefined,
@@ -238,7 +336,16 @@ export interface PageOptions {
   /** The `frontmatter` setting's schema. Without one, keys plainnib doesn't read are let be. */
   frontmatter?: FrontmatterSchema;
   warn?: (message: string) => void;
+  /**
+   * With translations: the page's language, its file as the default language names it, the part
+   * its address starts with (`''` in the default language), and the page it translates, if any,
+   * whose address it takes.
+   */
+  language?: { code: string; baseFile: string; prefix: string; original?: Page };
 }
+
+/** A page's language without the `i18n` setting. */
+export const DEFAULT_LANGUAGE = 'en';
 
 /** One part of a page's address, as `slug` sets it: letters of any language, digits, `-`, `_` and `.`. */
 const SLUG = /^[\p{L}\p{M}\p{Nd}_.-]+$/u;
@@ -289,8 +396,11 @@ export function parsePage(file: string, source: string, options: PageOptions = {
     }
   }
 
-  const segments = pathOfFile(file).split('/').filter(Boolean);
-  const name = file.replace(PAGE_FILE, '').split('/').at(-1) ?? '';
+  const place = options.language;
+  // A translation's name, such as `install.vi.md`, counts as its original's, `install.md`.
+  const baseFile = place?.baseFile ?? file;
+  const segments = pathOfFile(baseFile).split('/').filter(Boolean);
+  const name = baseFile.replace(PAGE_FILE, '').split('/').at(-1) ?? '';
   const isIndex = name.toLowerCase() === 'index';
   const fallbackTitle = isIndex ? (segments.length > 0 ? humanize(segments.at(-1) ?? '') : 'Home') : humanize(name);
   const lineOf = frontmatterLines(source);
@@ -303,6 +413,14 @@ export function parsePage(file: string, source: string, options: PageOptions = {
     const at = `${file}${lineAt(lineOf(['slug']))}`;
     if (isIndex) {
       throw new Error(`${at}: "slug" can't be set on an index page, because its address is its folder's. Rename the folder instead.`);
+    }
+    const original = place?.original;
+    if (original) {
+      const address = slashed([place.prefix, original.basePath].filter(Boolean).join('/'));
+      throw new Error(
+        `${at}: "slug" can't be set in a translation, because its address follows the original's: ${original.file} is at ${slashed(original.basePath)}, ` +
+          `so this page is at ${address}. To change both, set "slug" in ${original.file}.`,
+      );
     }
     const slug = data.slug;
     if (typeof slug !== 'string') {
@@ -328,9 +446,13 @@ export function parsePage(file: string, source: string, options: PageOptions = {
     segments[segments.length - 1] = slug;
   }
 
+  const basePath = place?.original ? place.original.basePath : segments.join('/');
   const page: Page = {
     file,
-    path: segments.join('/'),
+    path: [place?.prefix, basePath].filter(Boolean).join('/'),
+    language: place?.code ?? DEFAULT_LANGUAGE,
+    basePath,
+    baseFile,
     title: title ?? fallbackTitle,
     description: (data.description as string | undefined) ?? '',
     icon: data.icon as string | undefined,

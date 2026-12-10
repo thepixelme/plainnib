@@ -130,6 +130,9 @@ export class PageSources {
     return {
       file: source.file,
       path: page.path,
+      language: page.language,
+      basePath: page.basePath,
+      baseFile: page.baseFile,
       title: page.title,
       description: page.description,
       layout: page.layout,
