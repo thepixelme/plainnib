@@ -17,6 +17,9 @@ import { createDocsMcpHandler, type DocsMcpHandler } from '../src/mcp/http.ts';
 import { buildSource } from '../src/mcp/source.ts';
 import type { SearchFile } from '../src/search/index.ts';
 
+/** Warnings other than the one an i18n site without interface strings gets, which these tests don't set. */
+const withoutTextWarning = (warnings: string[]) => warnings.filter((warning) => !warning.includes('"i18n" has no "text"'));
+
 const SITE = fileURLToPath(new URL('./fixtures/variants', import.meta.url));
 const fence = '```';
 
@@ -324,7 +327,7 @@ for (const parser of ['dot', 'dir'] as const) {
       { i18n: { defaultLanguage: 'en', languages: ['en', 'vi'], parser } },
     );
     const build = await buildSite(folder, { renderer });
-    assert.deepEqual(build.warnings, []);
+    assert.deepEqual(withoutTextWarning(build.warnings), []);
     assert.deepEqual(
       pagesOf(build).map((page) => `${page.language} /${page.path} ${page.title} ${JSON.stringify(page.props ?? {})}`),
       [
@@ -371,7 +374,7 @@ test('staticParams outside a [name] folder, or in another language, is ignored w
     ),
     { renderer },
   );
-  assert.deepEqual(translated.warnings, [
+  assert.deepEqual(withoutTextWarning(translated.warnings), [
     'guides/[framework]/_meta.vi.json: "staticParams" is read only from the default language\'s _meta.json, since every language has the same addresses, so it is ignored here.',
   ]);
 });
