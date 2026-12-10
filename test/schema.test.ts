@@ -10,6 +10,7 @@ import { schemaView, schemaViewMarkdown } from '../src/schema/view.ts';
 import { startDev } from '../src/server/dev.ts';
 import { toMarkdown } from 'mdast-util-to-markdown';
 import { gfmToMarkdown } from 'mdast-util-gfm';
+import { liveReload } from './dev-reload.ts';
 
 let scratch: string;
 before(async () => {
@@ -470,14 +471,12 @@ test('dev rebuilds the page when a schema file it shows changes', async () => {
   const dev = await startDev(dir, { port: 0, host: '127.0.0.1', log: () => {} });
   try {
     assert.match(await (await fetch(`${dev.url}page/`)).text(), /schema-name">first</);
-    const events = await fetch(`${dev.url}_plainnib/live`);
-    const reader = events.body!.getReader();
-    await reader.read(); // the ": connected" comment
-    await writeFile(join(dir, 's.json'), '{ "properties": { "second": { "type": "string" } } }');
-    let seen = '';
-    while (!seen.includes('event: reload')) seen += new TextDecoder().decode((await reader.read()).value);
-    await reader.cancel();
-    assert.match(await (await fetch(`${dev.url}page/`)).text(), /schema-name">second</);
+    const live = await liveReload(dev.url);
+    await live.after(
+      () => writeFile(join(dir, 's.json'), '{ "properties": { "second": { "type": "string" } } }'),
+      async () => /schema-name">second</.test(await (await fetch(`${dev.url}page/`)).text()),
+    );
+    await live.close();
   } finally {
     await dev.close();
   }

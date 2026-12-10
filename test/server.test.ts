@@ -8,6 +8,7 @@ import { after, before, test } from 'node:test';
 import { buildSite, writeSite } from '../src/build.ts';
 import { startDev } from '../src/server/dev.ts';
 import { folderFiles, serveStatic } from '../src/server/static.ts';
+import { liveReload } from './dev-reload.ts';
 
 const SAMPLE = new URL('./fixtures/sample/', import.meta.url).pathname;
 let tmp: string;
@@ -64,14 +65,12 @@ test('dev rebuilds when a file changes and tells the browser to reload', async (
   const dev = await startDev(content, { port: 0, host: '127.0.0.1', log: (m) => logs.push(m) });
   try {
     assert.match(await (await fetch(dev.url)).text(), /<h1>First<\/h1>/);
-    const events = await fetch(`${dev.url}_plainnib/live`);
-    const reader = events.body!.getReader();
-    await reader.read(); // the ": connected" comment
-    await writeFile(join(content, 'index.md'), '# Second');
-    let seen = '';
-    while (!seen.includes('event: reload')) seen += new TextDecoder().decode((await reader.read()).value);
-    await reader.cancel();
-    assert.match(await (await fetch(dev.url)).text(), /<h1>Second<\/h1>/);
+    const live = await liveReload(dev.url);
+    await live.after(
+      () => writeFile(join(content, 'index.md'), '# Second'),
+      async () => /<h1>Second<\/h1>/.test(await (await fetch(dev.url)).text()),
+    );
+    await live.close();
   } finally {
     await dev.close();
   }
