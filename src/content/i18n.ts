@@ -34,9 +34,9 @@ export class Languages {
     this.#lower = new Map(setting.languages.map((code) => [code.toLowerCase(), code]));
   }
 
-  /** A language's name, from `names`, or else its code. */
+  /** A language's name, as `languageName` gives it. */
   name(code: string): string {
-    return this.setting.names[code] ?? code;
+    return languageName(this.setting, code);
   }
 
   /** A page's address in a language: the default language's has no prefix, the others start with their code. */
@@ -182,8 +182,16 @@ export function addUntranslatedPages(content: Content): void {
   content.pages.push(...copies);
 }
 
-/** The notice at the top of a page shown in a language it isn't translated into. */
-export function untranslatedNotice(setting: I18nSetting, language: string): string {
-  const name = (code: string) => setting.names[code] ?? code;
-  return `This page hasn't been translated into ${name(language)} yet, so it shows the ${name(setting.defaultLanguage)} version.`;
+/**
+ * A language's name, as readers of that language write it: from `names`, or else the name the
+ * language gives itself, as Node and browsers know it (`vi` is "Tiếng Việt", `ja` is "日本語"), or
+ * else its code.
+ */
+export function languageName(setting: I18nSetting | undefined, code: string): string {
+  const given = setting?.names[code];
+  if (given !== undefined) return given;
+  if (Intl.DisplayNames.supportedLocalesOf([code]).length === 0) return code;
+  const own = new Intl.DisplayNames([code], { type: 'language', fallback: 'none' }).of(code);
+  // A menu of names starts each with a capital, as in "Français" and "Português (Brasil)".
+  return own ? own.charAt(0).toLocaleUpperCase(code) + own.slice(1) : code;
 }

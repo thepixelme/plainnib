@@ -1,8 +1,8 @@
 // @ts-check
-// plainnib browser script: the theme switch, the banner, the menu drawer, tabs, the table of
-// contents that follows the reader, "Copy Markdown", the code blocks' copy buttons, search, image
-// zoom, the GitHub star count, and "Was this page helpful?". Every part is optional: without it,
-// pages still read fine.
+// plainnib browser script: the theme switch, the banner, the menu drawer, the language menu,
+// tabs, the table of contents that follows the reader, "Copy Markdown", the code blocks' copy
+// buttons, search, image zoom, the GitHub star count, and "Was this page helpful?". Every part is
+// optional: without it, pages still read fine. Its words follow the page's language.
 
 const root = document.documentElement;
 const base = root.dataset.base || '/';
@@ -27,9 +27,35 @@ const FEEDBACK_TIMEOUT = 10_000;
 /** Shows a tab panel; set up by setupTabs. @type {(panel: HTMLElement) => void} */
 let revealTab = () => {};
 
+/**
+ * The words this script shows, in English. A page in another language carries its own in
+ * `<script type="application/json" id="plainnib-text">`, written by src/theme/page.ts from the table
+ * in src/theme/text.ts; these are for pages that carry none. Keep them the same as there.
+ */
+const ENGLISH = {
+  'menu.close': 'Close the menu',
+  'copy.done': 'Copied',
+  'copy.failed': "Couldn't copy",
+  'search.unavailable': 'Search is not available right now.',
+  'search.noResults': 'No results for “{query}”',
+  'search.noResultsIn': 'No results for “{query}” in {section}',
+  'zoom.close': 'Close',
+  'zoom.image': 'Image',
+  'github.stars': 'stars',
+  'feedback.sending': 'Sending…',
+  'feedback.thanks': 'Thank you for your feedback.',
+  'feedback.failed': "Your feedback wasn't sent. Please try again in a moment.",
+  'feedback.issueOpened': 'The issue form opened on GitHub in a new tab. Submit it there to send your feedback.',
+};
+/** The page's own strings, read once. @type {Record<string, unknown>} */
+const pageText = readPageText();
+/** The page's language, for numbers: one the browser knows, or else English. */
+const locale = Intl.NumberFormat.supportedLocalesOf(root.lang || 'en')[0] ?? 'en';
+
 setupTheme();
 setupBanner();
 setupDrawer();
+setupLanguageMenu();
 setupTabs();
 setupReveal();
 setupToc();
@@ -39,6 +65,52 @@ setupSearch();
 setupZoom();
 setupStars();
 setupFeedback();
+
+/**
+ * The strings the page carries for this script, or nothing when it carries none or they can't be read.
+ * @returns {Record<string, unknown>}
+ */
+function readPageText() {
+  try {
+    const strings = JSON.parse(document.getElementById('plainnib-text')?.textContent ?? '{}');
+    return typeof strings === 'object' && strings !== null ? strings : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * A string in the page's language, or else in English, with its `{name}` places filled in.
+ * @param {keyof typeof ENGLISH} key
+ * @param {Record<string, string>} [values]
+ */
+function t(key, values = {}) {
+  const own = pageText[key];
+  const template = typeof own === 'string' ? own : ENGLISH[key];
+  return template.replace(/\{([A-Za-z]+)\}/g, (whole, name) => values[name] ?? whole);
+}
+
+/**
+ * The language menu is a `<details>`, which works without this script. With it, the menu also
+ * closes on a click elsewhere, and on Escape, which gives the focus back to the menu.
+ */
+function setupLanguageMenu() {
+  const menus = /** @type {HTMLDetailsElement[]} */ ([...document.querySelectorAll('details.language-menu')]);
+  if (menus.length === 0) return;
+  document.addEventListener('click', (event) => {
+    for (const menu of menus) {
+      if (menu.open && !(event.target instanceof Node && menu.contains(event.target))) menu.open = false;
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    for (const menu of menus) {
+      if (!menu.open) continue;
+      menu.open = false;
+      menu.querySelector('summary')?.focus();
+    }
+  });
+}
 
 function setupTheme() {
   const buttons = document.querySelectorAll('[data-theme-choice]');
@@ -84,13 +156,15 @@ function setupDrawer() {
   const button = document.querySelector('[data-menu]');
   const sidebar = document.querySelector('.sidebar');
   if (!(button instanceof HTMLElement) || !sidebar) return;
+  // The page labels the button in its language.
+  const openLabel = button.getAttribute('aria-label') || 'Open the menu';
   /** @param {boolean} open */
   const set = (open) => {
     // The drawer starts below the header, wherever the header is (a banner can push it down).
     if (open) root.style.setProperty('--drawer-top', `${document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0}px`);
     root.classList.toggle('drawer-open', open);
     button.setAttribute('aria-expanded', String(open));
-    button.setAttribute('aria-label', open ? 'Close the menu' : 'Open the menu');
+    button.setAttribute('aria-label', open ? t('menu.close') : openLabel);
   };
   button.addEventListener('click', () => set(!root.classList.contains('drawer-open')));
   document.querySelector('[data-menu-close]')?.addEventListener('click', () => set(false));
@@ -280,6 +354,8 @@ function setupCopyMarkdown() {
   for (const button of document.querySelectorAll('[data-copy-markdown]')) {
     if (!(button instanceof HTMLButtonElement) || !navigator.clipboard) continue;
     const label = /** @type {HTMLElement} */ (button.querySelector('span'));
+    // The page labels the button in its language.
+    const original = label.textContent;
     const url = button.dataset.copyMarkdown || '';
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
@@ -289,7 +365,7 @@ function setupCopyMarkdown() {
         if (!response.ok) throw new Error(`${url}: ${response.status}`);
         return response.text();
       });
-      let message = 'Copied';
+      let message = t('copy.done');
       try {
         // Safari only lets a click copy if the copy starts during the click, so the text is passed as a promise.
         if (typeof ClipboardItem !== 'undefined' && ClipboardItem.supports?.('text/plain')) {
@@ -299,12 +375,12 @@ function setupCopyMarkdown() {
           await navigator.clipboard.writeText(await text);
         }
       } catch {
-        message = "Couldn't copy";
+        message = t('copy.failed');
       }
       label.textContent = message;
       clearTimeout(timer);
       timer = setTimeout(() => {
-        label.textContent = 'Copy Markdown';
+        label.textContent = original;
       }, 2000);
     });
   }
@@ -317,6 +393,8 @@ function setupCodeCopy() {
     const code = button.parentElement?.querySelector('pre code');
     const label = button.querySelector('span');
     if (!(button instanceof HTMLButtonElement) || !code || !label) continue;
+    // The page labels the button in its language.
+    const original = label.textContent;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
     button.hidden = false;
@@ -328,11 +406,11 @@ function setupCodeCopy() {
       } catch {
         copied = false;
       }
-      label.textContent = copied ? 'Copied' : "Couldn't copy";
+      label.textContent = copied ? t('copy.done') : t('copy.failed');
       button.toggleAttribute('data-copied', copied);
       clearTimeout(timer);
       timer = setTimeout(() => {
-        label.textContent = 'Copy code';
+        label.textContent = original;
         button.removeAttribute('data-copied');
       }, 2000);
     });
@@ -459,13 +537,14 @@ function setupSearch() {
       }
       results ??= searchHere(await load(), query, section, SHOWN);
     } catch {
-      if (mine === run) status.textContent = 'Search is not available right now.';
+      if (mine === run) status.textContent = t('search.unavailable');
       return;
     }
     if (mine !== run) return;
     list.replaceChildren(...results.map(resultItem));
     const where = section ? filters.find((button) => button.dataset.searchSection === section)?.textContent : '';
-    status.textContent = results.length === 0 ? `No results for “${query}”${where ? ` in ${where}` : ''}` : '';
+    const none = where ? t('search.noResultsIn', { query, section: where }) : t('search.noResults', { query });
+    status.textContent = results.length === 0 ? none : '';
     input.setAttribute('aria-expanded', String(results.length > 0));
     select(0);
   };
@@ -703,7 +782,7 @@ function setupZoom() {
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'zoom-close';
-    close.setAttribute('aria-label', 'Close');
+    close.setAttribute('aria-label', t('zoom.close'));
     // The close icon, drawn like the page's others.
     close.innerHTML =
       '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
@@ -729,7 +808,7 @@ function setupZoom() {
     full.alt = image.alt;
     caption.textContent = image.title;
     caption.hidden = !image.title;
-    shown.setAttribute('aria-label', image.alt || image.title || 'Image');
+    shown.setAttribute('aria-label', image.alt || image.title || t('zoom.image'));
     shown.showModal();
   };
 
@@ -801,10 +880,10 @@ function setupStars() {
     for (const link of links) {
       const stars = document.createElement('span');
       stars.className = 'github-stars';
-      stars.title = `${count.toLocaleString('en')} stars`;
+      stars.title = `${count.toLocaleString(locale)} ${t('github.stars')}`;
       const words = document.createElement('span');
       words.className = 'sr-only';
-      words.textContent = ' stars';
+      words.textContent = ` ${t('github.stars')}`;
       stars.append(shortCount(count), words);
       link.append(stars);
     }
@@ -837,11 +916,12 @@ function setupStars() {
 }
 
 /**
- * A count in short form: `999`, `1.2k`, `12.3k`, `1.5m`.
+ * A count in short form, in the page's language: `999`, `1.2k`, `12.3k`, `1.5m` in English.
  * @param {number} count
  */
 function shortCount(count) {
-  return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(count).toLowerCase();
+  const short = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(count);
+  return /^en\b/.test(locale) ? short.toLowerCase() : short;
 }
 
 /**
@@ -891,7 +971,7 @@ function setupFeedback() {
   comment.addEventListener('input', fillLink);
   if (repo) {
     send.addEventListener('click', () => {
-      status.textContent = 'The issue form opened on GitHub in a new tab. Submit it there to send your feedback.';
+      status.textContent = t('feedback.issueOpened');
     });
   }
 
@@ -902,19 +982,19 @@ function setupFeedback() {
     sending = true;
     // Not `disabled`, which would take the focus away from the button.
     send.setAttribute('aria-disabled', 'true');
-    status.textContent = 'Sending…';
+    status.textContent = t('feedback.sending');
     const sent = await postFeedback(fetch, receiver, answer());
     sending = false;
     send.removeAttribute('aria-disabled');
     if (sent) {
       ask.hidden = true;
       more.hidden = true;
-      status.textContent = 'Thank you for your feedback.';
+      status.textContent = t('feedback.thanks');
       // The button that had the focus is gone, so the focus moves to the thank-you.
       status.tabIndex = -1;
       status.focus();
     } else {
-      status.textContent = "Your feedback wasn't sent. Please try again in a moment.";
+      status.textContent = t('feedback.failed');
     }
   });
   form.hidden = false;

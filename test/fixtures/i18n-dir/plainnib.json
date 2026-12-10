@@ -5,6 +5,7 @@
     "defaultLanguage": "en",
     "parser": "dir",
     "languages": ["en", "vi", "ja"],
-    "names": { "en": "English", "vi": "Tiếng Việt" }
+    "names": { "en": "English", "vi": "Tiếng Việt" },
+    "text": "i18n/text.json"
   }
 }

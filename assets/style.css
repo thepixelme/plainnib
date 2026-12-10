@@ -72,6 +72,20 @@ kbd { padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .theme-switch button[aria-pressed="true"] { background: var(--bg-soft); color: var(--fg); }
 .theme-switch svg { width: 15px; height: 15px; }
 :root:not(.js) :is(.menu-btn, .search-btn, .theme-switch) { display: none; }
+/* The language menu: a list of links that opens without JavaScript. On phones it is in the menu. */
+.topbar .language-menu { position: relative; }
+.topbar .language-menu > summary { display: flex; align-items: center; height: 34px; padding: 0 8px; border-radius: 8px; color: var(--muted); font-size: 14px; list-style: none; cursor: pointer; }
+.language-menu > summary::-webkit-details-marker { display: none; }
+.language-menu > summary > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.language-menu svg { flex: none; width: 16px; height: 16px; }
+.topbar .language-menu > summary:hover, .topbar .language-menu[open] > summary { background: var(--bg-soft); color: var(--fg); }
+.topbar .language-menu ul { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 160px; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); list-style: none; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+.topbar .language-menu a { display: block; padding: 6px 10px; border-radius: 6px; color: var(--fg); font-size: 14px; text-decoration: none; white-space: nowrap; }
+.topbar .language-menu a:hover { background: var(--bg-soft); }
+.topbar .language-menu a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 550; }
+@media (max-width: 767.98px) {
+  .topbar .language-menu { display: none; }
+}
 
 /* Layout: one column on phones, two from 768px, three from 1280px */
 .layout { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 1440px; margin: 0 auto; }
@@ -125,6 +139,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .sidebar summary:hover { background: var(--bg-soft); }
 .sidebar summary:hover > :first-child { background: none; }
 .sidebar ul.sidebar-extra { display: none; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.sidebar .language-menu svg { margin-right: 8px; vertical-align: -3px; }
 @media (max-width: 767.98px) {
   .sidebar ul.sidebar-extra { display: block; }
   .nav-links, .github-link { display: none !important; }

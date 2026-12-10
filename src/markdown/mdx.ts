@@ -8,6 +8,7 @@ import { expandApiOperation } from '../openapi/view.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { readSchemaFile, schemaPlaceholder, schemaView, schemaViewHtml, schemaViewMarkdown } from '../schema/view.ts';
 import { icons } from '../theme/icons.ts';
+import { ENGLISH, type Text, type TextKey } from '../theme/text.ts';
 import type { ExpandContext, Expander } from './expand.ts';
 import { decodeReferences, isAddressAttribute, resolveLink, type LinkTargets, type ResolvedLink } from './links.ts';
 import { expandMcpTools } from './mcp-tools.ts';
@@ -78,28 +79,32 @@ const CALLOUT_TYPES: Record<string, CalloutType> = {
   error: 'error',
   success: 'success',
 };
-const CALLOUT_LABELS: Record<CalloutType, string> = {
-  info: 'Note',
-  idea: 'Tip',
-  warn: 'Warning',
-  error: 'Error',
-  success: 'Success',
+/** The string that labels each kind of callout without a title. */
+const CALLOUT_LABELS: Record<CalloutType, TextKey> = {
+  info: 'callout.note',
+  idea: 'callout.tip',
+  warn: 'callout.warning',
+  error: 'callout.error',
+  success: 'callout.success',
 };
-/** GitHub's alert types, the callout each one becomes, and GitHub's label for it. */
-const ALERTS: Record<string, [CalloutType, string]> = {
-  NOTE: ['info', 'Note'],
-  TIP: ['idea', 'Tip'],
-  IMPORTANT: ['info', 'Important'],
-  WARNING: ['warn', 'Warning'],
-  CAUTION: ['error', 'Caution'],
+/** GitHub's alert types, the callout each one becomes, and the string for GitHub's label for it. */
+const ALERTS: Record<string, [CalloutType, TextKey]> = {
+  NOTE: ['info', 'callout.note'],
+  TIP: ['idea', 'callout.tip'],
+  IMPORTANT: ['info', 'callout.important'],
+  WARNING: ['warn', 'callout.warning'],
+  CAUTION: ['error', 'callout.caution'],
 };
 
 const isElement = (node: MdNode) => node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement';
 const isHtmlTag = (name: string) => /^[a-z]/.test(name);
 const IMAGE_PATH = /^\.{0,2}\/|\.(?:svg|png|jpe?g|gif|webp|avif|ico)$/i;
 
-/** Marks GitHub alerts (`> [!NOTE]` on a line of its own) as callouts, and takes the marker out. */
-export function markAlerts(tree: MdNode): void {
+/**
+ * Marks GitHub alerts (`> [!NOTE]` on a line of its own) as callouts, and takes the marker out.
+ * Each is labelled in the page's language, from `strings`.
+ */
+export function markAlerts(tree: MdNode, strings: Text = ENGLISH): void {
   walk(tree, (node) => {
     if (node.type !== 'blockquote') return;
     const first = node.children?.[0];
@@ -111,7 +116,7 @@ export function markAlerts(tree: MdNode): void {
     text.value = text.value.slice(match[0].length);
     if (!text.value) first.children.shift();
     if (first.children.length === 0) node.children?.shift();
-    node.data = { ...node.data, alert: { type: alert[0], label: alert[1] } };
+    node.data = { ...node.data, alert: { type: alert[0], label: strings[alert[1]] } };
   });
 }
 
@@ -743,8 +748,8 @@ function onlyComponents(paragraph: MdNode): boolean {
 
 const raw = (value: string): MdNode => ({ type: 'html', value });
 
-function calloutHtml(type: CalloutType, title: string | undefined, content: MdNode[], from?: MdNode): MdNode {
-  const label = title ?? CALLOUT_LABELS[type];
+function calloutHtml(type: CalloutType, title: string | undefined, content: MdNode[], strings: Text, from?: MdNode): MdNode {
+  const label = title ?? strings[CALLOUT_LABELS[type]];
   return el('div', { className: ['callout', `callout-${type}`], role: 'note', ariaLabel: title ? undefined : label }, [
     raw(`<span class="callout-icon">${icons[type]}</span>`),
     el('div', { className: ['callout-content'] }, [
@@ -763,14 +768,17 @@ function cardIcon(props: Props): MdNode[] {
   return typeof props.icon === 'string' ? [el('span', { className: ['card-icon'], ariaHidden: 'true' }, [text(props.icon)])] : [];
 }
 
-/** Replaces the components and GitHub alerts in a prepared tree with the HTML they stand for. */
-export function componentsToHtml(tree: MdNode): void {
+/**
+ * Replaces the components and GitHub alerts in a prepared tree with the HTML they stand for. Their
+ * own words, such as a callout's label, are in the page's language, from `strings`.
+ */
+export function componentsToHtml(tree: MdNode, strings: Text = ENGLISH): void {
   const counts = { tabs: 0, accordions: 0, schemas: 0 };
   const all = (nodes: MdNode[] | undefined) => (nodes ?? []).map(convert);
 
   const convert = (node: MdNode): MdNode => {
     const alert = node.data?.alert;
-    if (alert) return calloutHtml(alert.type, alert.label, all(node.children), node);
+    if (alert) return calloutHtml(alert.type, alert.label, all(node.children), strings, node);
     if (node.type === 'schemaView') return schemaViewHtml(node, `lg-schema-${++counts.schemas}`, all);
     if (!isElement(node)) {
       if (node.children) node.children = all(node.children);
@@ -783,7 +791,7 @@ export function componentsToHtml(tree: MdNode): void {
     switch (name) {
       case 'Callout': {
         const type = CALLOUT_TYPES[String(props.type ?? 'info')] ?? 'info';
-        return calloutHtml(type, props.title as string | undefined, content(), node);
+        return calloutHtml(type, props.title as string | undefined, content(), strings, node);
       }
       case 'Cards':
         return el('div', { className: ['cards'] }, content(), node);
@@ -863,12 +871,12 @@ export function componentsToHtml(tree: MdNode): void {
         const item = (entry: TocHeading, under: MdNode[] = []) => el('li', {}, [el('a', { href: `#${entry.id}` }, [text(entry.text)]), ...under]);
         // A <details> list, open to start with, that works without JavaScript.
         return el('details', { className: ['inline-toc'], open: true }, [
-          el('summary', {}, [text(mdText(node) || 'On this page')]),
+          el('summary', {}, [text(mdText(node) || strings['toc.title'])]),
           el('ul', {}, items.map(({ entry, under }) => item(entry, under.length > 0 ? [el('ul', {}, under.map((sub) => item(sub)))] : []))),
         ], node);
       }
       case 'TypeTable':
-        return typeTableHtml(node, all);
+        return typeTableHtml(node, all, strings);
       case 'Schema':
         return content()[0] ?? el('div', {}, [], node);
       default:
@@ -884,8 +892,9 @@ export function componentsToHtml(tree: MdNode): void {
 /**
  * Replaces the components and GitHub alerts in a prepared tree with plain Markdown, for the page's
  * copy, search and AI tools. Links take the copy's form. `renderHtml` turns kept HTML tags into HTML.
+ * Their own words are in the page's language, from `strings`, as in the HTML.
  */
-export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) => string): void {
+export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) => string, strings: Text = ENGLISH): void {
   const all = (nodes: MdNode[] | undefined): MdNode[] => (nodes ?? []).flatMap(convert);
 
   const convert = (node: MdNode): MdNode[] => {
@@ -918,7 +927,7 @@ export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) =>
     switch (name) {
       case 'Callout': {
         const type = CALLOUT_TYPES[String(props.type ?? 'info')] ?? 'info';
-        const label = typeof props.title === 'string' ? props.title : CALLOUT_LABELS[type];
+        const label = typeof props.title === 'string' ? props.title : strings[CALLOUT_LABELS[type]];
         return [{ type: 'blockquote', children: [paragraph([strong(label)]), ...all(node.children)] }];
       }
       case 'Cards':
@@ -968,7 +977,7 @@ export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) =>
         return [{ ...top, data: { notSearched: true } }];
       }
       case 'TypeTable':
-        return typeTableMarkdown(node, all);
+        return typeTableMarkdown(node, all, strings);
       default:
         return all(node.children);
     }
