@@ -67,14 +67,34 @@ export function buildFeed({ config, urls, page, entries }: FeedInput): string {
   ].join('\n');
 }
 
-/** A start tag, with its attributes; quoted values may hold `>`. Text in the page's HTML never holds a bare `<`. */
-const TAG = /<[a-z][\w:-]*(?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>/gi;
+/*
+ * The patterns below give up at the next `<` that can't be theirs, so a tag that never closes is
+ * read only that far: the time taken grows only with the length of the HTML, whatever the page holds.
+ */
+
+/** A start tag, with its attributes; quoted values may hold `>` or `<`. Text in the page's HTML never holds a bare `<`. */
+const TAG = /<[a-z][\w:-]*(?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>/gi;
 /** An attribute that holds an address, or a list of them in `srcset`. */
 const ADDRESS = /(\s)(href|src|srcset|poster)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
+/** A heading's `#` link. */
+const ANCHOR = /<a class="anchor"[^<>]*>[^<]*<\/a>/g;
+/** A code block's copy button, with what it holds. */
+const COPY_BUTTON = /<button type="button" class="code-copy"[^<>]*>(?:[^<]|<(?!\/?button\b))*<\/button>/g;
+/** A `style` attribute, whose value `onlyVariables` checks. */
+const STYLE = /\sstyle="([^"]*)"/g;
+/** The start of a declaration that sets a CSS variable, such as `--shiki-dark:`. */
+const VARIABLE = /^\s*--[\w-]+\s*:/;
 
-/** A `style` that only sets CSS variables, such as the code colours, which mean nothing without the site's stylesheet. */
-const VARIABLES_ONLY = /\sstyle="(?:\s*--[\w-]+\s*:[^;"]*;?)+\s*"/g;
+/**
+ * Whether a `style` only sets CSS variables, such as the code colours, which mean nothing without
+ * the site's stylesheet. Each declaration is checked on its own; a last `;` may end them.
+ */
+function onlyVariables(style: string): boolean {
+  const declarations = style.split(';');
+  if (declarations.length > 1 && declarations.at(-1)?.trim() === '') declarations.pop();
+  return declarations.every((declaration) => VARIABLE.test(declaration));
+}
 
 /**
  * An entry's HTML as a feed reader gets it: every address full, read from the page's address, and
@@ -83,15 +103,17 @@ const VARIABLES_ONLY = /\sstyle="(?:\s*--[\w-]+\s*:[^;"]*;?)+\s*"/g;
  */
 export function feedHtml(html: string, pageUrl: string): string {
   return html
-    .replace(/<a class="anchor"[^>]*>[^<]*<\/a>/g, '')
-    .replace(/<button type="button" class="code-copy"[^>]*>[^]*?<\/button>/g, '')
+    .replace(ANCHOR, '')
+    .replace(COPY_BUTTON, '')
     .replace(TAG, (tag) =>
-      tag.replace(VARIABLES_ONLY, '').replace(ADDRESS, (_whole, space: string, name: string, equals: string, double?: string, single?: string, bare?: string) => {
-        const value = decodeReferences(double ?? single ?? bare ?? '');
-        if (isScriptUrl(value)) return '';
-        const full = name.toLowerCase() === 'srcset' ? value.split(',').map((candidate) => fullCandidate(candidate, pageUrl)).join(', ') : fullAddress(value, pageUrl);
-        return `${space}${name}${equals}"${esc(full)}"`;
-      }),
+      tag
+        .replace(STYLE, (whole, style: string) => (onlyVariables(style) ? '' : whole))
+        .replace(ADDRESS, (_whole, space: string, name: string, equals: string, double?: string, single?: string, bare?: string) => {
+          const value = decodeReferences(double ?? single ?? bare ?? '');
+          if (isScriptUrl(value)) return '';
+          const full = name.toLowerCase() === 'srcset' ? value.split(',').map((candidate) => fullCandidate(candidate, pageUrl)).join(', ') : fullAddress(value, pageUrl);
+          return `${space}${name}${equals}"${esc(full)}"`;
+        }),
     );
 }
 

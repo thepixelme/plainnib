@@ -95,7 +95,7 @@ interface Browser {
 /** The browser's own search functions, taken from assets/app.js as written. */
 function browser(): Browser {
   const source = readFileSync(APP_JS, 'utf8');
-  const parts = ['findResults', 'firstWords', 'makeSnippet', 'searchHere', 'isHitList'].map((name) => {
+  const parts = ['findResults', 'startsWords', 'firstWords', 'makeSnippet', 'searchHere', 'isHitList'].map((name) => {
     const start = source.indexOf(`\nfunction ${name}(`);
     assert.notEqual(start, -1, `app.js has a function ${name}`);
     // A function at the top level of app.js ends at the first line that is only "}".
@@ -270,6 +270,9 @@ test("the browser's search and the endpoint give the same results", async () => 
     ['install npm', ''], // every word matches one section
     ['install zzzz', ''], // no section has both, so any word may match
     ['conf', ''], // a prefix
+    ['i', ''], // one letter, the start of a word still being typed
+    ['install n', ''],
+    ['n install', ''], // one letter before the last is a word of its own
     ['confgure', ''], // a typo
     ['widget', ''], // more matches than are shown
     ['widget gadget', ''],
@@ -364,7 +367,13 @@ test('dev answers the endpoint from the latest build', async () => {
 });
 
 test('a 1,000-page site answers each search in under 100 ms, through the handler and through serve', async (t) => {
-  const WORDS = (
+  // The pages read like real ones: everyday words, the docs' own words, then a long tail of rarer
+  // words made from syllables, each used about 1/n as often as the most used, as words in real text are.
+  const EVERYDAY = (
+    'the a to of and in is for it you that this be with on can as are or by an if your from not will ' +
+    'when use at each one all its has have more which then also only new any how see so but do no set'
+  ).split(' ');
+  const DOCS = (
     'install configure deploy server client token cache route page index search build folder setting option ' +
     'value error warning request response header body query section heading table list image link theme colour ' +
     'layout sidebar footer banner feed release version update history change author commit branch remote origin ' +
@@ -373,9 +382,31 @@ test('a 1,000-page site answers each search in under 100 ms, through the handler
     'key secret account user role permission policy rule check test debug log trace metric alert monitor report'
   ).split(' ');
   let seed = 7;
+  /** A number from 0 to 1, the same ones on every run. */
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const pick = (list: string[]) => list[Math.floor(random() * list.length)] ?? '';
+  const ONSETS = ['', 'b', 'c', 'd', 'f', 'g', 'h', 'l', 'm', 'n', 'p', 'r', 's', 't', 'v', 'w', 'br', 'ch', 'cl', 'cr', 'dr', 'fl', 'gr', 'pl', 'pr', 'sh', 'sp', 'st', 'str', 'th', 'tr'];
+  const VOWELS = ['a', 'e', 'i', 'o', 'u', 'ai', 'ea', 'ee', 'io', 'ou'];
+  const CODAS = ['', 'n', 'r', 's', 't', 'l', 'm', 'nd', 'nt', 'st', 'ng', 'ck', 'x'];
+  const vocabulary = new Set([...EVERYDAY, ...DOCS]);
+  while (vocabulary.size < 2000) {
+    vocabulary.add(Array.from({ length: 2 + Math.floor(random() * 2) }, () => pick(ONSETS) + pick(VOWELS) + pick(CODAS)).join(''));
+  }
+  const VOCABULARY = [...vocabulary];
+  // How far along the list each word reaches, for picking the nth word about 1/n as often as the first.
+  const reach: number[] = [];
+  let total = 0;
+  for (let n = 1; n <= VOCABULARY.length; n++) reach.push((total += 1 / n));
   const word = () => {
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return WORDS[Math.floor((seed / 2147483648) * WORDS.length)];
+    const at = random() * total;
+    let low = 0;
+    let high = reach.length - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((reach[middle] ?? 0) < at) low = middle + 1;
+      else high = middle;
+    }
+    return VOCABULARY[low] ?? '';
   };
   const words = (count: number) => Array.from({ length: count }, word).join(' ');
   const big = join(tmp, 'big');
@@ -383,7 +414,7 @@ test('a 1,000-page site answers each search in under 100 ms, through the handler
   for (let folder = 0; folder < 10; folder++) {
     for (let page = 0; page < 100; page++) {
       const parts = [`# Topic ${folder}-${page} ${word()}`, '', `${words(40)} marker${folder * 100 + page}.`];
-      for (let heading = 0; heading < 5; heading++) parts.push('', `## ${word()} ${word()} ${heading}`, '', words(60), '', words(50));
+      for (let heading = 0; heading < 5; heading++) parts.push('', `## ${word()} ${word()} ${heading}`, '', words(80), '', words(60), '', words(40));
       pages[`area-${folder}/page-${page}.md`] = parts.join('\n');
     }
   }
@@ -405,9 +436,12 @@ test('a 1,000-page site answers each search in under 100 ms, through the handler
     'retry the request when the network times out',
     'how do I configure the server cache and retry a request when the network times out after a deploy',
     'role permission policy',
-    // Each one-letter word matches the start of many words; only the first 20 are looked for.
+    // Each one-letter word starts many words of the index, so only the last one is looked for as a
+    // start; and only the first 20 words are looked for.
     'a b c d e f g h i j k l m n o p q r s t u v w x y z a b c d e f g h i j k l m n o p q r s t u v w x y z',
     'a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z.a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z',
+    // Twenty one-letter words: the letters most English words start with.
+    't a s c p i o w b d f m r e h l n u g v',
   ].map((q) => new URLSearchParams({ q }).toString());
   queries.push('q=queue+worker&section=area-3', 'q=search&limit=20');
 
@@ -459,4 +493,16 @@ test('a search looks for its first 20 words only, as MiniSearch splits them', as
   const many = Array.from({ length: 25 }, (_, i) => `w${i}`);
   assert.equal(firstWords(many.join(' ')), many.slice(0, MAX_WORDS).join(' '));
   assert.equal(firstWords(many.join('.')), many.slice(0, MAX_WORDS).join(' '));
+});
+
+test('a one-letter word matches the start of longer words only as the last word, the one being typed', async () => {
+  const { startsWords } = await import('../src/search/index.ts');
+  assert.deepEqual(['n', 'install', 'n'].map((word, i, words) => startsWords(word, i, words)), [false, true, true]);
+  assert.equal(startsWords('in', 0, ['in', 'npm']), true);
+  const handler = createDocsSearchHandler({ site: distOn });
+  const typing = await results(await ask(handler, '?q=install+n'));
+  assert.ok(typing.some((hit) => hit.terms.includes('npm')), 'the last word, still being typed, finds "npm"');
+  const before = await results(await ask(handler, '?q=n+install'));
+  assert.ok(before.length > 0);
+  assert.ok(before.every((hit) => !hit.terms.includes('npm')), 'a one-letter word before the last is a word of its own');
 });

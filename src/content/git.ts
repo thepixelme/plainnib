@@ -124,9 +124,11 @@ const PART = '\x1f';
 /**
  * Reads each file's history in the content folder for `"pageHistory"`, with one `git log` that
  * follows renames, and the day each file was last committed, the same days `gitDates` gives: a
- * rename still counts as a change. Of each commit it reads only the hash, the time, the author's
+ * rename still counts as a change. Of each commit it keeps only the hash, the time, the author's
  * name and the first line of the message: never an email address or the rest of the message,
- * where `Co-authored-by:` lines sit. Without git, or outside a repository, it returns nothing and says why.
+ * where `Co-authored-by:` lines sit, even straight under the first line. Git's own subject (`%s`)
+ * joins those lines to the first, so the whole message is read and all but its first line dropped
+ * here. Without git, or outside a repository, it returns nothing and says why.
  */
 export async function gitHistory(root: string, lastUpdated: boolean): Promise<GitHistory> {
   const use = { lastUpdated, pageHistory: true };
@@ -140,8 +142,9 @@ export async function gitHistory(root: string, lastUpdated: boolean): Promise<Gi
   }
   if (!(await hasCommits(root))) return { dates, history };
   // `-z` keeps file names as they are, and ends each name, status and commit with a NUL. A commit
-  // starts with its line of parts, then a line break and its first file's status; a commit with no
-  // files, such as a merge, has neither.
+  // starts with its parts, the message last, ended by a NUL of its own: git refuses a message that
+  // holds one. Then come a line break and its first file's status; a commit with no files, such as
+  // a merge, has neither.
   const log = await git(root, [
     'log',
     '-z',
@@ -149,7 +152,7 @@ export async function gitHistory(root: string, lastUpdated: boolean): Promise<Gi
     '--relative',
     '-M',
     '--name-status',
-    `--format=format:%H${PART}%ct${PART}%aN${PART}%s`,
+    `--format=format:%H${PART}%ct${PART}%aN${PART}%B%x00`,
     '--',
     '.',
   ]);
@@ -162,14 +165,13 @@ export async function gitHistory(root: string, lastUpdated: boolean): Promise<Gi
   while (i < tokens.length) {
     const token = tokens[i++] ?? '';
     if (token === '') continue;
-    const lineEnd = token.indexOf('\n');
-    const [hash = '', time = '', name = '', ...subject] = (lineEnd === -1 ? token : token.slice(0, lineEnd)).split(PART);
+    const [hash = '', time = '', name = '', ...message] = token.split(PART);
     const seconds = Number(time);
     if (!hash || !time || !Number.isFinite(seconds)) continue;
     const day = new Date(seconds * 1000).toISOString().slice(0, 10);
-    const change: Change = { hash, day, subject: cleanText(subject.join(PART)), author: cleanText(name) };
+    const change: Change = { hash, day, subject: cleanText(firstLine(message.join(PART))), author: cleanText(name) };
     const files: { status: string; from?: string; to: string }[] = [];
-    let status = lineEnd === -1 ? '' : token.slice(lineEnd + 1);
+    let status = tokens[i]?.startsWith('\n') ? (tokens[i++] ?? '').slice(1) : '';
     while (status) {
       // A rename (R) or a copy (C) names the old path, then the new one.
       const from = /^[RC]/.test(status) ? tokens[i++] : undefined;
@@ -205,10 +207,21 @@ export async function gitHistory(root: string, lastUpdated: boolean): Promise<Gi
 }
 
 /**
- * A name or a commit's first line as it can be shown: control characters and anything shaped like
- * an email address (a word with `@` inside and, after it, a dot and two letters, such as
- * `<ann@example.com>`) taken out, and spaces tidied. `@name` and `package@1.2.0` stay. Each word
- * is checked on its own, so the time taken grows only with the length of the text.
+ * A commit message's first line, after any blank lines, as git's own subject starts. What follows
+ * it is dropped here, never kept.
+ */
+function firstLine(message: string): string {
+  const text = message.trimStart();
+  const end = text.indexOf('\n');
+  return end === -1 ? text : text.slice(0, end);
+}
+
+/**
+ * A name or a commit's first line as it can be shown: control characters and anything that may be
+ * an email address taken out, and spaces tidied. That is any word with an `@` after its first
+ * character, such as `<ann@example.com>`, `ops@intranet` or `root@10.0.0.1`, unless it names a
+ * package's version, such as `pkg@1.2.0` or `@scope/pkg@1.2.0`. `@name` stays, in brackets or
+ * quotes too. Each word is checked on its own, so the time taken grows only with the length of the text.
  */
 export function cleanText(text: string): string {
   return withoutControls(text)
@@ -217,9 +230,21 @@ export function cleanText(text: string): string {
     .join(' ');
 }
 
+/**
+ * A package and its version: `pkg@1.2.0`, `@scope/pkg@^1.2.0-beta.1`. A version has at most three
+ * numbers, so an address such as `root@10.0.0.1` isn't one.
+ */
+const PACKAGE_VERSION = /^(?:@[\w.-]+\/)?[\w.-]+@[v^~]?\d+(?:\.\d+){1,2}(?:[-+][\w.+-]*)?$/;
+/** Marks that can stand around a word in a sentence: `(pkg@1.2.0),` or `` `pkg@1.2.0` ``. */
+const AROUND = new Set(['(', ')', '[', ']', '"', "'", '`', '.', ',', ':', ';', '!', '?']);
+
 function looksLikeEmail(word: string): boolean {
-  const at = word.lastIndexOf('@');
-  return at > 0 && /\.\p{L}{2}/u.test(word.slice(at + 1));
+  let start = 0;
+  let end = word.length;
+  while (start < end && AROUND.has(word[start] ?? '')) start++;
+  while (end > start && AROUND.has(word[end - 1] ?? '')) end--;
+  const core = word.slice(start, end);
+  return core.lastIndexOf('@') > 0 && !PACKAGE_VERSION.test(core);
 }
 
 /**

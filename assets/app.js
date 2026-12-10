@@ -522,7 +522,8 @@ function setupSearch() {
 
 /**
  * The search rules, as `findResults` in src/search/index.ts has them: every word must match, and if
- * nothing does, any word may. With a section, only results in it count. Keep the two the same.
+ * nothing does, any word may. With a section, only results in it count. A word also matches the
+ * start of longer words, except a one-letter word before the last. Keep the two the same.
  * @param {Index} index
  * @param {string} query
  * @param {string} section `''` searches every section
@@ -531,8 +532,20 @@ function setupSearch() {
 function findResults(index, query, section) {
   const filter = section ? (/** @type {Result} */ result) => result.section === section : undefined;
   const words = firstWords(query);
-  const results = index.search(words, { combineWith: 'AND', filter });
-  return results.length > 0 ? results : index.search(words, { filter });
+  const results = index.search(words, { combineWith: 'AND', filter, prefix: startsWords });
+  return results.length > 0 ? results : index.search(words, { filter, prefix: startsWords });
+}
+
+/**
+ * Whether a word of a query also matches the words of the index it starts, as `startsWords` in
+ * src/search/index.ts has it: a one-letter word starts so many that it does only as the last word,
+ * the one still being typed.
+ * @param {string} word
+ * @param {number} index
+ * @param {string[]} words
+ */
+function startsWords(word, index, words) {
+  return word.length > 1 || index === words.length - 1;
 }
 
 /** The most words a search looks for, as in src/search/index.ts: long queries of short words are slow. */
@@ -749,10 +762,26 @@ function setupZoom() {
     image.addEventListener('click', () => {
       if (image.hasAttribute('data-zoomable')) open(image);
     });
+    // As on a button, Enter opens it as the key goes down, and Space as the key comes up. Opened
+    // while Space is still down, the dialog's close button, which has the focus by then, would get
+    // the key coming up and close it at once, as Firefox does.
+    let spaceDown = false;
     image.addEventListener('keydown', (event) => {
       if (!image.hasAttribute('data-zoomable') || (event.key !== 'Enter' && event.key !== ' ')) return;
+      // Space would scroll the page.
+      event.preventDefault();
+      if (event.key === ' ') spaceDown = true;
+      else open(image);
+    });
+    image.addEventListener('keyup', (event) => {
+      if (event.key !== ' ' || !spaceDown) return;
+      spaceDown = false;
+      if (!image.hasAttribute('data-zoomable')) return;
       event.preventDefault();
       open(image);
+    });
+    image.addEventListener('blur', () => {
+      spaceDown = false;
     });
   }
 }

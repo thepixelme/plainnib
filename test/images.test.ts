@@ -230,3 +230,168 @@ test(
     assert.doesNotMatch(html(build), /data-image-zoom/);
   },
 );
+
+// The browser script's zoom, taken from assets/app.js as written and run against a small stand-in
+// for the page. The stand-in's buttons act as Firefox's do: Space presses the focused button as
+// the key comes up, wherever it went down, and Enter as it goes down unless the page stopped it.
+
+interface KeyEvent {
+  key?: string;
+  target: FakeElement;
+  defaultPrevented: boolean;
+  preventDefault(): void;
+}
+
+/** The few parts of an element the zoom uses. */
+class FakeElement {
+  [property: string]: unknown;
+  parent?: FakeElement;
+  readonly children: FakeElement[] = [];
+  readonly attributes = new Map<string, string>();
+  readonly listeners = new Map<string, ((event: KeyEvent) => void)[]>();
+  readonly classList = { contains: () => false };
+  readonly tagName: string;
+  readonly page: FakePage;
+  open = false;
+  constructor(tagName: string, page: FakePage) {
+    this.tagName = tagName;
+    this.page = page;
+  }
+  addEventListener(type: string, listener: (event: KeyEvent) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  /** Sends an event to this element, then to each one around it. */
+  fire(type: string, key?: string): KeyEvent {
+    const event: KeyEvent = { key, target: this, defaultPrevented: false, preventDefault: () => (event.defaultPrevented = true) };
+    for (let at: FakeElement | undefined = this; at; at = at.parent) for (const listener of at.listeners.get(type) ?? []) listener(event);
+    return event;
+  }
+  append(...children: FakeElement[]) {
+    for (const child of children) child.parent = this;
+    this.children.push(...children);
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, value);
+  }
+  hasAttribute(name: string) {
+    return this.attributes.has(name);
+  }
+  removeAttribute(name: string) {
+    this.attributes.delete(name);
+  }
+  toggleAttribute(name: string, on: boolean) {
+    if (on) this.attributes.set(name, '');
+    else this.attributes.delete(name);
+  }
+  closest(tags: string): FakeElement | null {
+    for (let at: FakeElement | undefined = this; at; at = at.parent) if (tags.split(', ').includes(at.tagName)) return at;
+    return null;
+  }
+  querySelector(tag: string): FakeElement | null {
+    for (const child of this.children) {
+      const found = child.tagName === tag ? child : child.querySelector(tag);
+      if (found) return found;
+    }
+    return null;
+  }
+  getBoundingClientRect() {
+    return { width: 300, height: 150 };
+  }
+  showModal() {
+    this.open = true;
+    this.page.focus(this.querySelector('button'));
+  }
+  close() {
+    this.open = false;
+    this.fire('close');
+  }
+}
+
+class FakePage {
+  readonly body = new FakeElement('body', this);
+  readonly image = new FakeElement('img', this);
+  readonly elsewhere = new FakeElement('a', this);
+  focused: FakeElement | null = null;
+  constructor() {
+    Object.assign(this.image, { src: '/big.png', alt: 'A diagram', title: '', complete: true, naturalWidth: 1200, naturalHeight: 600 });
+    const root = { dataset: {} };
+    const document = {
+      documentElement: root,
+      body: this.body,
+      querySelectorAll: () => [this.image],
+      createElement: (tag: string) => new FakeElement(tag, this),
+    };
+    class ResizeObserver {
+      observe() {}
+    }
+    const source = readFileSync(new URL('../assets/app.js', import.meta.url), 'utf8');
+    const start = source.indexOf('\nfunction setupZoom(');
+    assert.notEqual(start, -1, 'app.js has a function setupZoom');
+    // A function at the top level of app.js ends at the first line that is only "}".
+    const setupZoom = source.slice(start, source.indexOf('\n}\n', start) + 2);
+    new Function('root', 'document', 'ResizeObserver', 'Element', `${setupZoom}\nsetupZoom();`)(root, document, ResizeObserver, FakeElement);
+    // Loaded, it is shown smaller than it is, so it can be zoomed.
+    this.image.fire('load');
+  }
+  get dialog(): FakeElement | undefined {
+    return this.body.children[0];
+  }
+  focus(element: FakeElement | null) {
+    if (this.focused !== element) this.focused?.fire('blur');
+    this.focused = element;
+  }
+  keyDown(key: string): KeyEvent | undefined {
+    const target = this.focused;
+    const event = target?.fire('keydown', key);
+    if (target?.tagName === 'button' && key === 'Enter' && !event?.defaultPrevented) target.fire('click');
+    return event;
+  }
+  keyUp(key: string): KeyEvent | undefined {
+    const target = this.focused;
+    const event = target?.fire('keyup', key);
+    if (target?.tagName === 'button' && key === ' ') target.fire('click');
+    return event;
+  }
+  press(key: string) {
+    this.keyDown(key);
+    this.keyUp(key);
+  }
+}
+
+test('a zoomable image opens with Enter or Space, and the same key press never closes it again', () => {
+  const page = new FakePage();
+  assert.equal(page.image.tabIndex, 0);
+  assert.equal(page.image.attributes.get('role'), 'button');
+
+  // Space opens it, and the key coming up doesn't press the close button.
+  page.focus(page.image);
+  assert.equal(page.keyDown(' ')?.defaultPrevented, true, 'Space going down does not scroll the page');
+  page.keyUp(' ');
+  const dialog = page.dialog;
+  assert.ok(dialog, 'Space opens it');
+  assert.equal(dialog.open, true, 'and it stays open');
+  assert.equal(page.focused, dialog.querySelector('button'), 'the close button has the focus');
+  assert.equal(dialog.querySelector('img')?.src, '/big.png');
+  // Space on the close button closes it, as on any button.
+  page.press(' ');
+  assert.equal(dialog.open, false);
+
+  // Enter opens it as the key goes down; the key coming up does nothing more.
+  page.focus(page.image);
+  page.press('Enter');
+  assert.equal(dialog.open, true, 'Enter opens it, and it stays open');
+  page.press('Enter');
+  assert.equal(dialog.open, false, 'Enter on the close button closes it');
+
+  // Space that went down on the image and came up elsewhere opens nothing.
+  page.focus(page.image);
+  page.keyDown(' ');
+  page.focus(page.elsewhere);
+  page.keyUp(' ');
+  page.focus(page.image);
+  page.keyUp(' ');
+  assert.equal(dialog.open, false);
+  // Other keys do nothing.
+  page.press('a');
+  assert.equal(dialog.open, false);
+});

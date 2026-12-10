@@ -20,8 +20,13 @@ const CAROL: Person = { name: 'Carol Diaz', email: 'carol@example.net' };
 // Someone whose name in git is an email address.
 const FRANK: Person = { name: 'frank@example.com', email: 'frank@example.com' };
 
+/** In a trailer straight under a message's first line. */
+const SECRET = 'secret.person@example.com';
 /** Every email address the repository holds, in commits, messages and `.mailmap`. None may reach the site. */
-const EMAILS = [ANN.email, BOB.email, CAROL.email, FRANK.email, 'dave@example.com', 'erin@example.com', 'grace@example.com', 'ann@example.com'];
+const EMAILS = [
+  ...[ANN.email, BOB.email, CAROL.email, FRANK.email, SECRET],
+  ...['dave@example.com', 'erin@example.com', 'grace@example.com', 'ann@example.com', 'bob@localhost', 'ops@intranet', 'root@10.0.0.1'],
+];
 
 let scratch: string;
 let repo: string;
@@ -105,6 +110,12 @@ before(async () => {
   );
   await put('notes.md', '# Notes\n\nTidied.\n');
   await commit(FRANK, 21, 'grace@example.com');
+  // Trailers straight under the first line, with no blank line: git's own subject joins them to it.
+  await put('team.md', '# Team\n');
+  await commit(ANN, 21, `Add the team page\nCo-authored-by: Secret Person <${SECRET}>\nReviewed-by: Bob <bob@localhost>`);
+  // Addresses without a dot and two letters after the @.
+  await put('team.md', '# Team\n\nAsk for access.\n');
+  await commit(BOB, 21, 'Mail ops@intranet or root@10.0.0.1 or <bob@localhost> for access, as @ann says');
   // A page made from an OpenAPI file.
   await put('api/pets.yaml', PETS_API);
   await commit(ANN, 22, 'Add the API');
@@ -223,8 +234,21 @@ test('email addresses are taken out and the rest is shown as text', async () => 
   });
   assert.equal(changes.length, 2);
   assert.equal(peopleOf(site, 'notes/index.html'), 'Ann Lee');
-  // The rest of the message is never read.
+  // The rest of the message is never shown.
   assert.doesNotMatch(text(site, 'notes/index.html'), /Erin|Co-authored-by|Signed-off-by|alert\(1\)<\/script>/);
+});
+
+test('only the first line of a message is shown, even with trailers straight under it, and no address of any shape', async () => {
+  const site = await build({ pageHistory: true });
+  assert.deepEqual(changesOf(site, 'team/index.html'), [
+    { day: day(21), subject: 'Mail or or for access, as @ann says', author: 'Robert Brown' },
+    { day: day(21), subject: 'Add the team page', author: 'Ann Lee' },
+  ]);
+  assert.doesNotMatch(text(site, 'team/index.html'), /Secret|Person|Co-authored-by|Reviewed-by|localhost|intranet|10\.0\.0\.1/);
+  // Nothing past the first line is kept.
+  const history = (await gitHistory(docs, false)).history.get('team.md');
+  assert.deepEqual(history?.changes.map((change) => change.subject), ['Mail or or for access, as @ann says', 'Add the team page']);
+  assert.doesNotMatch(JSON.stringify(history), /Secret|Reviewed|localhost/);
 });
 
 test('no email address reaches any file the build writes', async () => {
@@ -366,4 +390,12 @@ test('names and first lines lose anything shaped like an email address', () => {
   assert.equal(cleanText('ann@example.com'), '');
   assert.equal(cleanText('Bump @types/node@26.6.11 and plainnib@0.1.0 for @ann'), 'Bump @types/node@26.6.11 and plainnib@0.1.0 for @ann');
   assert.equal(cleanText('  Tabs\tand\u001b[31m colours  '), 'Tabs and[31m colours');
+  // Any word with an @ after its first character, unless it names a package's version.
+  assert.equal(cleanText('Mail ops@intranet or root@10.0.0.1 or ann.lee@ex.c0m or <bob@localhost> or a@b'), 'Mail or or or or');
+  assert.equal(cleanText('Thanks @ann, (@bob) and "@carol" but not @dave@example.com'), 'Thanks @ann, (@bob) and "@carol" but not');
+  assert.equal(
+    cleanText('Bump pkg@1.2.0, (@scope/pkg@^2.0.0-beta.1+build.5) and `tool@v3.1.4`.'),
+    'Bump pkg@1.2.0, (@scope/pkg@^2.0.0-beta.1+build.5) and `tool@v3.1.4`.',
+  );
+  assert.equal(cleanText('pkg@latest root@1.2.3.4 pkg@1.2.3x'), '');
 });
