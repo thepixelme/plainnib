@@ -13,11 +13,15 @@ npx plainnib build docs    # write the site to dist/
 ## What you get
 
 - A sidebar built from your folders, ordered with an optional `_meta.json`, with tabs for docs that have separate parts, and a table of contents on every page.
+- Headings with ids you choose, a table of contents inside the page, other files' content, sections or code regions included with `<include>`, and page addresses set with `slug`.
+- A frontmatter schema that checks each page's own fields and passes them to agents.
 - Tabs, cards, steps, accordions, callouts, file trees, type tables and JSON Schema views in `.mdx` pages, read without running any code, and GitHub's notes in any page.
-- Search that runs in the browser, with no server: `/` or Ctrl K, and a filter for each tab.
+- Search that runs in the browser, with no server: `/` or Ctrl K, and a filter for each tab. Large sites can answer searches from `serve` or a function instead, and fall back to the browser when that's not there.
 - Broken links and missing headings reported on every build with their line, `plainnib check` for links to other sites, and `--strict` for CI.
 - A home page layout, header links, a banner, a logo and an accent colour, all from settings.
-- "Last updated" dates from git.
+- "Last updated" dates and page history from git, edit links and a star count for GitHub, and feedback buttons that post to your own address or open a GitHub issue.
+- Image sizes read at build time, so pages don't jump as images load, and images shown smaller than they are open full size.
+- Preview tags for links shared on social sites, and a changelog layout with an RSS feed, which `plainnib releases` can fill from GitHub releases.
 - Code highlighted at build time with Shiki, in light and dark, with titles, line numbers, marked lines and words, a copy button, code tabs, and install commands for npm, pnpm, Yarn and Bun.
 - API reference pages made from an OpenAPI 3.0 or 3.1 file, with sample requests in curl, JavaScript and Python, and a "Try it" panel that sends each request from the reader's browser, with no proxy and nothing saved.
 - Reference pages for an MCP server's tools, from the list `plainnib tools` saves.
