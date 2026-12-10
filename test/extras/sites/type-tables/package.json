@@ -1,0 +1,5 @@
+{
+  "name": "plainnib-type-tables-test-site",
+  "private": true,
+  "description": "A package whose docs, in docs/, show type tables read from its source, in src/. TypeScript is found from test/extras/node_modules, as Node would find it from here."
+}

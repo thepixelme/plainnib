@@ -13,6 +13,7 @@ import { addVariantPages } from './content/variants.ts';
 import { accentWarnings } from './theme/colour.ts';
 import { buildFeed, feedPath } from './feed/rss.ts';
 import { llmsFiles, type LlmsPage } from './llms/index.ts';
+import { TypeFiles } from './markdown/auto-type-table.ts';
 import { changelogEntries } from './markdown/changelog.ts';
 import { resolveLink, type LinkTargets } from './markdown/links.ts';
 import { drawTitles, loadMath, MATH_CSS } from './markdown/math.ts';
@@ -351,6 +352,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const renderer = options.renderer ?? new MarkdownRenderer();
   // TypeScript starts only when a page needs it, and is closed with the renderer below.
   const typescript = options.typescript ?? new TypeScriptService(root);
+  // The TypeScript files `<AutoTypeTable>`s read, each read once in the build.
+  const typeFiles = new TypeFiles(root, config.typeSources);
   const pages: PageInfo[] = [];
   const llmsPages: LlmsPage[] = [];
   const searchDocs: SearchDoc[] = [];
@@ -385,7 +388,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       const fromPage: string[] = [];
       // A copy's content is its original's, so the words plainnib adds to it, such as a callout's label, are too.
       const contentLanguage = copy && languages ? languages.default : page.language;
-      const renderOptions = { codeCopy: config.codeCopy, files: dataFiles, apis, language: contentLanguage, text: textIn(contentLanguage), math, mermaid: config.mermaid, typescript };
+      const renderOptions = { codeCopy: config.codeCopy, files: dataFiles, apis, language: contentLanguage, text: textIn(contentLanguage), math, mermaid: config.mermaid, typescript, typeFiles };
       const rendered = await renderer
         .render(page, pageTargets, (message) => fromPage.push(message), renderOptions)
         .catch((error: unknown) => {
@@ -487,6 +490,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     }
   } finally {
     // TypeScript is closed with the build, unless it was given to the build to keep.
+    typeFiles.close();
     if (!options.typescript) typescript.close();
     if (!options.renderer) await renderer.dispose();
   }

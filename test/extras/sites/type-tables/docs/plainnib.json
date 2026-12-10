@@ -1,0 +1,5 @@
+{
+  "title": "Type tables test",
+  "url": "https://example.com/docs/",
+  "typeSources": ["../src"]
+}

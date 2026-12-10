@@ -1,5 +1,6 @@
+import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join, posix } from 'node:path';
+import { isAbsolute, join, posix, resolve } from 'node:path';
 import { encodePath, isScriptUrl } from './util.ts';
 
 export const CONFIG_FILE = 'plainnib.json';
@@ -90,6 +91,11 @@ export interface SiteConfig {
    * Needs `url`, and the `takumi-js` package, which the site installs. Default: off.
    */
   socialImages?: SocialImagesSetting;
+  /**
+   * Folders besides the content folder whose TypeScript files `<AutoTypeTable>` may read, such as a
+   * package's own source: `["../src"]`. Written relative to the settings file, as in it. Default: none.
+   */
+  typeSources: string[];
 }
 
 /** The `socialImages` setting: `true`, or `{"font": …}`. */
@@ -220,6 +226,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     search: readSearch(input.search),
     openapi: readOpenApi(input.openapi),
     ...readFrontmatter(input.frontmatter),
+    typeSources: readTypeSources(input.typeSources, folder),
   };
   const i18n = readI18n(input.i18n);
   if (i18n) config.i18n = i18n;
@@ -331,6 +338,41 @@ function readFrontmatter(value: unknown): Pick<SiteConfig, 'frontmatter'> {
   if (typeof value === 'string' && value.trim() !== '') return { frontmatter: value.trim() };
   if (isObject(value)) return { frontmatter: value };
   throw new Error(`${CONFIG_FILE}: "frontmatter" must be the path of a JSON Schema file in the content folder, such as "frontmatter.schema.json", or a schema written as an object.`);
+}
+
+const TYPE_SOURCES_EXAMPLE = '["../src"]';
+
+/**
+ * Reads `typeSources`: a list of folders, written relative to the settings file, each of which must
+ * be there. `<AutoTypeTable>` reads TypeScript files in them, besides those in the content folder,
+ * under the same rules (see src/markdown/auto-type-table.ts).
+ */
+function readTypeSources(value: unknown, folder: string): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string' && item.trim() !== '')) {
+    throw new Error(
+      `${CONFIG_FILE}: "typeSources" must be a list of folders that <AutoTypeTable> may read TypeScript files from, ` +
+        `written relative to ${CONFIG_FILE}, such as ${TYPE_SOURCES_EXAMPLE}.`,
+    );
+  }
+  return (value as string[]).map((item) => {
+    const written = item.trim();
+    if (/^[a-z][a-z\d+.-]*:/i.test(written) || written.startsWith('/') || written.startsWith('\\') || isAbsolute(written)) {
+      throw new Error(
+        `${CONFIG_FILE}: "typeSources" has ${JSON.stringify(item)}, which isn't written relative to ${CONFIG_FILE}. ` +
+          `Write each folder from there, such as ${TYPE_SOURCES_EXAMPLE}, so the site builds on any computer.`,
+      );
+    }
+    const full = resolve(folder, written);
+    let isFolder: boolean;
+    try {
+      isFolder = statSync(full).isDirectory();
+    } catch {
+      throw new Error(`${CONFIG_FILE}: "typeSources" has ${JSON.stringify(item)}, but there is no folder ${full}.`);
+    }
+    if (!isFolder) throw new Error(`${CONFIG_FILE}: "typeSources" has ${JSON.stringify(item)}, but ${full} is a file. Name the folder it is in.`);
+    return written;
+  });
 }
 
 const GITHUB_KEYS = ['repo', 'branch', 'folder', 'edit', 'stars'];
