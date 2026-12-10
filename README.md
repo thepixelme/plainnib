@@ -23,8 +23,9 @@ npx plainnib build docs    # write the site to dist/
 - A home page layout, header links, a banner, a logo and an accent colour, all from settings.
 - "Last updated" dates and page history from git, edit links and a star count for GitHub, and feedback buttons that post to your own address or open a GitHub issue.
 - Image sizes read at build time, so pages don't jump as images load, and images shown smaller than they are open full size.
-- Preview tags for links shared on social sites, and a changelog layout with an RSS feed, which `plainnib releases` can fill from GitHub releases.
+- Preview tags for links shared on social sites, with a picture drawn for each page at build time by Takumi, and a changelog layout with an RSS feed, which `plainnib releases` can fill from GitHub releases.
 - Code highlighted at build time with Shiki, in light and dark, with titles, line numbers, marked lines and words, a copy button, code tabs, and install commands for npm, pnpm, Yarn and Bun.
+- Math written in TeX between dollar signs, drawn at build time as MathML by Temml, and Mermaid diagrams drawn in the reader's browser, in light and dark. These and the drawn preview pictures each use a package that a site installs only when it turns the feature on.
 - API reference pages made from an OpenAPI 3.0 or 3.1 file, with sample requests in curl, JavaScript and Python, and a "Try it" panel that sends each request from the reader's browser, with no proxy and nothing saved.
 - Reference pages for an MCP server's tools, from the list `plainnib tools` saves.
 - Dark mode, and a layout that works on a phone.

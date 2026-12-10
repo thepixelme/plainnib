@@ -1,6 +1,6 @@
 ---
 title: Home page and look
-description: A landing page, header links, a banner, a logo, an accent colour and link previews.
+description: A landing page, header links, a banner, a logo, an accent colour, and link previews with a picture drawn for each page.
 ---
 
 ## A landing page
@@ -93,6 +93,86 @@ image: ./install-preview.png
 - The site's `image` is a file in the content folder, written relative to it, or a full `https://` address.
 - A page's `image` is a file written relative to the page, or from the content folder's top when it starts with `/`, or a full `https://` address. A page without one uses the site's.
 - A file that isn't there is a warning, and the page uses the site's picture. Any other kind of address, such as `http://` or `data:`, stops the build.
-- API reference pages use the site's picture.
+- API reference pages use the site's picture, or [one drawn for them](#pictures-drawn-for-each-page).
 
 The page's address, the site's name and the picture need full addresses, so they are only written when `url` is set. Without it, pages get their title and description tags only. A page with a picture is shown as a large card, and one without as a small one. The description is the page's, or else the site's.
+
+## Pictures drawn for each page
+
+With `socialImages`, the build draws a picture for each page that has no `image` of its own, so a link to any page is shared as a large card showing that page's title.
+
+```json title="plainnib.json"
+{ "url": "https://docs.example.com/", "socialImages": true }
+```
+
+The pictures are drawn by [Takumi](https://takumi.kane.tw/docs/), which you install in your project:
+
+```bash
+npm i -D takumi-js
+```
+
+plainnib doesn't install Takumi itself, so sites without these pictures download nothing for it. Without Takumi, or with too old a version, the build stops and says what to run. See [Optional packages](../reference/settings.md#optional-packages).
+
+The pictures need `url`, as the other preview tags do. Without it, the build warns and draws none.
+
+### What a picture shows
+
+Each picture is a PNG of 1200 × 630 pixels, the size chat apps and social sites show largest. On a white background, it has a band of the accent colour along the top. Below the band are the logo and the site's title, in the accent colour, and at the foot, the page's title in large bold letters, with its description below in grey.
+
+- A long title is drawn smaller, and a title too long for three lines ends in "…". So does a description too long for two.
+- A page without a description shows the site's.
+- On a page whose title is the site's, as the home page's often is, the title is shown once.
+- A page made for each value of a [`[name]` folder](page-variants.md) names its value: "Install (Astro)".
+- The pictures are light, so they use the light accent colour and the light logo.
+
+### Where they go
+
+Each picture is at `/_plainnib/og/`, then the page's address, then `.png`:
+
+| Page | Picture |
+|---|---|
+| `/` | `/_plainnib/og/index.png` |
+| `/guides/` | `/_plainnib/og/guides.png` |
+| `/guides/setup/` | `/_plainnib/og/guides/setup.png` |
+| `/vi/guides/setup/` | `/_plainnib/og/vi/guides/setup.png` |
+
+- Each translation, each page made for a value, and each API reference page has its own picture. A page not translated yet uses its original's.
+- The page's tags point at its picture, with its size and a text for those who can't see it: the page's title, then `|` and the site's title, such as "Set up | My Project".
+- A page with an `image` of its own keeps it, and none is drawn for it.
+- The site's `image` is used only where no picture is drawn: in `dev`, and on a page whose own `image` file is missing.
+
+### Fonts for other scripts
+
+Takumi's own font draws Latin letters, but not other scripts, such as Japanese, nor some of the accented letters Vietnamese uses. Name a font file that has them:
+
+```json title="plainnib.json"
+{ "socialImages": { "font": "fonts/NotoSansJP.ttf" } }
+```
+
+Or several, which are tried in order, then Takumi's own:
+
+```json
+{ "socialImages": { "font": ["fonts/NotoSans.ttf", "fonts/NotoSansJP.ttf"] } }
+```
+
+- Paths are written relative to the content folder, and the files must be inside it. A path that leaves it, starts with `/`, goes through `node_modules` or a name starting with `.`, or is a web address stops the build, and so does a file that isn't there or that Takumi can't read as a font.
+- A font file can be up to 64 MB.
+- The font files are for drawing the pictures only. They aren't copied into the site, since a font's licence may not allow serving it.
+
+A character that no font has is drawn as a box. The build warns once for each page that has some, and once for the site's title, naming up to 12 of them:
+
+```text
+warning: guides/setup.vi.md: the preview picture of /vi/guides/setup/ has characters that no font draws, so they show as boxes: "ướẫđặửứụếốổả" and 2 more. Add a font file that has them to "socialImages" in plainnib.json, such as {"font": "fonts/NotoSans.ttf"}.
+```
+
+### The logo
+
+The pictures show the site's `logo`, the light one when there are two, if it is a file in the content folder.
+
+- PNG, JPEG, WebP, GIF and SVG files can be drawn. A logo in another format, such as AVIF, is left out of the pictures, with a note.
+- A logo at a web address is left out, with a note, since the build fetches nothing.
+- A logo larger than 8 MB is left out, with a note, and one that isn't a file in the content folder with a warning.
+
+### Only when building
+
+`plainnib build` draws the pictures while it writes the site, a few at a time. They add about 0.4 seconds for 1,000 pages on a fast Mac. `plainnib dev` draws none, so its reloads stay fast, and its pages use the site's `image` or their own.

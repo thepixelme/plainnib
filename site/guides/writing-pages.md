@@ -138,6 +138,8 @@ const answer: number = 42;
 
 Shiki knows over 200 languages. A language it doesn't know is shown as plain text.
 
+Two languages are drawn instead, when their setting is on: `math` blocks as [math](math.md), and `mermaid` blocks as [diagrams](diagrams.md).
+
 Everything below works in `.md` and `.mdx` pages alike.
 
 ### Titles and line numbers
