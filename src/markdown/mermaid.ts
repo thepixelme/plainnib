@@ -1,6 +1,6 @@
-import { access, readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { findExtra, MERMAID } from '../extras.ts';
+import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
+import { findExtra, MERMAID, type FoundExtra } from '../extras.ts';
 import type { Text } from '../theme/text.ts';
 import { ASSETS_DIR, esc } from '../util.ts';
 import type { MdNode } from './nodes.ts';
@@ -41,10 +41,10 @@ export interface MermaidFiles {
 }
 
 /**
- * Finds Mermaid for a site with `"mermaid": true`, from the folder holding its settings, and lists
- * the files to copy: our script and stylesheet, Mermaid's entry, its chunks but the ELK layout's,
- * and its licence. Without Mermaid, or with too old a version, the build stops and says how to
- * install it.
+ * Finds Mermaid for a site with `"mermaid": true`, from the site's project (see src/extras.ts), and
+ * lists the files to copy: our script and stylesheet, Mermaid's entry, its chunks but the ELK
+ * layout's, and its licence. Without Mermaid, or with a version plainnib doesn't work with, the
+ * build stops and says how to install it.
  */
 export async function loadMermaid(folder: string): Promise<MermaidFiles> {
   const found = findExtra(MERMAID, { feature: 'Diagrams', setting: '"mermaid": true', folder });
@@ -52,27 +52,54 @@ export async function loadMermaid(folder: string): Promise<MermaidFiles> {
   const chunks = join(dist, ...CHUNKS);
   let names: string[];
   try {
-    await access(join(dist, ENTRY));
+    await lstat(join(dist, ENTRY));
     names = (await readdir(chunks)).filter((name) => name.endsWith('.mjs')).sort();
   } catch {
     throw new Error(`mermaid ${found.version} in ${found.folder} lacks dist/${ENTRY} or dist/${CHUNKS.join('/')}/, its browser build, which pages with diagrams load. Install it again, or another version.`);
   }
+  // npm and pnpm may install the package as a link to its folder, so its files are kept inside that folder's real path.
+  const home = await realpath(found.folder);
+  const inside = (file: string) => packageFile(found, home, file);
   // The ELK layout's chunk is found by what it holds, so a version that names it otherwise still leaves it out.
-  const kept: string[] = [];
+  const kept: { name: string; source: string }[] = [];
   for (const name of names) {
-    if (!(await readFile(join(chunks, name), 'latin1')).includes(ELK_CODE)) kept.push(name);
+    const source = await inside(join(chunks, name));
+    if (!(await readFile(source, 'latin1')).includes(ELK_CODE)) kept.push({ name, source });
   }
   const files = [
     { path: MERMAID_SCRIPT, source: join(ASSETS_DIR, 'mermaid.js') },
     { path: MERMAID_CSS, source: join(ASSETS_DIR, 'mermaid.css') },
-    { path: `${FOLDER}/${ENTRY}`, source: join(dist, ENTRY) },
-    ...kept.map((name) => ({ path: `${FOLDER}/${CHUNKS.join('/')}/${name}`, source: join(chunks, name) })),
+    { path: `${FOLDER}/${ENTRY}`, source: await inside(join(dist, ENTRY)) },
+    ...kept.map(({ name, source }) => ({ path: `${FOLDER}/${CHUNKS.join('/')}/${name}`, source })),
   ];
   for (const name of NOTICES) {
     const source = join(found.folder, name);
-    if (await access(source).then(() => true, () => false)) files.push({ path: `${FOLDER}/${name}`, source });
+    if (await lstat(source).then(() => true, () => false)) files.push({ path: `${FOLDER}/${name}`, source: await inside(source) });
   }
   return { version: found.version, files };
+}
+
+/**
+ * The real path of one of Mermaid's files, to copy into the site: a file inside the package's own
+ * folder, `home`, once links are followed. A link that leads out of it, or nowhere, and anything
+ * that isn't a file, stop the build, so the site can't serve a file from elsewhere on the computer.
+ */
+async function packageFile(found: FoundExtra, home: string, file: string): Promise<string> {
+  const name = relative(found.folder, file).split(sep).join('/');
+  const where = `mermaid ${found.version} in ${found.folder}`;
+  let real: string;
+  try {
+    real = await realpath(file);
+  } catch {
+    throw new Error(`${where}: ${name} is a link to a file that isn't there, so it can't be copied into the site. Install mermaid again.`);
+  }
+  if (real !== home && !real.startsWith(home + sep)) {
+    throw new Error(`${where}: ${name} is a link to ${real}, outside the package's folder, so it isn't copied into the site. Install mermaid again.`);
+  }
+  if (!(await stat(real)).isFile()) {
+    throw new Error(`${where}: ${name} isn't a file, so it can't be copied into the site. Install mermaid again.`);
+  }
+  return real;
 }
 
 /** What a diagram asks for that the site can't give it. */
@@ -111,7 +138,7 @@ export function findDiagrams(
  */
 export function elkRequest(code: string): string | undefined {
   const front = /^[ \t]*---[ \t]*\r?\n([^]*?)\r?\n[ \t]*---[ \t]*(?:\r?\n|$)/.exec(code);
-  const settings = [front?.[1] ?? '', ...[...code.matchAll(/%%\{([^]*?)\}%%/g)].map((match) => match[1] ?? '')];
+  const settings = [front?.[1] ?? '', ...directives(code)];
   for (const text of settings) {
     const found = /["']?\blayout["']?\s*:\s*["']?(elk(?:\.\w+)?)\b/.exec(text);
     if (found) return `layout: ${found[1]}`;
@@ -119,6 +146,22 @@ export function elkRequest(code: string): string | undefined {
   // The diagram's kind is the first word after the frontmatter, `%%` lines and blank lines.
   const rest = (front ? code.slice(front[0].length) : code).replace(/%%[^\n]*/g, '');
   return /^\s*flowchart-elk\b/.test(rest) ? 'flowchart-elk' : undefined;
+}
+
+/**
+ * What each `%%{…}%%` holds, which may span lines, read in one pass: each search starts where the
+ * last ended, and once no `}%%` follows, no later `%%{` can be closed either. A search from every
+ * unclosed `%%{` to the end would take time growing with the square of the diagram's size.
+ */
+function directives(code: string): string[] {
+  const found: string[] = [];
+  for (let start = code.indexOf('%%{'); start !== -1; ) {
+    const end = code.indexOf('}%%', start + 3);
+    if (end === -1) break;
+    found.push(code.slice(start + 3, end));
+    start = code.indexOf('%%{', end + 3);
+  }
+  return found;
 }
 
 /**

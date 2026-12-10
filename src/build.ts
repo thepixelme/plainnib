@@ -113,6 +113,14 @@ export interface BuildOptions {
   dev?: boolean;
   /** Reuse a renderer between builds (keeps code highlighting warm in `dev`). */
   renderer?: MarkdownRenderer;
+  /**
+   * With `socialImages`, what is done about the preview pictures, which takumi-js draws. `draw`,
+   * the default, as `build` does: takumi-js must be installed, and the pictures are drawn as the
+   * site is written. `check`, as `check` does: takumi-js is used only when it is installed, for its
+   * warnings about characters no font draws. `skip`, as the MCP server does, and `dev` always:
+   * takumi-js isn't looked for, and no picture is made.
+   */
+  pictures?: 'draw' | 'check' | 'skip';
 }
 
 const MINISEARCH_FILE = fileURLToPath(import.meta.resolve('minisearch'));
@@ -143,7 +151,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   addVariantPages(content);
   const warnings = content.warnings;
   // The words plainnib writes into pages, in each language.
-  const textIn = readSiteText(config.i18n, dataFiles, (message) => warnings.push(message));
+  const textIn = readSiteText(config.i18n, dataFiles, (message) => warnings.push(message), config);
   const apis = new OpenApiFiles(dataFiles, config.openapi, (message) => warnings.push(message));
   // API pages are made before the sidebar, so they take their place in it like written pages.
   addApiPages(content, config.openapi, apis);
@@ -306,9 +314,10 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     };
   };
   const pictureOf = previewPictures(config, urls, targets.assets, (message) => warnings.push(message), assetPaths);
-  // Preview pictures are drawn by `build`, not `dev`, which keeps its rebuilds fast.
+  // Preview pictures are drawn by `build`, not `dev`, which keeps its rebuilds fast, nor `check` or the MCP server, which write no site.
+  const pictures = options.dev ? 'skip' : (options.pictures ?? 'draw');
   const social =
-    config.socialImages && !options.dev
+    config.socialImages && pictures !== 'skip'
       ? await loadSocialImages({
           config,
           setting: config.socialImages,
@@ -319,6 +328,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
           assetPaths,
           warn: (message) => warnings.push(message),
           note: (message) => notes.push(message),
+          ifInstalled: pictures === 'check',
         })
       : undefined;
   const editLink = await editLinks(root, config.github, (message) => warnings.push(message));

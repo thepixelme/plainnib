@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { buildSite, writeSite, type SiteBuild } from '../src/build.ts';
 import { loadConfig } from '../src/config.ts';
+import { openSource } from '../src/mcp/source.ts';
 
 /*
  * Generated preview pictures without Takumi: the setting, finding the package, the tags and the
@@ -12,6 +14,7 @@ import { loadConfig } from '../src/config.ts';
  * itself are in test/extras/, run by `npm run test:extras`.
  */
 
+const CLI = new URL('../src/cli/main.ts', import.meta.url).pathname;
 let scratch: string;
 before(async () => {
   scratch = await mkdtemp(join(tmpdir(), 'plainnib-social-images-'));
@@ -34,8 +37,10 @@ async function folder(files: Record<string, string>): Promise<string> {
  * starting `FONT:`, then the characters they draw; its own font draws Latin-1 and a few marks. Its
  * pictures are a PNG's first bytes, holding the size, then the HTML drawn, so tests can read both.
  * A picture whose bytes start `BAD` can't be drawn. It counts how many pictures it draws at once.
+ * The site's folder is its project, with a package.json, so the package is found there.
  */
 const STAND_IN = {
+  'package.json': '{"private": true}',
   'node_modules/takumi-js/package.json': JSON.stringify({
     name: 'takumi-js',
     version: '2.22.1',
@@ -122,20 +127,24 @@ test('"socialImages" is off by default, and takes true, false, or {"font": …} 
 });
 
 test('a missing or too old Takumi stops the build with a message naming the setting and the command', async () => {
-  const dir = await folder({ 'plainnib.json': settings(), 'index.md': '# Home\n' });
+  const dir = await folder({ 'package.json': '{}', 'plainnib.json': settings(), 'index.md': '# Home\n' });
   await assert.rejects(buildSite(dir), {
-    message: `Drawing preview pictures needs the package takumi-js 2.22.0 or newer, because plainnib.json has "socialImages": true, but it isn't installed: it was looked for from ${dir} and from plainnib's own folder. To install it, run this in the site's folder: npm i -D takumi-js@^2.22.1`,
+    message:
+      `Drawing preview pictures needs the package takumi-js 2.22.0 or a newer 2.x, because plainnib.json has "socialImages": true, but it isn't installed: ` +
+      `it was looked for from ${dir}, which holds the site's package.json, and beside plainnib. To install it, run this in ${dir}: npm i -D takumi-js@^2.22.1`,
   });
   const old = await folder({
+    'package.json': '{}',
     'plainnib.json': settings({ socialImages: { font: 'fonts/a.ttf' } }),
     'index.md': '# Home\n',
     'node_modules/takumi-js/package.json': '{"name": "takumi-js", "version": "2.21.3"}',
   });
   await assert.rejects(buildSite(old), {
-    message: `Drawing preview pictures needs the package takumi-js 2.22.0 or newer, because plainnib.json has "socialImages": {"font": …}, but the one found is 2.21.3, in ${join(old, 'node_modules', 'takumi-js')}. To update it, run this in the site's folder: npm i -D takumi-js@^2.22.1`,
+    message: `Drawing preview pictures needs the package takumi-js 2.22.0 or a newer 2.x, because plainnib.json has "socialImages": {"font": …}, but the one found is 2.21.3, in ${join(old, 'node_modules', 'takumi-js')}. To update it, run this in ${old}: npm i -D takumi-js@^2.22.1`,
   });
   // A package without takumi-js/node may be damaged.
   const damaged = await folder({
+    'package.json': '{}',
     'plainnib.json': settings(),
     'index.md': '# Home\n',
     'node_modules/takumi-js/package.json': '{"name": "takumi-js", "version": "2.22.1", "exports": {".": "./index.mjs"}}',
@@ -152,6 +161,7 @@ test('without "url", a warning says why, no pictures are made, and Takumi is nev
     'index.md': '# Home\n',
     'site.png': 'png',
     // Too old, so a build that looked would stop.
+    'package.json': '{}',
     'node_modules/takumi-js/package.json': '{"name": "takumi-js", "version": "1.0.0"}',
   });
   const site = await buildSite(dir);
@@ -319,6 +329,7 @@ test('dev makes no pictures and never looks for Takumi; its pages keep the other
     'index.md': '# Home\n',
     'site.png': 'png',
     'fonts/a.ttf': 'FONT:',
+    'package.json': '{}',
     'node_modules/takumi-js/package.json': '{"name": "takumi-js", "version": "1.0.0"}',
   });
   const site = await buildSite(dir, { dev: true });
@@ -327,6 +338,52 @@ test('dev makes no pictures and never looks for Takumi; its pages keep the other
   assert.equal(pictureOf(site, 'index.html'), 'https://docs.example.com/shop/site.png');
   // The fonts are left out of the site in dev too.
   assert.equal(site.files.has('fonts/a.ttf'), false);
+});
+
+test('check uses Takumi only when it is installed, for its warnings about fonts, and the MCP server never looks for it', async () => {
+  const page = { 'index.md': '# Café 日本\n' };
+  const boxes = `index.md: the preview picture of / has characters that no font draws, so they show as boxes: "日本". Add a font file that has them to "socialImages" in plainnib.json, such as {"font": "fonts/NotoSans.ttf"}.`;
+  // Without Takumi, or with one too old, `check` and the server go on, quietly, while `build` stops.
+  const none = await folder({ ...page, 'package.json': '{}', 'plainnib.json': settings() });
+  const old = await folder({ ...page, 'package.json': '{}', 'plainnib.json': settings(), 'node_modules/takumi-js/package.json': '{"name": "takumi-js", "version": "1.0.0"}' });
+  for (const dir of [none, old]) {
+    await assert.rejects(buildSite(dir), /Drawing preview pictures needs the package takumi-js/);
+    const checked = await buildSite(dir, { pictures: 'check' });
+    assert.deepEqual(checked.warnings, []);
+    assert.deepEqual(drawnFiles(checked), []);
+    const source = await openSource(dir);
+    assert.equal((await source.load()).site.pages.length, 1);
+  }
+  // With it, `check` warns as `build` does, and draws nothing until the site is written, which `check` never does.
+  const installed = await folder({ ...STAND_IN, ...page, 'plainnib.json': settings() });
+  const checked = await buildSite(installed, { pictures: 'check' });
+  assert.deepEqual(checked.warnings, [boxes]);
+  assert.deepEqual((await buildSite(installed)).warnings, [boxes]);
+  // `skip` never looks, even with it installed.
+  const skipped = await buildSite(installed, { pictures: 'skip' });
+  assert.deepEqual([skipped.warnings, drawnFiles(skipped)], [[], []]);
+  // The "url" warning is the build's own, so `check` gives it without Takumi.
+  const noUrl = await folder({ ...page, 'package.json': '{}', 'plainnib.json': JSON.stringify({ title: 'Docs', socialImages: true }) });
+  assert.match((await buildSite(noUrl, { pictures: 'check' })).warnings.join('\n'), /"socialImages", but link previews need full addresses/);
+});
+
+test('without Takumi, the check and mcp commands work, and only build stops', async () => {
+  const dir = await folder({ 'index.md': '# Home\n', 'package.json': '{}', 'plainnib.json': settings() });
+  const run = (args: string[]) =>
+    new Promise<{ code: number; output: string }>((done) => {
+      const child = execFile(process.execPath, [CLI, ...args], (error, stdout, stderr) => done({ code: error ? Number(error.code ?? 1) : 0, output: stdout + stderr }));
+      // The MCP server stops when its input ends.
+      child.stdin?.end();
+    });
+  const check = await run(['check', dir]);
+  assert.equal(check.code, 0, check.output);
+  assert.match(check.output, /1 page: 0 warnings/);
+  const mcp = await run(['mcp', dir]);
+  assert.equal(mcp.code, 0, mcp.output);
+  assert.match(mcp.output, /plainnib MCP server: 1 pages from /);
+  const build = await run(['build', dir, '--out', join(scratch, `dist-${++count}`)]);
+  assert.equal(build.code, 1);
+  assert.match(build.output, /error: Drawing preview pictures needs the package takumi-js 2\.22\.0 or a newer 2\.x/);
 });
 
 test('characters no font draws give one warning for each page that has them, and one for the site\'s title', async () => {
@@ -398,6 +455,7 @@ test('with "socialImages" off, nothing is drawn and the tags are as before', asy
     'site.png': 'png',
     'fonts/a.ttf': 'FONT:',
     // Too old, so a build that looked would stop.
+    'package.json': '{}',
     'node_modules/takumi-js/package.json': '{"name": "takumi-js", "version": "1.0.0"}',
   });
   const site = await buildSite(dir);

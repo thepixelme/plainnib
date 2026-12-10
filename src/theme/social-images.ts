@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { CONFIG_FILE, type SiteConfig, type SiteUrls, type SocialImagesSetting } from '../config.ts';
 import { slashed, type Page } from '../content/load.ts';
-import { findExtra, importExtraPath, TAKUMI } from '../extras.ts';
+import { findExtra, findExtraIfInstalled, importExtraPath, TAKUMI } from '../extras.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { esc } from '../util.ts';
 import type { PictureDetails } from './social.ts';
@@ -103,7 +103,7 @@ export interface SocialImagesOptions {
   config: SiteConfig;
   setting: SocialImagesSetting;
   urls: SiteUrls;
-  /** The content folder, holding the settings file, where Takumi is looked for first. */
+  /** The content folder, holding the settings file. Takumi is looked for from its project. */
   folder: string;
   files: DataFiles;
   /** The files of the content folder that are copied into the site, and those served at another path. */
@@ -111,12 +111,17 @@ export interface SocialImagesOptions {
   assetPaths?: Map<string, string>;
   warn: (message: string) => void;
   note: (message: string) => void;
+  /**
+   * Use takumi-js only if it is installed, as `check` does, which writes no pictures but warns
+   * about characters no font draws: without it, nothing, rather than stopping the build.
+   */
+  ifInstalled?: boolean;
 }
 
 /**
  * Loads Takumi and the fonts for a site with `socialImages`. Without `url`, a picture can't be
- * linked, so there are none, with a warning. Without Takumi, or with too old a version, the build
- * stops and says how to install it.
+ * linked, so there are none, with a warning. Without Takumi, or with a version plainnib doesn't
+ * work with, the build stops and says how to install it; with `ifInstalled`, there are none.
  */
 export async function loadSocialImages(options: SocialImagesOptions): Promise<SocialImages | undefined> {
   const { config, setting, urls, folder, files, warn, note } = options;
@@ -128,9 +133,18 @@ export async function loadSocialImages(options: SocialImagesOptions): Promise<So
     return undefined;
   }
   const written = setting.fonts.length > 0 ? '"socialImages": {"font": …}' : '"socialImages": true';
-  const found = findExtra(TAKUMI, { feature: 'Drawing preview pictures', setting: written, folder });
-  const module = (await importExtraPath(found, './node')) as { Renderer?: new () => TakumiRenderer };
+  const need = { feature: 'Drawing preview pictures', setting: written, folder };
+  const found = options.ifInstalled ? findExtraIfInstalled(TAKUMI, need) : findExtra(TAKUMI, need);
+  if (!found) return undefined;
+  let module: { Renderer?: new () => TakumiRenderer };
+  try {
+    module = (await importExtraPath(found, './node')) as typeof module;
+  } catch (error) {
+    if (options.ifInstalled) return undefined;
+    throw error;
+  }
   if (typeof module.Renderer !== 'function') {
+    if (options.ifInstalled) return undefined;
     throw new Error(`takumi-js ${found.version} in ${found.folder} has no Renderer in takumi-js/node, which plainnib uses to draw preview images.`);
   }
   const renderer = new module.Renderer();

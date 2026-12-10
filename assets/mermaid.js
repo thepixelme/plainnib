@@ -6,8 +6,9 @@
 //
 // Each diagram is written into the page as its code, which shows until the diagram is drawn, and
 // shows again, with a note, when Mermaid can't draw it. Without JavaScript the code is all there
-// is. Mermaid runs at its strict security level: diagram text can't add HTML or scripts, and a
-// click on a diagram runs nothing.
+// is. Mermaid runs at its strict security level: scripts and event handlers are taken out of a
+// diagram's labels, though harmless HTML such as <b> may stay, and a `click` line can't call a
+// function, though it may still link to an address.
 
 /**
  * The parts of Mermaid used.
@@ -124,7 +125,7 @@ async function draw(mermaid, diagram, theme) {
     drawing.className = 'diagram-drawing';
     diagram.append(drawing);
   }
-  // Mermaid's picture, cleaned by Mermaid at the strict level.
+  // Mermaid's picture, cleaned by Mermaid at the strict level: no scripts or event handlers.
   drawing.innerHTML = svg;
   // A title written on the code block stays above the diagram.
   const title = code?.querySelector('.code-title')?.textContent;

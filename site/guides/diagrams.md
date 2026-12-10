@@ -22,13 +22,13 @@ The reader sees, from left to right, a box for "Write Markdown", an arrow to a d
 { "mermaid": true }
 ```
 
-Then install Mermaid in your project:
+Then install Mermaid 12 in your project, the folder with the `package.json` that holds the content folder:
 
 ```bash
-npm i -D mermaid
+npm i -D mermaid@^12.4.1
 ```
 
-plainnib doesn't install Mermaid itself, so sites without diagrams download nothing for it. Without Mermaid, or with too old a version, the build stops and says what to run. See [Optional packages](../reference/settings.md#optional-packages).
+plainnib doesn't install Mermaid itself, so sites without diagrams download nothing for it. Without Mermaid, or with a version other than 12, the build stops and says what to run, and where. See [Optional packages](../reference/settings.md#optional-packages).
 
 ## Writing diagrams
 
@@ -51,11 +51,14 @@ When Mermaid can't read a diagram, or its files can't be loaded, the code block 
 
 > This diagram couldn't be drawn, so its source is shown.
 
-The browser's console says why. On a [translated](translations.md#every-string) site, `diagram.failed` gives the note in each language.
+The browser's console says why. On a [translated](translations.md#every-string) site, `diagram.failed` gives the note in each language. It is asked of each language only when `mermaid` is on.
 
 ## Security
 
-Mermaid draws at its strict security level: scripts in a diagram's text are taken out, and a `click` line can't call a function, so a diagram runs no code in the reader's browser.
+Mermaid draws at its strict security level, so a diagram runs no code in the reader's browser:
+
+- Scripts and event handlers, such as `onclick`, are taken out of a diagram's labels. Harmless HTML, such as `<b>`, may stay in them.
+- A `click` line can't call a function. It may still link to an address, such as `click A "https://example.com"`; an address that could run code, such as one starting with `javascript:`, is replaced with `about:blank`.
 
 ## The ELK layout
 

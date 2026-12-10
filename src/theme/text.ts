@@ -1,4 +1,4 @@
-import { CONFIG_FILE, type I18nSetting } from '../config.ts';
+import { CONFIG_FILE, type I18nSetting, type SiteConfig } from '../config.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { esc } from '../util.ts';
 
@@ -97,6 +97,28 @@ export type TextKey = keyof typeof ENGLISH;
 export type Text = Readonly<Record<TextKey, string>>;
 
 /**
+ * The strings only an optional feature shows, by the setting that turns it on. A language that
+ * lacks one is warned about only when its feature is on, so a translated site that doesn't use a
+ * feature needn't translate its strings, and a feature added later doesn't stop such a site's
+ * `--strict` build.
+ */
+export const FEATURE_TEXT = {
+  mermaid: ['diagram.failed'],
+} as const satisfies { [Setting in keyof SiteConfig]?: readonly TextKey[] };
+
+/** Which of the optional features with strings of their own are on, as the settings say. */
+export type TextFeatures = { readonly [Setting in keyof typeof FEATURE_TEXT]?: boolean };
+
+/** The strings a language is warned about lacking: every one but those of features that are off. */
+export function wantedKeys(features: TextFeatures): TextKey[] {
+  const off = new Set<TextKey>();
+  for (const [setting, keys] of Object.entries(FEATURE_TEXT) as [keyof typeof FEATURE_TEXT, readonly TextKey[]][]) {
+    if (!features[setting]) for (const key of keys) off.add(key);
+  }
+  return (Object.keys(ENGLISH) as TextKey[]).filter((key) => !off.has(key));
+}
+
+/**
  * The strings the browser scripts show, which a page carries for them when its language's differ
  * from English. assets/app.js holds the same keys, in English, for pages that carry none.
  */
@@ -169,13 +191,20 @@ type Given = Record<string, Record<string, string>>;
 /**
  * Reads the `text` part of the `i18n` setting, from the settings or the file it names, and returns
  * each language's strings. Warns once for each language that lacks strings, naming them, and for
- * each key or `{name}` that plainnib doesn't know, as those are likely typos. A setting or file
- * of the wrong shape stops the build.
+ * each key or `{name}` that plainnib doesn't know, as those are likely typos. The strings of an
+ * optional feature that `features` doesn't turn on aren't asked for. A setting or file of the wrong
+ * shape stops the build.
  */
-export function readSiteText(i18n: I18nSetting | undefined, files: DataFiles, warn: (message: string) => void): (language: string) => Text {
+export function readSiteText(
+  i18n: I18nSetting | undefined,
+  files: DataFiles,
+  warn: (message: string) => void,
+  features: TextFeatures = {},
+): (language: string) => Text {
   if (!i18n) return () => ENGLISH;
   const { given, where, at } = readGiven(i18n.text, files);
   const known = new Set(Object.keys(ENGLISH));
+  const wanted = wantedKeys(features);
   const quoted = (names: string[]) => names.map((name) => `"${name}"`).join(', ');
   for (const code of Object.keys(given)) {
     if (!i18n.languages.includes(code)) {
@@ -199,11 +228,11 @@ export function readSiteText(i18n: I18nSetting | undefined, files: DataFiles, wa
         warn(`${at(code, key)} has ${stray.map((name) => `{${name}}`).join(', ')}, which nothing fills in. ${can}`);
       }
     }
-    const missing = (Object.keys(ENGLISH) as TextKey[]).filter((key) => own[key] === undefined);
+    const missing = wanted.filter((key) => own[key] === undefined);
     if (!isEnglish(code) && missing.length > 0) {
       if (i18n.text === undefined) {
         warn(`${CONFIG_FILE}: "i18n" has no "text", so the pages in "${code}" show their buttons, labels and messages in English. Add "text" with the strings in each language, such as ${TEXT_EXAMPLE}, or the path of a file that holds them.`);
-      } else if (missing.length === known.size) {
+      } else if (missing.length === wanted.length) {
         warn(`${where} has no strings for "${code}", so its pages show their buttons, labels and messages in English. Add them, such as {"${code}": {"toc.title": "…"}}.`);
       } else {
         const one = missing.length === 1;

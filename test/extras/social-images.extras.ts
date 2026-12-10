@@ -7,9 +7,10 @@ import { after, before, test } from 'node:test';
 import { buildSite, writeSite, type SiteBuild } from '../../src/build.ts';
 
 /*
- * Preview pictures drawn by Takumi itself. The site is in test/extras/sites/social-images, so
- * plainnib finds Takumi as Node would from there: in test/extras/node_modules, installed by
- * `npm install` in test/extras. Run with `npm run test:extras`.
+ * Preview pictures drawn by Takumi itself. The site is in test/extras/sites/social-images, whose
+ * project is test/extras, the nearest folder above it with a package.json, so plainnib finds
+ * Takumi as Node would from there: in test/extras/node_modules, installed by `npm install` in
+ * test/extras. Run with `npm run test:extras`.
  *
  * Takumi's own font draws Latin text only. The Vietnamese and Japanese pictures are drawn again
  * with fonts that come with macOS, copied into a folder of the test's own and never into the
@@ -78,6 +79,8 @@ test('with only Takumi\'s font, the Vietnamese and Japanese pages each get a war
 test('with fonts that have their letters, the Vietnamese and Japanese pictures draw without a warning', { skip: !fontsThere && 'the macOS fonts the test uses are not on this computer' }, async () => {
   const folder = join(tmp, 'with-fonts');
   await cp(SITE, folder, { recursive: true });
+  // The copy is its own project, whose packages are the tests'.
+  await writeFile(join(folder, 'package.json'), '{"private": true}\n');
   await symlink(PACKAGES, join(folder, 'node_modules'));
   await mkdir(join(folder, 'fonts'));
   for (const [to, from] of Object.entries(SYSTEM_FONTS)) await copyFile(from, join(folder, to));

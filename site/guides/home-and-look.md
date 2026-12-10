@@ -105,13 +105,13 @@ With `socialImages`, the build draws a picture for each page that has no `image`
 { "url": "https://docs.example.com/", "socialImages": true }
 ```
 
-The pictures are drawn by [Takumi](https://takumi.kane.tw/docs/), which you install in your project:
+The pictures are drawn by [Takumi](https://takumi.kane.tw/docs/), version 2, which you install in your project, the folder with the `package.json` that holds the content folder:
 
 ```bash
-npm i -D takumi-js
+npm i -D takumi-js@^2.22.1
 ```
 
-plainnib doesn't install Takumi itself, so sites without these pictures download nothing for it. Without Takumi, or with too old a version, the build stops and says what to run. See [Optional packages](../reference/settings.md#optional-packages).
+plainnib doesn't install Takumi itself, so sites without these pictures download nothing for it. Without Takumi, or with a version older than 2.22.0 or newer than 2.x, `build` stops and says what to run, and where. `dev` and the MCP server don't need Takumi, and `check` uses it only when it is installed, to warn about characters no font draws. See [Optional packages](../reference/settings.md#optional-packages).
 
 The pictures need `url`, as the other preview tags do. Without it, the build warns and draws none.
 
