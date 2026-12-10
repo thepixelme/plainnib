@@ -247,7 +247,7 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
       const byPath = new Map(site.pages.map((page) => [page.path, page]));
       // With translations, only the pages in one language are searched: the default one unless another is asked for.
       const translated = isTranslated(site);
-      const hits = translated ? searchIn(docs, chosen, query, limit, section) : search.search(query, limit, section);
+      const hits = translated ? await searchIn(docs, chosen, query, limit, section) : search.search(query, limit, section);
       let languages = '';
       if (translated) {
         const missing = chosen.default ? '' : ' Pages not yet translated are searched in the default language only.';

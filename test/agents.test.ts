@@ -82,14 +82,14 @@ test('every section gets its own llms-full.txt, and llms.txt links to it', () =>
   );
 });
 
-test('pages.json names each section, and search.json is version 2 with the section of each part', () => {
+test('pages.json names each section, and search.json is version 3 with the section of each part', () => {
   const pages = JSON.parse(text(tabs, '_plainnib/pages.json')) as PagesFile;
   const orders = pages.pages.find((page) => page.path === 'help/orders');
   assert.equal(orders?.section, 'Help center');
   assert.equal(orders?.sectionName, 'help');
   assert.equal(pages.pages.find((page) => page.path === 'install')?.sectionName, '');
   const search = JSON.parse(text(tabs, '_plainnib/search.json')) as SearchFile;
-  assert.equal(search.version, 2);
+  assert.equal(search.version, 3);
   const index = loadSearchFile(search);
   assert.deepEqual(
     index.search('orders', 5, 'developers').map((hit) => hit.path),

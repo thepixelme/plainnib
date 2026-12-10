@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import type { PagesFile } from '../build.ts';
 import { createDocsMcpHandler, handleNodeRequest } from '../mcp/http.ts';
+import { languagesOf, searchIndexOf } from '../mcp/languages.ts';
 import { folderSource } from '../mcp/source.ts';
 import { createDocsSearchHandler } from '../search/server.ts';
 import { folderFiles, listen, serveStatic } from './static.ts';
@@ -47,8 +48,13 @@ export async function startServe(dir: string, options: ServeOptions): Promise<Ru
   const source = folderSource(root);
   const mcp = createDocsMcpHandler({ site: source, localOnly: local });
   const search = site.searchServer === true ? createDocsSearchHandler({ site: source }) : undefined;
-  // Read the index now, so the first search is as quick as the rest.
-  if (search) source.load().catch((error: Error) => log(`warning: search isn't available: ${error.message}`));
+  // Read each language's index now, so the first search is as quick as the rest.
+  if (search) {
+    source
+      .load()
+      .then((docs) => Promise.all(languagesOf(docs.site).map((language) => searchIndexOf(docs, language))))
+      .catch((error: Error) => log(`warning: search isn't available: ${error.message}`));
+  }
   const files = folderFiles(root);
 
   const server = createServer((req, res) => {

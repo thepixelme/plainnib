@@ -17,7 +17,7 @@ import { resolveLink, type LinkTargets } from './markdown/links.ts';
 import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown/render.ts';
 import { addApiPages, OpenApiFiles } from './openapi/site.ts';
 import { DataFiles } from './schema/files.ts';
-import { buildSearchFile, type SearchDoc } from './search/index.ts';
+import { buildSearchFile, searchFilePath, type SearchDoc } from './search/index.ts';
 import { notFoundHtml, renderPage, type LanguageVersion } from './theme/page.ts';
 import { previewPictures } from './theme/social.ts';
 import { readSiteText } from './theme/text.ts';
@@ -458,7 +458,12 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   generated('_plainnib/try-it.css', { source: join(ASSETS_DIR, 'try-it.css') });
   generated('_plainnib/try-it.js', { source: join(ASSETS_DIR, 'try-it.js') });
   generated('_plainnib/minisearch.js', { source: MINISEARCH_FILE });
-  generated('_plainnib/search.json', { data: JSON.stringify(buildSearchFile(searchDocs)) });
+  // Each language has its own search index, of its real translations: `search.json` for the default language, `search.vi.json` for Vietnamese.
+  const languageOfPage = new Map(pages.map((page) => [page.path, page.language]));
+  for (const code of codes) {
+    const docs = languages ? searchDocs.filter((doc) => languageOfPage.get(doc.path) === code) : searchDocs;
+    generated(searchFilePath(code === codes[0] ? undefined : code), { data: JSON.stringify(buildSearchFile(docs)) });
+  }
   const pagesFile: PagesFile = {
     version: 1,
     title: config.title,

@@ -1,5 +1,5 @@
 import type { LanguageInfo, PageInfo, PagesFile } from '../build.ts';
-import type { SearchHit } from '../search/index.ts';
+import type { SearchHit, SearchIndex } from '../search/index.ts';
 import type { LoadedDocs } from './source.ts';
 
 /*
@@ -110,15 +110,12 @@ export function translationsOf(site: PagesFile, page: PageInfo): LanguageInfo[] 
   return languagesOf(site).filter((language) => language.code !== languageOf(page) && pageIn(site, language, basePath));
 }
 
-/**
- * Searches the pages of one language. Every language shares one index today, so this asks it for
- * every match and keeps those on the language's pages in pages.json, then the first `limit`.
- * With an index per language, this is the one place to change.
- */
-export function searchIn(docs: LoadedDocs, language: LanguageInfo, query: string, limit: number, section?: string): SearchHit[] {
-  const paths = new Set(pagesIn(docs.site, language).map((page) => page.path));
-  return docs.search
-    .search(query, Number.MAX_SAFE_INTEGER, section)
-    .filter((hit) => paths.has(hit.path))
-    .slice(0, limit);
+/** The search index of a language's pages: `docs.search` for the default language; each other has its own. */
+export function searchIndexOf(docs: LoadedDocs, language: LanguageInfo): Promise<SearchIndex> {
+  return language.code === defaultLanguage(docs.site).code ? Promise.resolve(docs.search) : docs.languageSearch(language.code);
+}
+
+/** Searches the pages of one language, in the language's own index. */
+export async function searchIn(docs: LoadedDocs, language: LanguageInfo, query: string, limit: number, section?: string): Promise<SearchHit[]> {
+  return (await searchIndexOf(docs, language)).search(query, limit, section);
 }
