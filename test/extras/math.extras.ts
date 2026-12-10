@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -44,10 +44,10 @@ test('prices, escaped dollar signs and code keep their dollars', () => {
   assert.match(page, />\$HOME<\/span>.*>\$5<\/span>/);
 });
 
-test('a heading with math has an id without it, and shows the TeX in the table of contents', () => {
+test('a heading with math has an id without it, and its math is drawn in the table of contents', () => {
   const page = html('formulas/index.html');
   assert.match(page, /<h2 id="the-parameter">The <math><mi>α<\/mi><\/math> parameter<a class="anchor" href="#the-parameter"/);
-  assert.match(page, /<li class="depth-2"><a href="#the-parameter">The \\alpha parameter<\/a><\/li>/);
+  assert.match(page, /<li class="depth-2"><a href="#the-parameter">The <math><mi>α<\/mi><\/math> parameter<\/a><\/li>/);
 });
 
 test('a formula Temml cannot read is shown as code, with a warning naming the file and line', () => {
@@ -121,4 +121,41 @@ test('the Markdown copies, llms-full.txt and the MCP server keep the TeX as writ
   } finally {
     await handler.close();
   }
+});
+
+/** Builds a site of these files next to the Temml installed in test/extras. */
+async function buildWithTemml(files: Record<string, string>): Promise<SiteBuild> {
+  const dir = await mkdtemp(join(tmp, 'site-'));
+  await symlink(new URL('./node_modules/', import.meta.url).pathname, join(dir, 'node_modules'));
+  await writeFile(join(dir, 'plainnib.json'), '{"math": true}');
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(join(dir, path, '..'), { recursive: true });
+    await writeFile(join(dir, path), text);
+  }
+  return buildSite(dir);
+}
+
+test('a formula whose macros grow without end is stopped and shown as code, and the page stays small', async () => {
+  // 4 KB of TeX that Temml would draw as 20 MB of MathML, and 1.6 KB that copies its argument 2,500 times.
+  const grows = String.raw`\def\a{` + 'x'.repeat(2000) + '}' + String.raw`\a`.repeat(999);
+  const copies = String.raw`\def\b#1{` + '#1'.repeat(50) + String.raw`}\b{\b{` + 'y'.repeat(1500) + '}}';
+  const built = await buildWithTemml({ 'index.md': `# Home\n\n$${grows}$\n\n$${copies}$\n\nAnd $x^2$ is drawn.\n` });
+  assert.equal(built.warnings.length, 2, built.warnings.join('\n'));
+  for (const [i, line] of [[0, 3], [1, 5]] as const) {
+    assert.match(built.warnings[i] ?? '', new RegExp(`^index\\.md:${line}: the formula \\$\\\\def.*(?:needs more than \\d+ MB of memory|characters of MathML|nested too deeply)`));
+  }
+  const page = String(built.files.get('index.html')?.data);
+  assert.ok(page.length < 50_000, `the page is ${page.length} characters`);
+  assert.match(page, /<p>And <math><msup><mi>x<\/mi><mn[^>]*>2<\/mn><\/msup><\/math> is drawn\.<\/p>/);
+});
+
+test('\\eqref is shown as code with a warning, and a \\label keeps an id that no heading has', async () => {
+  const built = await buildWithTemml({ 'index.md': '# Home\n\n$$\n\\begin{equation}E = mc^2 \\label{energy}\\end{equation}\n$$\n\nAs $\\eqref{energy}$ shows.\n\n## Energy\n' });
+  assert.deepEqual(built.warnings, [
+    "index.md:7: the formula $\\eqref{energy}$ uses \\ref or \\eqref, which plainnib doesn't support: Temml fills those in only with a script that pages don't load. It is shown as code.",
+  ]);
+  const page = String(built.files.get('index.html')?.data);
+  assert.match(page, /<mtr id="energy-1">/);
+  assert.match(page, /<h2 id="energy">Energy/);
+  assert.match(page, /<p>As <code>\\eqref\{energy\}<\/code> shows\.<\/p>/);
 });

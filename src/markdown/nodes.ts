@@ -92,7 +92,7 @@ export interface NodeData {
   copyValue?: string;
   /** For a code file a page includes: where its words (`meta`) are written, which is the `<include>` tag. */
   wordsAt?: string;
-  /** Math (`lgMath` and `lgInlineMath` nodes, see `src/markdown/math-syntax.ts`). */
+  /** Math (`lgMath` and `lgInlineMath` nodes, see `src/markdown/math-syntax.ts`), and the HTML each is drawn as. */
   math?: MathFacts;
 }
 
@@ -121,7 +121,10 @@ export interface IncludeRequest {
 export interface TocHeading {
   depth: number;
   id: string;
+  /** Its words, with any math as its TeX. */
   text: string;
+  /** With math drawn in it, its words as HTML, with the math drawn. */
+  html?: string;
 }
 
 /** A field of a `<TypeTable>`, apart from its description. */

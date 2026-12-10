@@ -3,7 +3,7 @@
  * broken or hostile file can't stop a build or swell its pages: how deeply nested a value or a
  * schema is followed, how long a printed example may be, how large and how deeply nested the
  * files a page includes may be, and how much a page can include in all. Also how many pages
- * `[name]` folders can make.
+ * `[name]` folders can make, and how large math can grow.
  */
 
 /** The largest file a page can include, in bytes. */
@@ -27,6 +27,32 @@ export const MAX_INCLUDED_BYTES = 5 * 1024 * 1024;
 export const MAX_PAGE_VARIANTS = 1000;
 /** How many pages the files in `[name]` folders can make in all, in every language. */
 export const MAX_VARIANT_PAGES = 20_000;
+
+/*
+ * Math, drawn by Temml (see `src/markdown/math.ts`). Temml expands a formula's macros before
+ * drawing it, and a few lines of TeX can copy a long macro, or a macro's long argument, many
+ * times: a formula of 1.6 KB made 13.5 MB of MathML and took 860 MB of memory, using only 31
+ * expansions. Counting expansions can't stop that, so formulas are drawn in a thread whose memory
+ * is limited, and what they draw is limited too.
+ */
+
+/** The longest formula drawn, in characters of TeX. Real formulas stay within a few thousand. */
+export const MAX_MATH_TEX = 10_000;
+/**
+ * How many times one formula can expand a macro, Temml's `maxExpand`: Temml's own default, set
+ * here so that a new version can't raise it. Commands such as `\dots` and `\neq` are macros, so
+ * a long formula needs many: 2,000 characters of them needed 720.
+ */
+export const MAX_MATH_EXPANSIONS = 1000;
+/** The most MathML one formula can draw, in characters. A dense formula of 10,000 characters draws about 450,000. */
+export const MAX_MATH_HTML = 500_000;
+/** The most MathML one page can hold, in characters, counting all its formulas. */
+export const MAX_PAGE_MATH_HTML = 5_000_000;
+/**
+ * The memory the thread that draws math can use, in MB. Temml takes about 7 MB, and a dense
+ * formula of 10,000 characters about 10 MB more. A formula that needs more is shown as code.
+ */
+export const MATH_MEMORY_MB = 32;
 
 /** How many levels deep a value or a schema from a file is followed. Real files stay far below it. */
 export const MAX_NESTING = 64;

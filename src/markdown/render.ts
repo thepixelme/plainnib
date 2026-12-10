@@ -9,14 +9,14 @@ import type { Page } from '../content/load.ts';
 import type { OpenApiFiles } from '../openapi/site.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { ENGLISH, type Text } from '../theme/text.ts';
-import { createSlugger, isScriptUrl } from '../util.ts';
+import { createSlugger, esc, isScriptUrl } from '../util.ts';
 import { changelogTimeline } from './changelog.ts';
 import type { SourceEdit } from './headings.ts';
 import { CodeHighlighter } from './highlight.ts';
 import { sizeImages } from './images.ts';
 import { followLead, PageSources, type Source } from './include.ts';
 import { isAddressAttribute, resolveLink, rewriteHtmlLinks, type LinkTargets, type ResolvedLink } from './links.ts';
-import { drawMath, type MathDrawer } from './math.ts';
+import { drawMath, headingHtml, type MathDrawer } from './math.ts';
 import { mathAsText, mathSyntax, mathToMarkdown } from './math-syntax.ts';
 import { diagramHtml, findDiagrams } from './mermaid.ts';
 import { componentsToHtml, componentsToMarkdown, markAlerts, parseMdx } from './mdx.ts';
@@ -94,6 +94,8 @@ const TO_MARKDOWN: ToMarkdownOptions = {
   rule: '-',
   listItemIndent: 'one',
 };
+/** With math, a dollar sign in text is written `\$`, so that the copy reads back as text what was text. */
+const TO_MARKDOWN_MATH: ToMarkdownOptions = { ...TO_MARKDOWN, unsafe: [{ character: '$', inConstruct: 'phrasing' }] };
 
 /**
  * Writes Markdown made of text and links, such as a page's title as a heading, with any markup in
@@ -158,6 +160,8 @@ export class MarkdownRenderer {
     const placeOf = (node: MdNode) => sources.placeOf(node);
     const slug = createSlugger();
     const toc: TocHeading[] = [];
+    /** The heading of each entry in the table of contents, whose math is drawn with the page's. */
+    const tocHeadings: MdNode[] = [];
     const ids = new Set<string>();
     const code: MdNode[] = [];
     const inlineTocs: MdNode[] = [];
@@ -176,8 +180,12 @@ export class MarkdownRenderer {
           while (idsByHand.has(id)) id = slug(idText);
         }
         ids.add(id);
-        // Math is left out of the id, and shown in the table of contents as its TeX.
-        if ((node.depth === 2 || node.depth === 3) && node.data?.tocMark !== 'hide') toc.push({ depth: node.depth, id, text: mdText(node, true) });
+        // Math is left out of the id. The table of contents has the TeX, and once the math is drawn, the math.
+        if ((node.depth === 2 || node.depth === 3) && node.data?.tocMark !== 'hide') {
+          toc.push({ depth: node.depth, id, text: mdText(node, true) });
+          // A heading shown only there leaves the page, so a copy of it is drawn.
+          tocHeadings.push(node.data?.tocMark === 'only' && math ? structuredClone(node) : node);
+        }
         if (node.data?.tocMark === 'only') {
           // Shown only in the table of contents: an empty anchor keeps its place in the page, and the copy and search leave it out.
           node.type = 'lgElement';
@@ -230,17 +238,30 @@ export class MarkdownRenderer {
     markAlerts(tree, strings);
     // Search reads the page as its Markdown copy has it: tabs labelled, titles on their own line.
     const copy = structuredClone(tree);
-    componentsToMarkdown(copy, (node) => this.#fragment(node), strings);
+    componentsToMarkdown(copy, (node) => this.#fragment(node, math), strings);
     const sections = splitSections(copy);
-    const body = mdx ? toMarkdown(copy as never, TO_MARKDOWN) : this.#copyOf(sources.root);
+    const body = mdx ? toMarkdown(copy as never, math ? TO_MARKDOWN_MATH : TO_MARKDOWN) : this.#copyOf(sources.root);
     // The title and lead are written as text, with any markup escaped: a made page's come from another file, such as an API's tag names.
+    // A title's math is drawn, so it stays math; the lead is text.
     const title = writeMarkdown({ type: 'heading', depth: 1, children: [words(page.title)] });
-    const lead = page.description ? `${writeMarkdown({ type: 'blockquote', children: [{ type: 'paragraph', children: [words(page.description)] }] })}\n\n` : '';
+    const lead = page.description
+      ? `${toMarkdown({ type: 'blockquote', children: [{ type: 'paragraph', children: [words(page.description)] }] } as never, math ? TO_MARKDOWN_MATH : TO_MARKDOWN).trim()}\n\n`
+      : '';
     const markdown = `${title}\n\n${lead}${body.trim()}\n`;
     // Math becomes MathML once the copy and search, which leave it as written and out, have their own.
     let left = code;
     let hasMath = false;
-    if (options.math) ({ used: hasMath, code: left } = drawMath(tree, code, options.math, { warn, placeOf }));
+    if (options.math) {
+      // Ids that `\label` gives move past the headings' and those set by hand.
+      const taken = new Set([...ids, ...idsByHand.keys()]);
+      const shownOnlyInToc = tocHeadings.filter((node) => node.data?.tocMark === 'only');
+      const drawn = await drawMath({ type: 'root', children: [tree, ...shownOnlyInToc] }, code, options.math, { warn, placeOf, ids: taken });
+      ({ used: hasMath, code: left } = drawn);
+      toc.forEach((entry, i) => {
+        const html = headingHtml(tocHeadings[i] as MdNode);
+        if (html !== undefined) entry.html = html;
+      });
+    }
     // Images get their files' sizes, and load as they come near. The Markdown copy stays as written.
     sizeImages(tree, { files: options.files, warn, placeOf });
     componentsToHtml(tree, strings);
@@ -307,10 +328,22 @@ export class MarkdownRenderer {
     return followLead(toMarkdown(root as never, TO_MARKDOWN).trimEnd(), body, start);
   }
 
-  /** One element as HTML, for kept HTML tags in an MDX page's Markdown copy. */
-  #fragment(node: MdNode): string {
-    const hast = this.#html.runSync({ type: 'root', children: [node] } as never);
-    return this.#html.stringify(hast);
+  /**
+   * One element as HTML, for kept HTML tags in an MDX page's Markdown copy. With `dollars`, for a
+   * site with math, a dollar sign in its text is written `&#36;`, so that the copy reads it as text.
+   */
+  #fragment(node: MdNode, dollars = false): string {
+    const hast = this.#html.runSync({ type: 'root', children: [node] } as never) as unknown as HastNode;
+    if (dollars) {
+      walk(hast, (child) => {
+        child.children = child.children?.map((inner) =>
+          inner.type === 'text' && inner.value?.includes('$') && !(inner as { data?: { math?: boolean } }).data?.math
+            ? { type: 'raw', value: esc(inner.value).replaceAll('$', '&#36;') }
+            : inner,
+        );
+      });
+    }
+    return this.#html.stringify(hast as never);
   }
 
   async dispose(): Promise<void> {
@@ -318,8 +351,8 @@ export class MarkdownRenderer {
   }
 }
 
-/** Math as the text it is written in, for remark-rehype. */
-const mathText = (_state: unknown, node: MdNode) => ({ type: 'text', value: mathAsText(node) });
+/** Math as the text it is written in, for remark-rehype, marked as math. */
+const mathText = (_state: unknown, node: MdNode) => ({ type: 'text', value: mathAsText(node), data: { math: true } });
 
 /** Finds where a link's URL sits in the source, so the Markdown copy can swap just that part. */
 function urlEdit(node: MdNode, body: string, replacement: string): SourceEdit | undefined {
