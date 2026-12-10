@@ -1,4 +1,5 @@
-import { resolve } from 'node:path';
+import { statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { findExtra, importExtraPath, projectFolder, TYPESCRIPT, type FoundExtra } from '../extras.ts';
 
 /*
@@ -245,6 +246,78 @@ export class TypeScriptService {
     }
     this.#running = { found, ts, api, folder: this.folder, project };
     return this.#running;
+  }
+}
+
+/** The settings code from a page is read with, and where they come from. */
+export interface SiteSettings {
+  /** Settings for `createProgram`, as numbers where TypeScript wants them. */
+  options: TsCompilerOptions;
+  /** The `tsconfig.json` read, or none when the site's project has none. */
+  file: string | undefined;
+  /** What was wrong in it, as `file:line: message`, each to be warned about once. */
+  problems: string[];
+}
+
+/** The settings read from a project's `tsconfig.json`, kept while the file is unchanged. */
+const settingsRead = new WeakMap<TsApi, { file: string; changed: number; settings: SiteSettings }>();
+
+/**
+ * The settings for reading code from pages, such as a hover info block or the file a type table
+ * reads. They are the site's project's own `tsconfig.json`, so its `paths`, `types` and `jsx` work,
+ * without what would write files or tie code to one folder (`outDir`, `rootDir`, `composite`,
+ * `declaration` and the like), since nothing is written and the code is read from elsewhere. Without
+ * a `tsconfig.json`, they are strict, for today's JavaScript, with modules found as a bundler finds
+ * them. Either way each file is its own module, so names in two code blocks never clash, and the
+ * packages' own type files aren't checked.
+ */
+export function siteSettings(typescript: TypeScript): SiteSettings {
+  const { ts, api, project } = typescript;
+  const always = { noEmit: true, skipLibCheck: true, moduleDetection: ts.ModuleDetectionKind.Force };
+  const file = project === undefined ? undefined : join(project, 'tsconfig.json');
+  const changed = file === undefined ? undefined : modified(file);
+  if (file === undefined || changed === undefined) {
+    const options = { strict: true, target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.ReactJSX, ...always };
+    return { options, file: undefined, problems: [] };
+  }
+  const kept = settingsRead.get(api);
+  if (kept && kept.file === file && kept.changed === changed) return kept.settings;
+  const parsed = api.parseConfigFile(file);
+  const options: Record<string, unknown> = { ...parsed.options, ...always };
+  for (const name of UNUSED_SETTINGS) delete options[name];
+  const problems = parsed.errors
+    // "No inputs were found": its `include` is for the project's own files, which aren't read here.
+    .filter((error) => error.code !== 18003)
+    .map((error) => `${error.fileName ?? file}${error.startPosition ? `:${error.startPosition.line + 1}` : ''}: ${error.text.trim()}`);
+  const settings: SiteSettings = { options, file, problems };
+  settingsRead.set(api, { file, changed, settings });
+  return settings;
+}
+
+/** Settings of a `tsconfig.json` left out when reading code from pages: they write files, or tie code to the project's own folders. */
+const UNUSED_SETTINGS = [
+  'composite',
+  'declaration',
+  'declarationDir',
+  'declarationMap',
+  'emitDeclarationOnly',
+  'incremental',
+  'outDir',
+  'outFile',
+  'rootDir',
+  'sourceMap',
+  'inlineSourceMap',
+  'tsBuildInfoFile',
+  'plugins',
+];
+
+/** When a file was last changed, or none if there's no such file. */
+function modified(file: string): number | undefined {
+  try {
+    const stat = statSync(file);
+    return stat.isFile() ? stat.mtimeMs : undefined;
+  } catch {
+    return undefined;
   }
 }
 
