@@ -64,7 +64,7 @@ test('a .md page includes a whole file, a section, a code region and a code file
 
   // A whole file, its frontmatter left out, its links and image read from where it is.
   assert.match(html, /<h2 id="prerequisites">Prerequisites<a class="anchor"/);
-  assert.match(html, /<p>You need Node 24\. See <a href="\/guides\/start\/">the start guide<\/a> and <img src="\/_snippets\/diagram\.svg" alt="a diagram">\.<\/p>/);
+  assert.match(html, /<p>You need Node 24\. See <a href="\/guides\/start\/">the start guide<\/a> and <img src="\/_snippets\/diagram\.svg" alt="a diagram" width="8" height="8" loading="lazy" decoding="async">\.<\/p>/);
   assert.doesNotMatch(html, /Not a page|&#x3C;include|<include/);
 
   // A section, by its automatic id: the heading and what is under it, up to the next heading of its level.
@@ -182,7 +182,7 @@ test('a .md page includes a whole file, a section, a code region and a code file
 test('a snippet included from a page in another folder keeps its links and image', async () => {
   const { build } = await buildWith(FIXTURE);
   const html = prose(build, 'guides/start/index.html');
-  assert.match(html, /<p>You need Node 24\. See <a href="\/guides\/start\/">the start guide<\/a> and <img src="\/_snippets\/diagram\.svg" alt="a diagram">\.<\/p>/);
+  assert.match(html, /<p>You need Node 24\. See <a href="\/guides\/start\/">the start guide<\/a> and <img src="\/_snippets\/diagram\.svg" alt="a diagram" width="8" height="8" loading="lazy" decoding="async">\.<\/p>/);
   assert.match(fileOf(build, 'guides/start.md'), /\]\(https:\/\/example\.com\/_snippets\/diagram\.svg\)/);
   // The image in the `_` folder is copied with the site, so the link works.
   assert.ok(build.files.has('_snippets/diagram.svg'));
@@ -193,7 +193,7 @@ test('an .mdx page includes an .mdx file by <section id> and by heading, and a .
   const html = prose(build, 'guides/components/index.html');
   assert.match(html, /^<h2 id="install">Install<a class="anchor"[^]*<div class="callout callout-info"[^]*Run the installer\./);
   assert.match(html, /<h2 id="configure">Configure it<a class="anchor"[^]*See <a href="\/guides\/start\/">the start<\/a>\./);
-  assert.match(html, /<h2 id="prerequisites">Prerequisites[^]*<img src="\/_snippets\/diagram\.svg" alt="a diagram">/);
+  assert.match(html, /<h2 id="prerequisites">Prerequisites[^]*<img src="\/_snippets\/diagram\.svg" alt="a diagram" width="8" height="8" loading="lazy" decoding="async">/);
   assert.doesNotMatch(html, /Setup|Hidden|<section|include/);
   assert.deepEqual(toc(pages.get('guides/components.mdx')), ['2:install:Install', '2:configure:Configure it', '2:prerequisites:Prerequisites']);
   assert.equal(

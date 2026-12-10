@@ -45,7 +45,7 @@ test('each component becomes its HTML, with links resolved', () => {
   assert.match(html, /<div class="steps"><div class="step"><h3 id="first">/);
   assert.match(html, /<details class="accordion" id="why" name="lg-accordions-1"><summary>Why\?<\/summary><div class="accordion-body"><p>Because.<\/p><\/div><\/details>/);
   assert.match(html, /<details class="files-folder" open><summary><svg[^]*?<\/svg>src<\/summary>/);
-  assert.match(html, /<img src="\/img\/help\.svg" alt="Help icon" width="24">/);
+  assert.match(html, /<img src="\/img\/help\.svg" alt="Help icon" width="24" height="24" loading="lazy" decoding="async">/);
   assert.doesNotMatch(html, /comment/);
 });
 

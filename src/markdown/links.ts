@@ -23,6 +23,8 @@ export interface ResolvedLink {
   broken?: string;
   /** The page linked to, when it is one. */
   page?: Page;
+  /** The file linked to, when it is one of the content folder's other files, such as an image. */
+  file?: string;
   /** The part after `#`, decoded, when there is one. */
   fragment?: string;
   /** Set when following the link would run code (`javascript:`), so it is left out. `broken` says why. */
@@ -86,7 +88,7 @@ export function resolveLink(url: string, fromFile: string, targets: LinkTargets)
     return toPage(page, urls.absolute(urls.markdownPath(page.path)));
   }
   if (targets.assets.has(target)) {
-    return { html: urls.href(target) + suffix, markdown: urls.absolute(target) + suffix };
+    return { html: urls.href(target) + suffix, markdown: urls.absolute(target) + suffix, file: target };
   }
   const page = targets.byPath.get(target);
   if (page) return toPage(page, urls.absolutePage(page.path));

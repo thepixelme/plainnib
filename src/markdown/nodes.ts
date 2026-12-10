@@ -17,6 +17,8 @@ export interface MdNode {
   url?: string;
   title?: string | null;
   alt?: string | null;
+  /** A reference's or definition's name, as remark reads it, such as `logo` in `![alt][logo]`. */
+  identifier?: string;
   depth?: number;
   lang?: string | null;
   /** What follows the language on a code fence's first line. */
@@ -37,6 +39,8 @@ export interface NodeData {
   estree?: { body: EsNode[] };
   /** The link as the Markdown copy writes it. */
   copyUrl?: string;
+  /** The file of the content folder a link points to, when it is one; for an image, the file its size is read from. */
+  asset?: string;
   /** MDX elements: attribute values for the page and for the Markdown copy. */
   props?: Props;
   copyProps?: Props;

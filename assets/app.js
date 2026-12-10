@@ -1,7 +1,7 @@
 // @ts-check
 // plainnib browser script: the theme switch, the banner, the menu drawer, tabs, the table of
-// contents that follows the reader, "Copy Markdown", the code blocks' copy buttons, search, and
-// the GitHub star count. Every part is optional: without it, pages still read fine.
+// contents that follows the reader, "Copy Markdown", the code blocks' copy buttons, search, image
+// zoom, and the GitHub star count. Every part is optional: without it, pages still read fine.
 
 const root = document.documentElement;
 const base = root.dataset.base || '/';
@@ -22,6 +22,7 @@ setupToc();
 setupCopyMarkdown();
 setupCodeCopy();
 setupSearch();
+setupZoom();
 setupStars();
 
 function setupTheme() {
@@ -508,6 +509,96 @@ function highlight(text, terms) {
     mark.textContent = part;
     return mark;
   });
+}
+
+/**
+ * An image in the page shown smaller than its real size can be clicked, or reached with Tab and
+ * opened with Enter or Space, to see it full size in a dialog, with its title as the caption.
+ * Escape, the close button or a click anywhere but the caption closes it. Images inside links keep
+ * their links. `"imageZoom": false` in the settings marks the page with `data-image-zoom="off"`.
+ */
+function setupZoom() {
+  if (root.dataset.imageZoom === 'off') return;
+  const images = /** @type {HTMLImageElement[]} */ ([...document.querySelectorAll('.prose img')]).filter(
+    (image) => !image.closest('a, button') && !image.classList.contains('card-icon'),
+  );
+  if (images.length === 0) return;
+  /** @type {HTMLDialogElement | undefined} */
+  let dialog;
+
+  /** The dialog, made the first time an image opens. */
+  const dialogFor = () => {
+    if (dialog) return dialog;
+    const made = document.createElement('dialog');
+    made.className = 'zoom';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'zoom-close';
+    close.setAttribute('aria-label', 'Close');
+    // The close icon, drawn like the page's others.
+    close.innerHTML =
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+    const figure = document.createElement('figure');
+    figure.append(document.createElement('img'), document.createElement('figcaption'));
+    made.append(close, figure);
+    // A click anywhere closes it, the image and the close button included, but not the caption, so its words can be selected.
+    made.addEventListener('click', (event) => {
+      if (!(event.target instanceof Element && event.target.closest('figcaption'))) made.close();
+    });
+    made.addEventListener('close', () => made.querySelector('img')?.removeAttribute('src'));
+    document.body.append(made);
+    dialog = made;
+    return made;
+  };
+
+  /** @param {HTMLImageElement} image */
+  const open = (image) => {
+    const shown = dialogFor();
+    const full = /** @type {HTMLImageElement} */ (shown.querySelector('img'));
+    const caption = /** @type {HTMLElement} */ (shown.querySelector('figcaption'));
+    full.src = image.currentSrc || image.src;
+    full.alt = image.alt;
+    caption.textContent = image.title;
+    caption.hidden = !image.title;
+    shown.setAttribute('aria-label', image.alt || image.title || 'Image');
+    shown.showModal();
+  };
+
+  /**
+   * Zoomable while its file is larger than it is shown, which changes as the page's width does.
+   * @param {HTMLImageElement} image
+   */
+  const update = (image) => {
+    const { width, height } = image.getBoundingClientRect();
+    const zoomable = image.complete && width > 0 && (image.naturalWidth > width + 1 || image.naturalHeight > height + 1);
+    if (zoomable === image.hasAttribute('data-zoomable')) return;
+    image.toggleAttribute('data-zoomable', zoomable);
+    if (zoomable) {
+      image.tabIndex = 0;
+      image.setAttribute('role', 'button');
+      image.setAttribute('aria-haspopup', 'dialog');
+    } else {
+      image.removeAttribute('tabindex');
+      image.removeAttribute('role');
+      image.removeAttribute('aria-haspopup');
+    }
+  };
+
+  const resized = new ResizeObserver((entries) => {
+    for (const entry of entries) update(/** @type {HTMLImageElement} */ (entry.target));
+  });
+  for (const image of images) {
+    resized.observe(image);
+    image.addEventListener('load', () => update(image));
+    image.addEventListener('click', () => {
+      if (image.hasAttribute('data-zoomable')) open(image);
+    });
+    image.addEventListener('keydown', (event) => {
+      if (!image.hasAttribute('data-zoomable') || (event.key !== 'Enter' && event.key !== ' ')) return;
+      event.preventDefault();
+      open(image);
+    });
+  }
 }
 
 /**

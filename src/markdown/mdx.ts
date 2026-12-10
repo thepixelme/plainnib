@@ -267,6 +267,8 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
     delete node.attributes;
     const props: Props = {};
     const copyProps: Props = {};
+    /** The file an `<img>` shows, whose size is read (see `src/markdown/images.ts`). */
+    let asset: string | undefined;
 
     if (isHtmlTag(name)) {
       for (const [key, value] of Object.entries(values)) {
@@ -281,6 +283,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
           } else if (resolved) {
             props[key] = resolved.html;
             copyProps[key] = resolved.markdown;
+            if (key === 'src') asset = resolved.file;
           }
         } else if (typeof value === 'string' && isAddressAttribute(key) && isScriptUrl(decodeReferences(value))) {
           check.warn(`${where(page, node)}: <${name}> has a javascript: address in "${key}", which would run code, so it is left out.`);
@@ -343,7 +346,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
       }
       claimId(props.id, node);
     }
-    node.data = { ...node.data, props, copyProps };
+    node.data = { ...node.data, props, copyProps, ...(asset ? { asset } : {}) };
     if (!isHtmlTag(name) && COMPONENTS[name]?.empty) {
       if ((node.children ?? []).length > 0) fail(page, node, `<${name}> holds nothing. Write it as <${name} … />.`);
       const expand = COMPONENTS[name]?.expand;

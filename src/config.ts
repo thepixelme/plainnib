@@ -57,6 +57,8 @@ export interface SiteConfig {
   pageActions: boolean;
   /** Give every code block a button that copies its code. Default: true. */
   codeCopy: boolean;
+  /** Let readers click an image shown smaller than its real size to see it full size. Default: true. */
+  imageZoom: boolean;
   /** API reference pages made from OpenAPI files. Default: none. */
   openapi: OpenApiSetting[];
 }
@@ -114,7 +116,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
       throw new Error(`${CONFIG_FILE}: "${key}" must be a string.`);
     }
   }
-  for (const key of ['credit', 'lastUpdated', 'pageHistory', 'pageActions', 'codeCopy'] as const) {
+  for (const key of ['credit', 'lastUpdated', 'pageHistory', 'pageActions', 'codeCopy', 'imageZoom'] as const) {
     if (input[key] !== undefined && typeof input[key] !== 'boolean') {
       throw new Error(`${CONFIG_FILE}: "${key}" must be true or false.`);
     }
@@ -137,6 +139,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     pageHistory: (input.pageHistory as boolean | undefined) ?? false,
     pageActions: (input.pageActions as boolean | undefined) ?? true,
     codeCopy: (input.codeCopy as boolean | undefined) ?? true,
+    imageZoom: (input.imageZoom as boolean | undefined) ?? true,
     openapi: readOpenApi(input.openapi),
   };
   if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');

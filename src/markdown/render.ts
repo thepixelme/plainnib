@@ -11,6 +11,7 @@ import type { DataFiles } from '../schema/files.ts';
 import { createSlugger, isScriptUrl } from '../util.ts';
 import type { SourceEdit } from './headings.ts';
 import { CodeHighlighter } from './highlight.ts';
+import { sizeImages } from './images.ts';
 import { followLead, PageSources, type Source } from './include.ts';
 import { isAddressAttribute, resolveLink, rewriteHtmlLinks, type LinkTargets, type ResolvedLink } from './links.ts';
 import { componentsToHtml, componentsToMarkdown, markAlerts, parseMdx } from './mdx.ts';
@@ -169,7 +170,7 @@ export class MarkdownRenderer {
         const edit = urlEdit(node, source.body, resolved.markdown);
         if (edit) source.edits.push(edit);
         node.url = resolved.html;
-        node.data = { ...node.data, copyUrl: resolved.markdown };
+        node.data = { ...node.data, copyUrl: resolved.markdown, asset: resolved.file };
       } else if (node.type === 'html' && node.value) {
         const source = sources.of(node);
         const start = node.position?.start.offset;
@@ -199,6 +200,8 @@ export class MarkdownRenderer {
     const title = writeMarkdown({ type: 'heading', depth: 1, children: [words(page.title)] });
     const lead = page.description ? `${writeMarkdown({ type: 'blockquote', children: [{ type: 'paragraph', children: [words(page.description)] }] })}\n\n` : '';
     const markdown = `${title}\n\n${lead}${body.trim()}\n`;
+    // Images get their files' sizes, and load as they come near. The Markdown copy stays as written.
+    sizeImages(tree, { files: options.files, warn, placeOf });
     componentsToHtml(tree);
 
     await this.#code.prepare(code.map((node) => node.data?.code?.lang ?? node.lang ?? ''));

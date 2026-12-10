@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
@@ -118,6 +118,27 @@ export class DataFiles {
     }
     if (cached instanceof Error) throw cached;
     return cached;
+  }
+
+  /**
+   * Reads at most `maxBytes` from the start of a file, such as an image's header, and says
+   * whether that is the whole file. Throws an error worded to follow the path, as `read` does.
+   */
+  readStart(file: string, maxBytes: number): { bytes: Uint8Array; whole: boolean } {
+    const handle = openSync(this.#real(file), 'r');
+    try {
+      const size = fstatSync(handle).size;
+      const bytes = new Uint8Array(Math.min(size, maxBytes));
+      let read = 0;
+      while (read < bytes.length) {
+        const count = readSync(handle, bytes, read, bytes.length - read, read);
+        if (count === 0) break;
+        read += count;
+      }
+      return { bytes: bytes.subarray(0, read), whole: read === size };
+    } finally {
+      closeSync(handle);
+    }
   }
 
   /**

@@ -96,7 +96,7 @@ test('a page renders with heading ids, a table of contents, sections and highlig
   );
   assert.match(out.html, /<h2 id="install-it">Install it<a class="anchor" href="#install-it"/);
   assert.match(out.html, /<a href="\/faq\/">link<\/a>/);
-  assert.match(out.html, /<img src="\/img\/logo.png" alt="logo">/);
+  assert.match(out.html, /<img src="\/img\/logo.png" alt="logo" loading="lazy" decoding="async">/);
   assert.match(out.html, /<pre class="shiki[^"]*"[^>]*><code><span class="line">/);
   assert.match(out.html, /<div class="table-wrap"><table>/);
   assert.match(out.html, /<img src="\/img\/logo.png">/);
@@ -171,7 +171,7 @@ test('javascript: links are not linked, in Markdown and raw HTML, and each is a 
   ]);
   // No address is left that names a script, plainly or spelled with references.
   assert.doesNotMatch(out.html, /\s(?:xlink:)?(?:href|src)=(?:"[^"]*|[^\s>]*)(?:script|&#)/i);
-  assert.match(out.html, /<p><a>a<\/a> and <img alt="c"> and <a>javascript:alert\(1\)<\/a><\/p>/, 'an autolink keeps its text, unlinked');
+  assert.match(out.html, /<p><a>a<\/a> and <img alt="c" loading="lazy" decoding="async"> and <a>javascript:alert\(1\)<\/a><\/p>/, 'an autolink keeps its text, unlinked');
   assert.match(out.html, /A <a>reference<\/a> and <a href="\/faq\/">fine<\/a>\./);
   assert.match(out.html, /<a>e<\/a>/);
   assert.match(out.html, /<p><a>f<\/a> <a href="\/faq\/">fine<\/a><\/p>/, 'addresses without quotes are read too');
