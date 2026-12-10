@@ -1,0 +1,7 @@
+{
+  "type": "object",
+  "properties": {
+    "audience": { "enum": ["everyone", "developers", "admins"] },
+    "product": { "type": "string", "pattern": "^[a-z]+$" }
+  }
+}
