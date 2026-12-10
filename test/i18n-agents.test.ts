@@ -88,7 +88,7 @@ for (const [layout, build] of [['dot', () => dot], ['dir', () => dir]] as const)
       [
         '# Docs',
         '',
-        'These are the pages in English. Other languages have their own list: [Tiếng Việt](https://example.com/docs/vi/llms.txt), [ja](https://example.com/docs/ja/llms.txt).',
+        'These are the pages in English. Other languages have their own list: [Tiếng Việt](https://example.com/docs/vi/llms.txt), [日本語](https://example.com/docs/ja/llms.txt).',
         '',
         '## Docs',
         '',
@@ -112,7 +112,7 @@ for (const [layout, build] of [['dot', () => dot], ['dir', () => dir]] as const)
       [
         '# Docs',
         '',
-        'These are the pages in Tiếng Việt. Other languages have their own list: [English](https://example.com/docs/llms.txt), [ja](https://example.com/docs/ja/llms.txt).',
+        'These are the pages in Tiếng Việt. Other languages have their own list: [English](https://example.com/docs/llms.txt), [日本語](https://example.com/docs/ja/llms.txt).',
         '',
         '## Docs',
         '',
@@ -127,7 +127,7 @@ for (const [layout, build] of [['dot', () => dot], ['dir', () => dir]] as const)
       ].join('\n'),
     );
     // Japanese has one translated page, and no _meta of its own, so its section keeps the English title.
-    assert.match(text(build(), 'ja/llms.txt'), /^# Docs\n\nThese are the pages in ja\. Other languages have their own list: \[English\]\(https:\/\/example\.com\/docs\/llms\.txt\), \[Tiếng Việt\]\(https:\/\/example\.com\/docs\/vi\/llms\.txt\)\.\n\n## Guides\n\n/);
+    assert.match(text(build(), 'ja/llms.txt'), /^# Docs\n\nThese are the pages in 日本語\. Other languages have their own list: \[English\]\(https:\/\/example\.com\/docs\/llms\.txt\), \[Tiếng Việt\]\(https:\/\/example\.com\/docs\/vi\/llms\.txt\)\.\n\n## Guides\n\n/);
     assert.match(text(build(), 'ja/llms.txt'), /- \[インストール\]\(https:\/\/example\.com\/docs\/ja\/guides\/installing\.md\)\n$/);
   });
 
@@ -157,13 +157,15 @@ test('a language with nothing translated yet still has its llms files, and names
     { 'index.md': '# Home\n', 'guides/a.md': '# A\n' },
   );
   const site = await buildSite(folder, { renderer });
-  assert.deepEqual(site.warnings, []);
+  // The only warning is that "fr" has no interface strings.
+  assert.deepEqual(site.warnings.length, 1);
+  assert.match(site.warnings[0] ?? '', /"i18n" has no "text", so the pages in "fr"/);
   // Without "url", the files use paths.
   assert.equal(
     text(site, 'llms.txt'),
-    '# Docs\n\nThese are the pages in en. Other languages have their own list: [Fr \\[\\*x\\*\\](javascript:y)](/fr/llms.txt).\n\n## Docs\n\n- [Home](/index.md)\n\n## Guides\n\n- [Guides, every page in one file](/guides/llms-full.txt): the whole section as Markdown\n- [A](/guides/a.md)\n',
+    '# Docs\n\nThese are the pages in English. Other languages have their own list: [Fr \\[\\*x\\*\\](javascript:y)](/fr/llms.txt).\n\n## Docs\n\n- [Home](/index.md)\n\n## Guides\n\n- [Guides, every page in one file](/guides/llms-full.txt): the whole section as Markdown\n- [A](/guides/a.md)\n',
   );
-  assert.equal(text(site, 'fr/llms.txt'), '# Docs\n\nThese are the pages in Fr \\[\\*x\\*]\\(javascript:y). Other languages have their own list: [en](/llms.txt).\n');
+  assert.equal(text(site, 'fr/llms.txt'), '# Docs\n\nThese are the pages in Fr \\[\\*x\\*]\\(javascript:y). Other languages have their own list: [English](/llms.txt).\n');
   assert.equal(text(site, 'fr/llms-full.txt'), '# Docs\n\nEvery page of /fr/, one after another.\n\n');
   assert.equal(site.files.has('fr/guides/llms-full.txt'), false);
 });
@@ -211,7 +213,7 @@ for (const [layout, build] of [['dot', () => dot], ['dir', () => dir]] as const)
 // ---- pages.json ---------------------------------------------------------------------------------
 
 test('pages.json lists the languages, the default first and marked', () => {
-  const languages = [{ code: 'en', name: 'English', default: true }, { code: 'vi', name: 'Tiếng Việt' }, { code: 'ja', name: 'ja' }];
+  const languages = [{ code: 'en', name: 'English', default: true }, { code: 'vi', name: 'Tiếng Việt' }, { code: 'ja', name: '日本語' }];
   for (const build of [dot, dir]) {
     const file = pagesFile(build);
     assert.equal(file.version, 1);
@@ -246,7 +248,7 @@ const call = async (handler: DocsMcpHandler, name: string, args: object) => {
   return { text: result?.content?.[0]?.text ?? '', isError: result?.isError === true };
 };
 
-const LANGUAGES = 'Languages: English (`en`, the default), Tiếng Việt (`vi`), `ja`.';
+const LANGUAGES = 'Languages: English (`en`, the default), Tiếng Việt (`vi`), 日本語 (`ja`).';
 
 const loaders: [string, () => DocsSource][] = [
   ['a build in memory', () => buildSource(dot)],
@@ -263,7 +265,7 @@ for (const [name, source] of loaders) {
       for (const tool of tools) {
         assert.equal(
           tool.inputSchema.properties.language?.description,
-          'The language of the docs to use. One of: en (English, the default), vi (Tiếng Việt), ja. Without it, the default language',
+          'The language of the docs to use. One of: en (English, the default), vi (Tiếng Việt), ja (日本語). Without it, the default language',
           tool.name,
         );
       }
@@ -286,7 +288,7 @@ for (const [name, source] of loaders) {
         ].join('\n'),
       );
       // Codes are matched without regard to capitals.
-      assert.match((await call(handler, 'list_pages', { language: 'JA' })).text, /^Docs: 1 page in `ja`\.[^]*\n## Guides \(`guides`\)\n- インストール: https:\/\/example\.com\/docs\/ja\/guides\/installing\/$/);
+      assert.match((await call(handler, 'list_pages', { language: 'JA' })).text, /^Docs: 1 page in 日本語 \(`ja`\)\.[^]*\n## Guides \(`guides`\)\n- インストール: https:\/\/example\.com\/docs\/ja\/guides\/installing\/$/);
       const unknown = await call(handler, 'list_pages', { language: 'fr' });
       assert.equal(unknown.isError, true);
       assert.equal(unknown.text, `There is no language "fr". ${LANGUAGES}`);
@@ -301,8 +303,8 @@ for (const [name, source] of loaders) {
     try {
       // Without language, an address finds its page, in whichever language it is.
       const install = await read({ url: '/docs/guides/installing/' });
-      assert.ok(install.text.startsWith('# Install\n\nURL: https://example.com/docs/guides/installing/\nLanguage: English (`en`). Also in Tiếng Việt (`vi`) and `ja`: pass language to read one.\n\n![Diagram]'), install.text);
-      assert.match((await read({ url: 'https://example.com/docs/vi/guides/installing/' })).text, /^# Cài đặt\n\nURL: https:\/\/example\.com\/docs\/vi\/guides\/installing\/\nLanguage: Tiếng Việt \(`vi`\)\. Also in English \(`en`\) and `ja`/);
+      assert.ok(install.text.startsWith('# Install\n\nURL: https://example.com/docs/guides/installing/\nLanguage: English (`en`). Also in Tiếng Việt (`vi`) and 日本語 (`ja`): pass language to read one.\n\n![Diagram]'), install.text);
+      assert.match((await read({ url: 'https://example.com/docs/vi/guides/installing/' })).text, /^# Cài đặt\n\nURL: https:\/\/example\.com\/docs\/vi\/guides\/installing\/\nLanguage: Tiếng Việt \(`vi`\)\. Also in English \(`en`\) and 日本語 \(`ja`\)/);
 
       // With language, the address may leave out the language, or name another one.
       for (const url of ['guides/installing', '/docs/guides/installing/', 'https://example.com/docs/ja/guides/installing/', 'vi/guides/installing.md']) {
@@ -324,25 +326,25 @@ for (const [name, source] of loaders) {
           '# Setup\n\nURL: https://example.com/docs/guides/setup/\nLanguage: English (`en`), as this page isn\'t translated into Tiếng Việt (`vi`) yet.\n\nGo back to',
         ),
       );
-      const welcome = /^# Welcome\n\nURL: https:\/\/example\.com\/docs\/\nLanguage: English \(`en`\), as this page isn't translated into `ja` yet\. Also in Tiếng Việt \(`vi`\): pass language to read one\.\n/;
+      const welcome = /^# Welcome\n\nURL: https:\/\/example\.com\/docs\/\nLanguage: English \(`en`\), as this page isn't translated into 日本語 \(`ja`\) yet\. Also in Tiếng Việt \(`vi`\): pass language to read one\.\n/;
       assert.match((await read({ url: '/', language: 'ja' })).text, welcome);
       // The address where the site shows a page not yet translated finds the original too, with or without language.
       assert.match((await read({ url: '/ja/', language: 'ja' })).text, welcome);
       assert.match((await read({ url: 'https://example.com/docs/ja/' })).text, welcome);
       assert.match((await read({ url: '/docs/VI/guides/setup/' })).text, /^# Setup\n\nURL: https:\/\/example\.com\/docs\/guides\/setup\/\nLanguage: English \(`en`\), as this page isn't translated into Tiếng Việt \(`vi`\) yet\.\n/);
-      assert.match((await read({ url: 'vi/guides/setup', language: 'ja' })).text, /^# Setup\n\nURL: https:\/\/example\.com\/docs\/guides\/setup\/\nLanguage: English \(`en`\), as this page isn't translated into `ja` yet\.\n/);
+      assert.match((await read({ url: 'vi/guides/setup', language: 'ja' })).text, /^# Setup\n\nURL: https:\/\/example\.com\/docs\/guides\/setup\/\nLanguage: English \(`en`\), as this page isn't translated into 日本語 \(`ja`\) yet\.\n/);
 
       // A page only in another language, or in none, is an error that says where to look.
       const onlyVi = await read({ url: 'vi/guides/meo', language: 'en' });
       assert.equal(onlyVi.isError, true);
       assert.equal(onlyVi.text, 'The page at "vi/guides/meo" isn\'t in English (`en`). It is in Tiếng Việt (`vi`).');
-      assert.equal((await read({ url: 'guides/meo', language: 'ja' })).text, 'The page at "guides/meo" isn\'t in `ja`. It is in Tiếng Việt (`vi`).');
+      assert.equal((await read({ url: 'guides/meo', language: 'ja' })).text, 'The page at "guides/meo" isn\'t in 日本語 (`ja`). It is in Tiếng Việt (`vi`).');
       const missing = await read({ url: 'guides/meo' });
       assert.equal(missing.isError, true);
       assert.match(missing.text, /^There is no page at "guides\/meo"\. Close matches:\n- Mẹo: https:\/\/example\.com\/docs\/vi\/guides\/meo\//);
       const nowhere = await read({ url: 'guides/nothing-here', language: 'ja' });
       assert.equal(nowhere.isError, true);
-      assert.match(nowhere.text, /^There is no page at "guides\/nothing-here" in `ja`\./);
+      assert.match(nowhere.text, /^There is no page at "guides\/nothing-here" in 日本語 \(`ja`\)\./);
       assert.doesNotMatch(nowhere.text, /\/vi\//, 'close matches are in the language asked for, or the default one');
       assert.equal((await read({ url: 'guides/installing', language: 'de' })).text, `There is no language "de". ${LANGUAGES}`);
     } finally {
@@ -362,7 +364,7 @@ for (const [name, source] of loaders) {
       const vi = await search({ query: 'node', language: 'vi', limit: 1 });
       assert.match(vi.text, /^Results in Tiếng Việt \(`vi`\):\n\n1\. Cài đặt › Yêu cầu\n {3}https:\/\/example\.com\/docs\/vi\/guides\/installing\/#/);
       assert.ok(vi.text.endsWith(`\n\n${LANGUAGES} Pass language to search another. Pages not yet translated are searched in the default language only.`), vi.text);
-      assert.match((await search({ query: 'node', language: 'ja', section: 'guides' })).text, /^Results in `ja`:\n\n1\. インストール › 必要なもの\n {3}https:\/\/example\.com\/docs\/ja\/guides\/installing\/#requirements\n/);
+      assert.match((await search({ query: 'node', language: 'ja', section: 'guides' })).text, /^Results in 日本語 \(`ja`\):\n\n1\. インストール › 必要なもの\n {3}https:\/\/example\.com\/docs\/ja\/guides\/installing\/#requirements\n/);
       // "Mẹo" is only in Vietnamese; "Setup" isn't translated.
       assert.match((await search({ query: 'mẹo' })).text, /^No results for "mẹo" in English \(`en`\)\.\n\nLanguages: /);
       assert.match((await search({ query: 'mẹo', language: 'vi' })).text, /^Results in Tiếng Việt \(`vi`\):\n\n1\. Mẹo\n/);
