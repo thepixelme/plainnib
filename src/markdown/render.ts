@@ -5,15 +5,15 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
-import { sourceOf, type Page } from '../content/load.ts';
+import type { Page } from '../content/load.ts';
 import type { OpenApiFiles } from '../openapi/site.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { createSlugger, isScriptUrl } from '../util.ts';
-import { prepareCode } from './code.ts';
-import { readHeadingMarks } from './headings.ts';
+import type { SourceEdit } from './headings.ts';
 import { CodeHighlighter } from './highlight.ts';
+import { followLead, PageSources, type Source } from './include.ts';
 import { isAddressAttribute, resolveLink, rewriteHtmlLinks, type LinkTargets, type ResolvedLink } from './links.ts';
-import { componentsToHtml, componentsToMarkdown, markAlerts, parseMdx, prepareMdx } from './mdx.ts';
+import { componentsToHtml, componentsToMarkdown, markAlerts, parseMdx } from './mdx.ts';
 import { mdText, walk, type HastNode, type MdNode, type TocHeading } from './nodes.ts';
 
 export type { TocHeading } from './nodes.ts';
@@ -58,16 +58,10 @@ export interface ExternalLink extends LinkPlace {
 export interface RenderOptions {
   /** Give every code block a button that copies its code. Default: true. */
   codeCopy?: boolean;
-  /** Reads the files that components show, such as JSON Schemas. Without it, `<Schema>` shows a placeholder. */
+  /** Reads the files that components show, such as JSON Schemas, and the files pages include. Without it, `<Schema>` and `<include>` show a placeholder. */
   files?: DataFiles;
   /** Reads OpenAPI files, for `<APIOperation>` and the pages made from the `openapi` setting. */
   apis?: OpenApiFiles;
-}
-
-interface Edit {
-  start: number;
-  end: number;
-  text: string;
 }
 
 /** How the Markdown copies are written out. */
@@ -100,13 +94,9 @@ export class MarkdownRenderer {
     warn: (message: string) => void,
     options: RenderOptions = {},
   ): Promise<RenderedPage> {
-    const body = page.body;
     const mdx = page.format === 'mdx';
     const anchors: AnchorLink[] = [];
     const external: ExternalLink[] = [];
-    const lineOf = (node: MdNode) => (node.position?.start.line ?? 1) + page.bodyLine - 1;
-    /** Where a node is written, for messages: `file:line`, or for a page made in memory, the file it is made from. */
-    const placeOf = (node: MdNode) => (page.generated ? sourceOf(page) : `${page.file}:${lineOf(node)}`);
     /** Notes a link for the checks: outside links for `check`, `#` links for the anchor check. */
     const noteLink = (url: string, resolved: ResolvedLink | undefined, where: string) => {
       if (/^https?:\/\//i.test(url)) external.push({ url, where });
@@ -123,14 +113,14 @@ export class MarkdownRenderer {
       }
       if (resolved?.broken) warn(`${where} ${resolved.broken}`);
     };
-    const tree: MdNode = page.generated ? { type: 'root', children: [] } : mdx ? parseMdx(page) : (this.#parser.parse(body) as unknown as MdNode);
-    const idsByHand = mdx
-      ? prepareMdx(tree, { page, targets, warn, noteLink, files: options.files, apis: options.apis })
-      : new Map<string, string>();
-    const codeRuns = prepareCode(tree, page, warn);
-    // `[#id]`, `[!toc]` and `[toc]` at the ends of headings. Ids set this way join the ids set by
-    // hand before any heading gets an automatic one, so automatic ids can move past them.
-    const edits: Edit[] = readHeadingMarks(tree, { body, placeOf, warn, idsByHand });
+    const tree: MdNode = page.generated ? { type: 'root', children: [] } : mdx ? parseMdx(page) : (this.#parser.parse(page.body) as unknown as MdNode);
+    // Components, code blocks and heading marks are read, and included files put in their places.
+    // From here on, each node knows the file it is written in: the page, or a file it includes.
+    const idsByHand = new Map<string, string>();
+    const sources = new PageSources({ page, targets, warn, noteLink, files: options.files, apis: options.apis, ids: idsByHand });
+    sources.prepare(tree);
+    /** Where a node is written, for messages: `file:line`, or for a page made in memory, the file it is made from. */
+    const placeOf = (node: MdNode) => sources.placeOf(node);
     const slug = createSlugger();
     const toc: TocHeading[] = [];
     const ids = new Set<string>();
@@ -163,30 +153,35 @@ export class MarkdownRenderer {
       } else if (node.type === 'mdxJsxFlowElement' && node.name === 'InlineTOC') {
         inlineTocs.push(node);
       } else if ((node.type === 'link' || node.type === 'image' || node.type === 'definition') && node.url) {
-        const resolved = resolveLink(node.url, page.file, targets);
+        // A link in an included file is read from that file, so a snippet's links work from any page.
+        const source = sources.of(node);
+        const resolved = resolveLink(node.url, source.file, targets);
         noteLink(node.url, resolved, placeOf(node));
         if (!resolved) return;
         if (resolved.refused) {
           // Not linked in the page, and only the words are kept in the Markdown copy.
           const property = node.type === 'image' ? 'src' : 'href';
           node.data = { ...node.data, refused: true, hProperties: { ...node.data?.hProperties, [property]: null } };
-          const edit = refusedEdit(node, body);
-          if (edit) edits.push(edit);
+          const edit = refusedEdit(node, source.body);
+          if (edit) source.edits.push(edit);
           return;
         }
-        const edit = urlEdit(node, body, resolved.markdown);
-        if (edit) edits.push(edit);
+        const edit = urlEdit(node, source.body, resolved.markdown);
+        if (edit) source.edits.push(edit);
         node.url = resolved.html;
         node.data = { ...node.data, copyUrl: resolved.markdown };
       } else if (node.type === 'html' && node.value) {
+        const source = sources.of(node);
         const start = node.position?.start.offset;
         const end = node.position?.end.offset;
         if (start !== undefined && end !== undefined) {
-          const text = rewriteHtmlLinks(body.slice(start, end), page.file, targets, 'markdown');
-          edits.push({ start, end, text });
+          const text = rewriteHtmlLinks(source.body.slice(start, end), source.file, targets, 'markdown');
+          source.edits.push({ start, end, text });
         }
+        // An `.mdx` page's copy is written from the tree, so HTML from an included `.md` file carries its copy's form.
+        if (source !== sources.root) node.data = { ...node.data, copyValue: rewriteHtmlLinks(node.value, source.file, targets, 'markdown') };
         const where = placeOf(node);
-        node.value = rewriteHtmlLinks(node.value, page.file, targets, 'html', (url, resolved) => noteLink(url, resolved, where));
+        node.value = rewriteHtmlLinks(node.value, source.file, targets, 'html', (url, resolved) => noteLink(url, resolved, where));
       } else if (node.type === 'code') {
         code.push(node);
       }
@@ -199,23 +194,11 @@ export class MarkdownRenderer {
     const copy = structuredClone(tree);
     componentsToMarkdown(copy, (node) => this.#fragment(node));
     const sections = splitSections(copy);
-    let markdown: string;
-    if (mdx) {
-      markdown = toMarkdown(copy as never, TO_MARKDOWN);
-    } else {
-      // A code block whose words, marks or tabs change it is written out again; the rest of the source stays.
-      for (const run of codeRuns) {
-        if (run.changed) edits.push({ start: run.start, end: run.end, text: this.#codeMarkdown(run.node, body, run.start) });
-      }
-      markdown = body;
-      for (const edit of edits.sort((a, b) => b.start - a.start)) {
-        markdown = markdown.slice(0, edit.start) + edit.text + markdown.slice(edit.end);
-      }
-    }
+    const body = mdx ? toMarkdown(copy as never, TO_MARKDOWN) : this.#copyOf(sources.root);
     // The title and lead are written as text, with any markup escaped: a made page's come from another file, such as an API's tag names.
     const title = writeMarkdown({ type: 'heading', depth: 1, children: [words(page.title)] });
     const lead = page.description ? `${writeMarkdown({ type: 'blockquote', children: [{ type: 'paragraph', children: [words(page.description)] }] })}\n\n` : '';
-    markdown = `${title}\n\n${lead}${markdown.trim()}\n`;
+    const markdown = `${title}\n\n${lead}${body.trim()}\n`;
     componentsToHtml(tree);
 
     await this.#code.prepare(code.map((node) => node.data?.code?.lang ?? node.lang ?? ''));
@@ -234,19 +217,39 @@ export class MarkdownRenderer {
   }
 
   /**
+   * A `.md` file's part of a page's Markdown copy: its source with links made full and marks taken
+   * out, each changed code block written out again, and each `<include>` replaced by the copy of
+   * what it shows. A code file included is its code block.
+   */
+  #copyOf(source: Source): string {
+    if (source.format === 'code') return source.blocks.map((node) => this.#codeMarkdown(node, '', 0)).join('\n\n');
+    const edits = [...source.edits];
+    // A code block whose words, marks or tabs change it is written out again; the rest of the source stays.
+    for (const run of source.codeRuns) {
+      if (run.changed) edits.push({ start: run.start, end: run.end, text: this.#codeMarkdown(run.node, source.body, run.start) });
+    }
+    for (const included of source.includes) {
+      const text = included.source ? this.#copyOf(included.source) : (included.placeholder ?? '');
+      edits.push({ start: included.start, end: included.end, text: followLead(text, source.body, included.start) });
+    }
+    const { start, end } = source;
+    let markdown = source.body.slice(start, end);
+    const inside = edits.filter((edit) => edit.start >= start && edit.end <= end);
+    for (const edit of inside.sort((a, b) => b.start - a.start)) {
+      markdown = markdown.slice(0, edit.start - start) + edit.text + markdown.slice(edit.end - start);
+    }
+    // Blank lines at either end go; spaces starting the first line stay, since they can make an indented code block.
+    return markdown.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
+  }
+
+  /**
    * A code block or tab set as Markdown, for a `.md` page's copy. Inside a list or a quote, the
    * lines after the first get the same lead the block's first line had.
    */
   #codeMarkdown(node: MdNode, body: string, start: number): string {
     const root: MdNode = { type: 'root', children: [structuredClone(node)] };
     componentsToMarkdown(root, (element) => this.#fragment(element));
-    const lineStart = body.lastIndexOf('\n', start - 1) + 1;
-    const lead = body.slice(lineStart, start).replace(/[^>\s]/g, ' ');
-    return toMarkdown(root as never, TO_MARKDOWN)
-      .trimEnd()
-      .split('\n')
-      .map((line, i) => (i === 0 ? line : line === '' ? lead.trimEnd() : lead + line))
-      .join('\n');
+    return followLead(toMarkdown(root as never, TO_MARKDOWN).trimEnd(), body, start);
   }
 
   /** One element as HTML, for kept HTML tags in an MDX page's Markdown copy. */
@@ -261,7 +264,7 @@ export class MarkdownRenderer {
 }
 
 /** Finds where a link's URL sits in the source, so the Markdown copy can swap just that part. */
-function urlEdit(node: MdNode, body: string, replacement: string): Edit | undefined {
+function urlEdit(node: MdNode, body: string, replacement: string): SourceEdit | undefined {
   const start = node.position?.start.offset;
   const end = node.position?.end.offset;
   if (start === undefined || end === undefined || !node.url) return undefined;
@@ -277,7 +280,7 @@ function urlEdit(node: MdNode, body: string, replacement: string): Edit | undefi
  * For a link that would run code, the edit that keeps only its words in a `.md` page's copy:
  * `[words](javascript:…)` becomes `words`, an image its alt text, and a definition gets no address.
  */
-function refusedEdit(node: MdNode, body: string): Edit | undefined {
+function refusedEdit(node: MdNode, body: string): SourceEdit | undefined {
   const start = node.position?.start.offset;
   const end = node.position?.end.offset;
   if (start === undefined || end === undefined) return undefined;

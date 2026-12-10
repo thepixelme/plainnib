@@ -82,7 +82,10 @@ export interface LoadOptions {
   ignore?: string[];
 }
 
-/** Reads a content folder: every `.md` and `.mdx` file becomes a page, other files are kept as assets. */
+/**
+ * Reads a content folder: every `.md` and `.mdx` file becomes a page, other files are kept as
+ * assets. Markdown files named `_…`, or inside a folder named `_…`, are left out (see `isPartFile`).
+ */
 export async function loadContent(folder: string, options: LoadOptions = {}): Promise<Content> {
   const root = resolve(folder);
   const ignore = new Set((options.ignore ?? []).map((path) => resolve(path)));
@@ -104,6 +107,9 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
         if (entry.name === META_FILE) {
           const folderPath = rel.slice(0, -META_FILE.length).replace(/\/$/, '');
           content.metas.set(folderPath, await readMeta(full, rel, (message) => content.warnings.push(message)));
+        } else if (isPartFile(rel)) {
+          // A snippet for pages to include: neither a page nor a file of the site.
+          continue;
         } else if (PAGE_FILE.test(entry.name)) {
           const page = parsePage(rel, await readFile(full, 'utf8'));
           if (!page) continue;
@@ -172,11 +178,32 @@ export function pathOfFile(file: string): string {
   return segments.join('/');
 }
 
+const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+
+/**
+ * A Markdown file without its frontmatter, such as a file a page includes, with the line of the
+ * file where what is left starts, counted from 1.
+ */
+export function withoutFrontmatter(source: string): { body: string; bodyLine: number } {
+  const text = source.replace(/^﻿/, '');
+  const fm = FRONTMATTER.exec(text);
+  if (!fm) return { body: text, bodyLine: 1 };
+  return { body: text.slice(fm[0].length), bodyLine: fm[0].split('\n').length };
+}
+
+/**
+ * Whether a file is left out of the pages: a Markdown file whose name starts with `_`, or that
+ * sits in a folder whose name does, such as `_snippets/setup.md`. Pages include these instead.
+ */
+export function isPartFile(file: string): boolean {
+  return PAGE_FILE.test(file) && file.split('/').some((part) => part.startsWith('_'));
+}
+
 /** Splits frontmatter from Markdown and works out the page's URL path and title. Returns nothing for drafts. */
 export function parsePage(file: string, source: string): Page | undefined {
   let text = source.replace(/^﻿/, '');
   let data: Record<string, unknown> = {};
-  const fm = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+  const fm = FRONTMATTER.exec(text);
   if (fm) {
     let parsed: unknown;
     try {

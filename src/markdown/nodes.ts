@@ -77,6 +77,21 @@ export interface NodeData {
   tocEntries?: TocHeading[];
   /** Left out of search, such as the Markdown form of an inline table of contents. */
   notSearched?: boolean;
+  /** An `<include>`'s place, before the file is read (see `src/markdown/include.ts`). */
+  include?: IncludeRequest;
+  /** For raw HTML from a file another page includes: the HTML with its links in the Markdown copy's form. */
+  copyValue?: string;
+  /** For a code file a page includes: where its words (`meta`) are written, which is the `<include>` tag. */
+  wordsAt?: string;
+}
+
+/** An `<include>` as written: the path, its attributes, and where it is. */
+export interface IncludeRequest {
+  /** The path between the tags, with any `#section` or `#region` part. */
+  path: string;
+  props: Props;
+  /** Where the tag is written, as `file:line` or `file:line:column`, for messages. */
+  at: string;
 }
 
 /** A heading listed in the table of contents. */

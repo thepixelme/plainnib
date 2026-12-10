@@ -3,9 +3,9 @@ import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
 /*
- * The JSON and YAML files that pages show, such as JSON Schemas, read from the content folder.
- * They stay ordinary files of the folder (copied into the site like an image), and the dev
- * server's watch on the whole folder rebuilds the site when one changes.
+ * The JSON and YAML files that pages show, such as JSON Schemas, and the files pages include, read
+ * from the content folder. They stay ordinary files of the folder (copied into the site like an
+ * image), and the dev server's watch on the whole folder rebuilds the site when one changes.
  */
 
 /** A file read and parsed. */
@@ -35,6 +35,11 @@ function hiddenPart(file: string): string | undefined {
   return file.split('/').find((part) => part.startsWith('.') || part.toLowerCase() === 'node_modules');
 }
 
+/** A size in bytes as megabytes, such as `1 MB`. */
+function megabytes(bytes: number): string {
+  return `${Number((bytes / (1024 * 1024)).toFixed(1))} MB`;
+}
+
 /**
  * Reads data files from the content folder, each once per build. A path that leads outside the
  * folder is refused, whether through `..`, an absolute path or a link (symlink), and so is one
@@ -44,6 +49,7 @@ export class DataFiles {
   readonly root: string;
   #realRoot: string | undefined;
   #cache = new Map<string, DataFile | Error>();
+  #texts = new Map<string, string | Error>();
 
   constructor(root: string) {
     this.root = resolve(root);
@@ -91,7 +97,34 @@ export class DataFiles {
     return cached;
   }
 
-  #load(file: string): DataFile {
+  /**
+   * Reads a file as text, such as one a page includes. A file over `maxBytes` is refused. Throws an
+   * error worded to follow the path, as `read` does.
+   */
+  readText(file: string, maxBytes: number): string {
+    const key = `${maxBytes}:${file}`;
+    let cached = this.#texts.get(key);
+    if (cached === undefined) {
+      try {
+        const real = this.#real(file);
+        if (statSync(real).size > maxBytes) {
+          throw new Error(`points to ${file}, which is larger than ${megabytes(maxBytes)}, the most a file read here can be`);
+        }
+        cached = readFileSync(real, 'utf8').replace(/^﻿/, '');
+      } catch (error) {
+        cached = error as Error;
+      }
+      this.#texts.set(key, cached);
+    }
+    if (cached instanceof Error) throw cached;
+    return cached;
+  }
+
+  /**
+   * The real path of a file of the folder, after following links. Throws when it isn't there, isn't
+   * a file, or leads outside the folder or through a name the build leaves out.
+   */
+  #real(file: string): string {
     const full = join(this.root, ...file.split('/'));
     let real: string;
     try {
@@ -107,6 +140,11 @@ export class DataFiles {
     const hidden = hiddenPart(inside.split(sep).join('/'));
     if (hidden) throw new Error(`points to ${file}, which leads through a link to ${hidden}, ${LEFT_OUT}`);
     if (!statSync(real).isFile()) throw new Error(`points to ${file}, which isn't a file`);
+    return real;
+  }
+
+  #load(file: string): DataFile {
+    const real = this.#real(file);
     const text = readFileSync(real, 'utf8').replace(/^﻿/, '');
     const json = /\.json$/i.test(file);
     try {
