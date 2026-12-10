@@ -50,19 +50,22 @@ test('"math" is off by default, and takes only true or false', async () => {
 
 test('a missing package stops with a message naming the feature, the setting, where it was looked for, and the command', async () => {
   const dir = await folder({ 'plainnib.json': '{"math": true}', 'index.md': '# Home\n\n$x$\n' });
-  const message = `Math needs the package temml 0.14.0 or newer, because plainnib.json has "math": true, but it isn't installed: it was looked for from ${dir} and from plainnib's own folder. To install it, run this in the site's folder: npm i -D temml@^0.14.1`;
+  const message =
+    `Math needs the package temml 0.14.0 or a newer 0.14.x, because plainnib.json has "math": true, but it isn't installed: ` +
+    `no folder from ${dir} up has a package.json, so it was looked for only beside plainnib. To install it, the site needs a package.json, ` +
+    `which lists the packages it uses: for example, run this in ${dirname(dir)}, the folder above the content folder: npm init -y && npm i -D temml@^0.14.1`;
   assert.throws(() => findExtra(TEMML, { ...NEED, folder: dir }), { message });
   // The build stops with it, before reading any page.
   await assert.rejects(buildSite(dir), { message });
 });
 
 test('a package too old, or with no version, stops with what was found and where', async () => {
-  const dir = await folder({ 'node_modules/temml/package.json': '{"name": "temml", "version": "0.13.2"}' });
+  const dir = await folder({ 'package.json': '{}', 'node_modules/temml/package.json': '{"name": "temml", "version": "0.13.2"}' });
   const at = join(dir, 'node_modules', 'temml');
   assert.throws(() => findExtra(TEMML, { ...NEED, folder: dir }), {
-    message: `Math needs the package temml 0.14.0 or newer, because plainnib.json has "math": true, but the one found is 0.13.2, in ${at}. To update it, run this in the site's folder: npm i -D temml@^0.14.1`,
+    message: `Math needs the package temml 0.14.0 or a newer 0.14.x, because plainnib.json has "math": true, but the one found is 0.13.2, in ${at}. To update it, run this in ${dir}: npm i -D temml@^0.14.1`,
   });
-  const broken = await folder({ 'node_modules/temml/package.json': 'not json' });
+  const broken = await folder({ 'package.json': '{}', 'node_modules/temml/package.json': 'not json' });
   assert.throws(() => findExtra(TEMML, { ...NEED, folder: broken }), /the one found is one whose version can't be read, in .*node_modules\/temml\. To update it/);
 });
 
@@ -79,6 +82,7 @@ test('versions are compared by number, and a pre-release is older than its relea
 
 test('a package is found as Node finds it, in a node_modules above the site, and loaded from the file its exports give import', async () => {
   const dir = await folder({
+    'package.json': '{}',
     'docs/plainnib.json': '{"math": true}',
     'node_modules/temml/package.json': JSON.stringify({
       name: 'temml',
@@ -93,7 +97,7 @@ test('a package is found as Node finds it, in a node_modules above the site, and
   assert.equal(found.entry, join(dir, 'node_modules', 'temml', 'main.mjs'));
   assert.deepEqual(((await importExtra(found)) as { default: unknown }).default, { picked: 'import' });
   // A folder of the same name holding another package isn't it.
-  const other = await folder({ 'node_modules/temml/package.json': '{"name": "not-temml", "version": "9.0.0"}' });
+  const other = await folder({ 'package.json': '{}', 'node_modules/temml/package.json': '{"name": "not-temml", "version": "9.0.0"}' });
   assert.throws(() => findExtra(TEMML, { ...NEED, folder: other }), /isn't installed/);
 });
 
@@ -102,6 +106,7 @@ test("a site that doesn't turn math on never looks for Temml, and its dollar sig
     'plainnib.json': '{}',
     'index.md': '# Home\n\nInline $x^2$ and\n\n$$\ny\n$$\n',
     // Too old, so a build that looked would stop.
+    'package.json': '{}',
     'node_modules/temml/package.json': '{"name": "temml", "version": "0.0.1"}',
   });
   const site = await buildSite(dir);
@@ -115,6 +120,8 @@ test("a site that doesn't turn math on never looks for Temml, and its dollar sig
 
 /** A package that answers as Temml does: MathML, or an error with Temml's kind of message for "\bad". */
 const FAKE_TEMML = {
+  // The site's folder is its project, so Temml is found in its node_modules.
+  'package.json': '{}',
   'node_modules/temml/package.json': JSON.stringify({ name: 'temml', version: '0.14.1', exports: { '.': { import: './fake.mjs' } } }),
   'node_modules/temml/fake.mjs': [
     'export default {',
