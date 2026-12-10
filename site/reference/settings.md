@@ -23,6 +23,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
   "codeCopy": true,
   "imageZoom": true,
   "search": { "server": false },
+  "feedback": { "github": true },
   "frontmatter": "frontmatter.schema.json",
   "openapi": [{ "file": "api/openapi.yaml", "folder": "reference/api" }],
   "credit": true
@@ -46,6 +47,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `codeCopy` | `true` | Gives every code block a button that copies its code. Set it to `false` to remove the buttons |
 | `imageZoom` | `true` | Opens an image shown smaller than its file at full size when it is clicked. Set it to `false` to turn this off |
 | `search` | `{"server": false}` | `{"server": true}` sends each search to a [search endpoint](../guides/search.md#a-search-endpoint) instead of downloading the index |
+| `feedback` | none | Asks "Was this page helpful?" under each page: `{"url": …}` posts the answer to your own address, and `{"github": true}` opens a GitHub issue with it. See [Feedback](../guides/feedback.md) |
 | `frontmatter` | none | A JSON Schema that each page's frontmatter is checked against: the path of a JSON or YAML file in the content folder, or the schema itself. See [Your own keys](../guides/writing-pages.md#your-own-keys) |
 | `openapi` | none | Makes API reference pages from OpenAPI files: a list of entries, described [below](#openapi) |
 | `credit` | `true` | Shows "Built with plainnib" in the footer and a `generator` tag in each page. Set it to `false` to remove both |
