@@ -412,6 +412,50 @@ test('refs resolve JSON pointers by own keys only, and data files refuse paths t
   assert.deepEqual(files.locate('x%2Fy.json', 'dir/a.json'), { file: 'dir/x/y.json' });
 });
 
+test('data files refuse paths through names starting with "." and through node_modules, which the build leaves out', async () => {
+  const LEFT_OUT = 'and plainnib reads no file or folder whose name starts with "." or is node_modules, since the build leaves them out of the site';
+  const dir = await site({
+    'page.mdx': [
+      FRONT.trimEnd(),
+      '',
+      '<Schema src="./.env" />',
+      '',
+      '<Schema src="docs/../.private/s.json" />',
+      '',
+      '<McpTools src="node_modules/pkg/tools.json" />',
+      '',
+      '<Schema src="linked.json" />',
+      '',
+      '<Schema src="refs.json" />',
+      '',
+    ].join('\n'),
+    '.env': 'SECRET: hunter2\n',
+    '.private/s.json': '{ "title": "Secret" }',
+    'node_modules/pkg/tools.json': '{ "tools": [{ "name": "secret_tool" }] }',
+    'refs.json': JSON.stringify({ type: 'object', properties: { up: { $ref: '.private/s.json' } } }, null, 2),
+  });
+  await symlink(join(dir, '.private', 's.json'), join(dir, 'linked.json'));
+  const build = await buildSite(dir);
+  assert.deepEqual(build.warnings, [
+    `page.mdx:5:1: <Schema src="./.env"> goes through .env, ${LEFT_OUT}.`,
+    `page.mdx:7:1: <Schema src="docs/../.private/s.json"> goes through .private, ${LEFT_OUT}.`,
+    `page.mdx:9:1: <McpTools src="node_modules/pkg/tools.json"> goes through node_modules, ${LEFT_OUT}.`,
+    `page.mdx:11:1: <Schema src="linked.json"> points to linked.json, which leads through a link to .private, ${LEFT_OUT}.`,
+    `refs.json:5: the $ref ".private/s.json" goes through .private, ${LEFT_OUT} (shown at page.mdx:13:1).`,
+  ]);
+  assert.doesNotMatch(prose(build) + copy(build), /Secret|hunter2|secret_tool/);
+
+  const files = new DataFiles(dir);
+  assert.deepEqual(files.locate('a/.git/config.json', 'page.mdx'), { problem: `goes through .git, ${LEFT_OUT}` });
+  assert.deepEqual(files.locate('Node_Modules/x.json', 'page.mdx'), { problem: `goes through Node_Modules, ${LEFT_OUT}` });
+  assert.deepEqual(files.locate('..json', 'page.mdx'), { problem: `goes through ..json, ${LEFT_OUT}` });
+  assert.deepEqual(files.locate('./a.b/c.json', 'page.mdx'), { file: 'a.b/c.json' });
+
+  // The openapi setting reads its file the same way.
+  await writeFile(join(dir, 'plainnib.json'), '{ "title": "T", "openapi": [{ "file": ".api/openapi.yaml", "folder": "api" }] }');
+  await assert.rejects(buildSite(dir), { message: `The OpenAPI file ".api/openapi.yaml" goes through .api, ${LEFT_OUT}.` });
+});
+
 test('a YAML schema whose aliases make it hold itself still builds', async () => {
   const dir = await site({
     'page.mdx': `${FRONT}<Schema src="loop.yaml" />\n`,

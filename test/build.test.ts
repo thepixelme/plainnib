@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -205,4 +205,16 @@ test('writeSite writes the files and only replaces an earlier build', async () =
   await assert.rejects(writeSite(build, other), /already has files that plainnib didn't make/);
   assert.equal(await readFile(join(other, 'notes.txt'), 'utf8'), 'keep me');
   await assert.rejects(writeSite(build, join(SAMPLE, '..')), /holds the content folder/);
+});
+
+test('writeSite refuses a file that would land outside the output folder, before writing anything', async () => {
+  for (const path of ['../escaped.txt', 'a/../../escaped.txt']) {
+    const target = join(out, `escape-${Math.random().toString(36).slice(2)}`);
+    const files = new Map([...build.files, [path, { data: 'x' }]]);
+    await assert.rejects(writeSite({ ...build, files }, target), {
+      message: `The build would write "${path}" outside the output folder ${target}, so nothing was written.`,
+    });
+    await assert.rejects(readdir(target), { code: 'ENOENT' });
+  }
+  await assert.rejects(readFile(join(out, 'escaped.txt')), { code: 'ENOENT' });
 });

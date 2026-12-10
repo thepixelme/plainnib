@@ -10,16 +10,13 @@ import type { OpenApiFiles } from '../openapi/site.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { createSlugger, isScriptUrl } from '../util.ts';
 import { prepareCode } from './code.ts';
+import { readHeadingMarks } from './headings.ts';
 import { CodeHighlighter } from './highlight.ts';
 import { isAddressAttribute, resolveLink, rewriteHtmlLinks, type LinkTargets, type ResolvedLink } from './links.ts';
 import { componentsToHtml, componentsToMarkdown, markAlerts, parseMdx, prepareMdx } from './mdx.ts';
-import { mdText, walk, type HastNode, type MdNode } from './nodes.ts';
+import { mdText, walk, type HastNode, type MdNode, type TocHeading } from './nodes.ts';
 
-export interface TocHeading {
-  depth: number;
-  id: string;
-  text: string;
-}
+export type { TocHeading } from './nodes.ts';
 
 /** A piece of a page for search: the text under one heading. The text before the first heading has id `''`. */
 export interface PageSection {
@@ -131,32 +128,40 @@ export class MarkdownRenderer {
       ? prepareMdx(tree, { page, targets, warn, noteLink, files: options.files, apis: options.apis })
       : new Map<string, string>();
     const codeRuns = prepareCode(tree, page, warn);
+    // `[#id]`, `[!toc]` and `[toc]` at the ends of headings. Ids set this way join the ids set by
+    // hand before any heading gets an automatic one, so automatic ids can move past them.
+    const edits: Edit[] = readHeadingMarks(tree, { body, placeOf, warn, idsByHand });
     const slug = createSlugger();
     const toc: TocHeading[] = [];
     const ids = new Set<string>();
-    const edits: Edit[] = [];
     const code: MdNode[] = [];
+    const inlineTocs: MdNode[] = [];
     let tryIt = false;
 
     walk(tree, (node) => {
       if (node.data?.tryIt) tryIt = true;
       if (node.type === 'heading') {
         const text = mdText(node);
-        // A heading a component made can take its id from other words, such as an operation's operationId.
-        const idText = (node.data?.made && node.data.idText) || text;
-        let id = slug(idText);
-        // A heading a component made, such as an MCP tool's, moves past ids set by hand as it moves past repeats.
-        if (node.data?.made) while (idsByHand.has(id)) id = slug(idText);
-        const taken = idsByHand.get(id);
-        if (taken) {
-          throw new Error(
-            `${placeOf(node)}: the heading "${text}" gets the id "${id}", which is already used at ${taken}. ` +
-              'Change the heading or the other id.',
-          );
+        let id = node.data?.headingId;
+        if (id === undefined) {
+          // A heading a component made can take its id from other words, such as an operation's operationId.
+          const idText = (node.data?.made && node.data.idText) || text;
+          id = slug(idText);
+          // An automatic id moves past ids set by hand as it moves past repeats: after `## Install [#install]`, `## Install` gets `install-1`.
+          while (idsByHand.has(id)) id = slug(idText);
         }
         ids.add(id);
+        if ((node.depth === 2 || node.depth === 3) && node.data?.tocMark !== 'hide') toc.push({ depth: node.depth, id, text });
+        if (node.data?.tocMark === 'only') {
+          // Shown only in the table of contents: an empty anchor keeps its place in the page, and the copy and search leave it out.
+          node.type = 'lgElement';
+          node.children = [];
+          node.data = { hName: 'a', hProperties: { id }, copy: [] };
+          return false;
+        }
         node.data = { ...node.data, hProperties: { ...node.data?.hProperties, id } };
-        if (node.depth === 2 || node.depth === 3) toc.push({ depth: node.depth, id, text });
+      } else if (node.type === 'mdxJsxFlowElement' && node.name === 'InlineTOC') {
+        inlineTocs.push(node);
       } else if ((node.type === 'link' || node.type === 'image' || node.type === 'definition') && node.url) {
         const resolved = resolveLink(node.url, page.file, targets);
         noteLink(node.url, resolved, placeOf(node));
@@ -187,6 +192,8 @@ export class MarkdownRenderer {
       }
     });
 
+    // An inline table of contents lists what the side one does, known once every heading has its id.
+    for (const node of inlineTocs) node.data = { ...node.data, tocEntries: toc };
     markAlerts(tree);
     // Search reads the page as its Markdown copy has it: tabs labelled, titles on their own line.
     const copy = structuredClone(tree);
@@ -294,6 +301,7 @@ function splitSections(tree: MdNode): PageSection[] {
   const isSplit = (node: MdNode) => node.type === 'heading' && !node.data?.quiet;
   const hasHeading = (node: MdNode): boolean => (node.children ?? []).some((child) => isSplit(child) || hasHeading(child));
   const visit = (node: MdNode) => {
+    if (node.data?.notSearched) return;
     if (isSplit(node)) {
       sections.push(current);
       current = { id: String(node.data?.hProperties?.id ?? ''), heading: mdText(node), text: '' };

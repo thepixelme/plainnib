@@ -69,6 +69,21 @@ export interface NodeData {
   quiet?: boolean;
   /** The "Try it" panel's place: a page that has one loads the panel's script and styles. */
   tryIt?: boolean;
+  /** A heading's id, set by hand with `[#id]` at its end (see `src/markdown/headings.ts`). */
+  headingId?: string;
+  /** `[!toc]` at a heading's end keeps it out of the table of contents; `[toc]` puts it only there. */
+  tocMark?: 'hide' | 'only';
+  /** For `<InlineTOC>`: the page's table of contents, set once every heading has its id. */
+  tocEntries?: TocHeading[];
+  /** Left out of search, such as the Markdown form of an inline table of contents. */
+  notSearched?: boolean;
+}
+
+/** A heading listed in the table of contents. */
+export interface TocHeading {
+  depth: number;
+  id: string;
+  text: string;
 }
 
 /** A field of a `<TypeTable>`, apart from its description. */

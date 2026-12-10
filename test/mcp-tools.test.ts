@@ -145,11 +145,9 @@ test('a tool heading moves past ids already on the page, instead of clashing wit
   assert.match(html, /<h2 id="delete_page-1"><code>delete_page<\/code>/);
   assert.equal([...html.matchAll(/ id="([^"]*)"/g)].filter((match) => match[1] === 'delete_page').length, 1);
 
-  // A heading written by hand still may not take an id set by hand.
-  await assert.rejects(
-    buildFiles({ 'page.mdx': `${FRONT}<span id="ping">x</span>\n\n## ping\n`, 'tools.json': json(TOOLS) }),
-    /page\.mdx:7: the heading "ping" gets the id "ping", which is already used at page\.mdx:5:1/,
-  );
+  // A heading written by hand moves past an id set by hand the same way (phase 3a: automatic ids skip ids set by hand).
+  const written = await buildFiles({ 'page.mdx': `${FRONT}<span id="ping">x</span>\n\n## ping\n`, 'tools.json': json(TOOLS) });
+  assert.deepEqual(written.page.toc.map((heading) => heading.id), ['ping-1']);
 });
 
 test('hints are shown in words, only when set, and destructive and safe to repeat only when not read-only', async () => {

@@ -22,9 +22,23 @@ export type Located = { file: string } | { problem: string };
 
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 
+/** Why a file or folder named like `.env` or `node_modules` is refused, worded to follow its name. */
+const LEFT_OUT = 'and plainnib reads no file or folder whose name starts with "." or is node_modules, since the build leaves them out of the site';
+
+/**
+ * The first file or folder of a path, relative to the content folder, whose name starts with `.`
+ * or is `node_modules`. The build leaves those out of the site, so a page can't show them either:
+ * without this, `<Schema src="./.env" />` could publish a secrets file.
+ */
+function hiddenPart(file: string): string | undefined {
+  // Any case, since `Node_Modules` reaches the same folder on a Mac or Windows.
+  return file.split('/').find((part) => part.startsWith('.') || part.toLowerCase() === 'node_modules');
+}
+
 /**
  * Reads data files from the content folder, each once per build. A path that leads outside the
- * folder is refused, whether through `..`, an absolute path or a link (symlink).
+ * folder is refused, whether through `..`, an absolute path or a link (symlink), and so is one
+ * through a file or folder whose name starts with `.` or is `node_modules`.
  */
 export class DataFiles {
   readonly root: string;
@@ -57,6 +71,8 @@ export class DataFiles {
     const file = posix.normalize(posix.join(fromDir === '.' ? '' : fromDir, decoded));
     if (file === '..' || file.startsWith('../')) return { problem: 'points outside the content folder' };
     if (file === '.' || file.endsWith('/')) return { problem: 'names a folder, not a file' };
+    const hidden = hiddenPart(file);
+    if (hidden) return { problem: `goes through ${hidden}, ${LEFT_OUT}` };
     return { file };
   }
 
@@ -88,6 +104,8 @@ export class DataFiles {
     if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
       throw new Error(`points to ${file}, which is a link to a file outside the content folder`);
     }
+    const hidden = hiddenPart(inside.split(sep).join('/'));
+    if (hidden) throw new Error(`points to ${file}, which leads through a link to ${hidden}, ${LEFT_OUT}`);
     if (!statSync(real).isFile()) throw new Error(`points to ${file}, which isn't a file`);
     const text = readFileSync(real, 'utf8').replace(/^﻿/, '');
     const json = /\.json$/i.test(file);
