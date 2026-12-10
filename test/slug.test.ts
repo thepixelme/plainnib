@@ -133,6 +133,8 @@ test('a bad slug stops the build, naming the file and the line of the "slug:" ke
   const page = (slug: string, file = 'guides/a.md') => () => parsePage(file, `---\ntitle: A\nslug: ${slug}\n---\n\nText\n`);
   assert.throws(page('..'), /^Error: guides\/a\.md:3: "slug" in the frontmatter can't be "\.\.", which names a folder rather than a page\. Use letters, digits, "-", "_" and "\.", such as "intro"\.$/);
   assert.throws(page('.'), /^Error: guides\/a\.md:3: "slug" in the frontmatter can't be "\."/);
+  assert.throws(page('.hidden'), /^Error: guides\/a\.md:3: "slug" in the frontmatter can't start with "\."/);
+  assert.throws(page('..up'), /can't start with "\."/);
   assert.throws(page('"."'), /^Error: guides\/a\.md:3: "slug" in the frontmatter can't be "\."/);
   assert.throws(page('a/b'), /^Error: guides\/a\.md:3: "slug" in the frontmatter must be one part of an address, not "a\/b"\./);
   assert.throws(page('../b'), /^Error: guides\/a\.md:3: "slug" in the frontmatter must be one part of an address, not "\.\.\/b"\./);

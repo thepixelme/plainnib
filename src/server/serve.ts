@@ -46,7 +46,7 @@ export async function startServe(dir: string, options: ServeOptions): Promise<Ru
   // One source for both endpoints, so the search index is read once.
   const source = folderSource(root);
   const mcp = createDocsMcpHandler({ site: source, localOnly: local });
-  const search = (await asksSearchServer(root)) ? createDocsSearchHandler({ site: source }) : undefined;
+  const search = site.searchServer === true ? createDocsSearchHandler({ site: source }) : undefined;
   // Read the index now, so the first search is as quick as the rest.
   if (search) source.load().catch((error: Error) => log(`warning: search isn't available: ${error.message}`));
   const files = folderFiles(root);
@@ -80,11 +80,3 @@ export async function startServe(dir: string, options: ServeOptions): Promise<Ru
   };
 }
 
-/**
- * Whether the site was built with `"search": {"server": true}`. Its pages then say so on
- * `<html>`, as `data-search-server`, and ask the endpoint; the 404 page is in every build.
- */
-async function asksSearchServer(root: string): Promise<boolean> {
-  const page = await readFile(join(root, '404.html'), 'utf8').catch(() => '');
-  return /<html\b[^>]*\sdata-search-server[\s=>]/.test(page);
-}

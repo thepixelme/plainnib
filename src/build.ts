@@ -55,6 +55,8 @@ export interface PagesFile {
   title: string;
   description: string;
   url: string | null;
+  /** Set when pages ask the search endpoint (`"search": {"server": true}`), so `serve` answers it. */
+  searchServer?: true;
   pages: PageInfo[];
 }
 
@@ -266,6 +268,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     title: config.title,
     description: config.description,
     url: config.url ?? null,
+    ...(config.search.server ? { searchServer: true as const } : {}),
     pages,
   };
   generated('_plainnib/pages.json', { data: JSON.stringify(pagesFile, null, 2) });

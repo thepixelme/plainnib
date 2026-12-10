@@ -136,6 +136,10 @@ test('pages built with the setting say so on <html>; without it, nothing changes
   assert.equal(on.replace(' data-search-server', ''), off, 'the setting changes nothing else in the page');
   // The index file is always built.
   assert.deepEqual(await readFile(join(distOn, '_plainnib', 'search.json')), await readFile(join(distOff, '_plainnib', 'search.json')));
+  // pages.json tells `serve` to answer the endpoint.
+  const pagesOf = async (dist: string) => JSON.parse(await readFile(join(dist, '_plainnib', 'pages.json'), 'utf8')) as Record<string, unknown>;
+  assert.equal((await pagesOf(distOn)).searchServer, true);
+  assert.equal('searchServer' in (await pagesOf(distOff)), false);
 });
 
 test('a built folder: JSON results, best first, with no CORS headers and no caching', async () => {

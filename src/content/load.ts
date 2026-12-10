@@ -296,6 +296,10 @@ export function parsePage(file: string, source: string, options: PageOptions = {
     if (!SLUG.test(slug)) {
       throw new Error(`${at}: "slug" in the frontmatter must be one part of an address, not ${JSON.stringify(slug)}. ${allowed}.`);
     }
+    // Names starting with `.` are left out everywhere else, and many hosts hide them.
+    if (slug.startsWith('.')) {
+      throw new Error(`${at}: "slug" in the frontmatter can't start with ".", as files and folders whose names do are left out of the site. ${allowed}.`);
+    }
     // Only the last part changes: the page stays in its folder, as its file does.
     segments[segments.length - 1] = slug;
   }
