@@ -38,6 +38,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `url` | none | Where the site will live. Gives `llms.txt`, the Markdown copies and the MCP tools full URLs, sets the sub-path, such as `/my-project/`, and turns on the "Open in" links |
 | `logo` | none | An image shown before the title, and used as the page icon. A path in your content folder, or a full URL; or `{"light": …, "dark": …}` for one per mode |
 | `image` | none | The picture shown when a link to a page is shared: a file in the content folder, or a full `https://` address. A page can set its own; see [Link previews](../guides/home-and-look.md#link-previews) |
+| `socialImages` | `false` | Draws a 1200 × 630 picture for each page without an `image` of its own, with the logo, the site's and page's titles and the page's description, when the site is built. Needs `url` and the `takumi-js` package: run `npm i -D takumi-js` in the site's folder. Its font draws Latin letters; for other scripts, name font files in the content folder: `{"font": "fonts/NotoSansJP.ttf"}`, or a list |
 | `github` | none | The repository's address adds a GitHub link to the header. `{"repo": "owner/name", …}` can also add edit links and the star count; see [GitHub and page history](../guides/github.md) |
 | `links` | none | Links in the header, and in the menu on phones: a list of `{"text": …, "href": …}` |
 | `banner` | none | A message above the header on every page: `{"text": …}`, with an optional `href`, and an `id` that lets readers close it |

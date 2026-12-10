@@ -79,6 +79,24 @@ export async function importExtra(found: FoundExtra): Promise<unknown> {
 }
 
 /**
+ * Loads another of a found package's entry points, such as `./node` for `takumi-js/node`, from the
+ * file its `exports` give `import`. Without one, the package may be damaged, and the build stops.
+ */
+export async function importExtraPath(found: FoundExtra, subpath: `./${string}`): Promise<unknown> {
+  let exports: unknown;
+  try {
+    exports = (JSON.parse(readFileSync(join(found.folder, 'package.json'), 'utf8')) as Record<string, unknown>).exports;
+  } catch {
+    // Said below.
+  }
+  const file = isObject(exports) ? pick(exports[subpath]) : undefined;
+  if (file === undefined) {
+    throw new Error(`${found.name} ${found.version} in ${found.folder} has no ${found.name}/${subpath.slice(2)} to load, so it may be damaged. Install it again, or another version.`);
+  }
+  return import(pathToFileURL(join(found.folder, file)).href);
+}
+
+/**
  * The package's folder and `package.json`, from the first of the folders Node looks in from
  * `from`: each `node_modules` from there up, then the global ones.
  */

@@ -1,4 +1,5 @@
 import { copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
@@ -21,6 +22,7 @@ import { DataFiles } from './schema/files.ts';
 import { buildSearchFile, searchFilePath, type SearchDoc } from './search/index.ts';
 import { notFoundHtml, renderPage, type LanguageVersion } from './theme/page.ts';
 import { previewPictures } from './theme/social.ts';
+import { loadSocialImages, socialFontFiles } from './theme/social-images.ts';
 import { readSiteText } from './theme/text.ts';
 import { ASSETS_DIR } from './util.ts';
 
@@ -28,6 +30,8 @@ import { ASSETS_DIR } from './util.ts';
 export interface OutputFile {
   data?: string | Uint8Array;
   source?: string;
+  /** Makes the contents when the site is written, such as a preview picture, so a build doesn't hold them all. */
+  make?: () => Promise<Uint8Array>;
 }
 
 /** One entry of `/_plainnib/pages.json`. */
@@ -130,6 +134,9 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   }
   const languages = config.i18n ? new Languages(config.i18n) : undefined;
   const content = await loadContent(root, { ignore: options.ignore, frontmatter, i18n: languages });
+  // The fonts for preview pictures aren't part of the site.
+  const fonts = new Set(config.socialImages ? socialFontFiles(config.socialImages, dataFiles) : []);
+  if (fonts.size > 0) content.assets = content.assets.filter((file) => !fonts.has(file));
   // A page in `[name]` folders becomes a page for each value, before API pages and copies of untranslated pages take their addresses.
   addVariantPages(content);
   const warnings = content.warnings;
@@ -297,6 +304,21 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     };
   };
   const pictureOf = previewPictures(config, urls, targets.assets, (message) => warnings.push(message), assetPaths);
+  // Preview pictures are drawn by `build`, not `dev`, which keeps its rebuilds fast.
+  const social =
+    config.socialImages && !options.dev
+      ? await loadSocialImages({
+          config,
+          setting: config.socialImages,
+          urls,
+          folder: root,
+          files: dataFiles,
+          assets: content.assets,
+          assetPaths,
+          warn: (message) => warnings.push(message),
+          note: (message) => notes.push(message),
+        })
+      : undefined;
   const editLink = await editLinks(root, config.github, (message) => warnings.push(message));
 
   const files = new Map<string, OutputFile>();
@@ -370,6 +392,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       if (page.layout === 'changelog' && !config.url && !copy) {
         notes.push(`${page.file} is a changelog page, but gets no RSS feed: a feed needs full addresses, so add "url" to ${CONFIG_FILE}.`);
       }
+      // A page without an `image` of its own gets a picture drawn for it, which names a variant's values.
+      const drawn = social?.imageFor(page, titleWithValues(pageTree, page));
       const html = renderPage({
         config,
         urls,
@@ -381,7 +405,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         lastUpdated,
         // A page made from an OpenAPI file shows that file's history.
         history: history.get(page.generated?.from ?? page.file),
-        image: pictureOf(page),
+        image: drawn?.url ?? pictureOf(page),
+        imageDetails: drawn,
         // A page made from an OpenAPI file links to that file.
         editUrl: editLink?.(page.generated?.from ?? page.file),
         prev: position > 0 ? inSidebar[position - 1] : undefined,
@@ -468,6 +493,10 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   generated('_plainnib/minisearch.js', { source: MINISEARCH_FILE });
   // Math's stylesheet, once, when a page has math.
   if (math && hasMath) generated(MATH_CSS, { data: math.css });
+  if (social) {
+    warnings.push(...(await social.check()));
+    for (const [path, file] of social.files()) generated(path, file);
+  }
   // Each language has its own search index, of its real translations: `search.json` for the default language, `search.vi.json` for Vietnamese.
   const languageOfPage = new Map(pages.map((page) => [page.path, page.language]));
   for (const code of codes) {
@@ -569,6 +598,7 @@ export async function writeSite(build: SiteBuild, outDir: string): Promise<void>
   }
   await mkdir(out, { recursive: true });
   const made = new Set<string>();
+  const later: [string, () => Promise<Uint8Array>][] = [];
   for (const [path, file] of build.files) {
     const target = targets.get(path) as string;
     const dir = dirname(target);
@@ -576,7 +606,20 @@ export async function writeSite(build: SiteBuild, outDir: string): Promise<void>
       await mkdir(dir, { recursive: true });
       made.add(dir);
     }
-    if (file.source) await copyFile(file.source, target);
+    if (file.make) later.push([target, file.make]);
+    else if (file.source) await copyFile(file.source, target);
     else await writeFile(target, file.data ?? '');
   }
+  // Files made as they are written, such as preview pictures, a few at a time: each is written as soon as it is made.
+  let next = 0;
+  const worker = async () => {
+    while (next < later.length) {
+      const [target, make] = later[next++] as [string, () => Promise<Uint8Array>];
+      await writeFile(target, await make());
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(later.length, MAKE_AT_ONCE) }, worker));
 }
+
+/** How many files `writeSite` makes at once. Takumi draws on Node's thread pool, of four threads unless set otherwise. */
+const MAKE_AT_ONCE = Math.max(2, Math.min(8, availableParallelism()));

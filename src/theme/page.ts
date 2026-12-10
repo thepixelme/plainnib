@@ -16,7 +16,7 @@ import { MATH_CSS } from '../markdown/math.ts';
 import { formatDay, type FileHistory } from '../content/git.ts';
 import { esc } from '../util.ts';
 import { icons } from './icons.ts';
-import { socialTags } from './social.ts';
+import { socialTags, type PictureDetails } from './social.ts';
 import { ENGLISH, fill, fillHtml, listOf, SCRIPT_TEXT_ID, scriptText, type Text } from './text.ts';
 
 /** A page's version in one language, for the language menu and the links for search engines. */
@@ -48,6 +48,8 @@ export interface PageView {
   history?: FileHistory;
   /** The page's preview picture, from `previewPictures`. */
   image?: string;
+  /** For a preview picture plainnib draws, its size and alternative text. */
+  imageDetails?: PictureDetails;
   /** Where "Edit this page on GitHub" goes, with `"edit": true` in `github`. Home pages don't show it. */
   editUrl?: string;
   /** The page has a "Try it" panel, so it loads the panel's styles and script. */
@@ -122,7 +124,7 @@ export function renderPage(view: PageView): string {
     config.credit && '<meta name="generator" content="plainnib">',
     page && config.url && `<link rel="canonical" href="${esc(urls.absolutePage(ownPath(page)))}">`,
     ...alternateLinks(view),
-    ...(page ? socialTags({ config, urls, page, title, description, image: view.image }) : []),
+    ...(page ? socialTags({ config, urls, page, title, description, image: view.image, imageDetails: view.imageDetails }) : []),
     page && `<link rel="alternate" type="text/markdown" href="${esc(urls.href(urls.markdownPath(ownPath(page))))}">`,
     view.feed && `<link rel="alternate" type="application/rss+xml" title="${esc(docTitle)}" href="${esc(view.feed)}">`,
     logo && logo.light === logo.dark && `<link rel="icon" href="${esc(assetHref(logo.light, urls))}">`,

@@ -1,0 +1,9 @@
+{
+  "title": "Preview test site",
+  "description": "Pages whose link previews have pictures drawn by Takumi.",
+  "url": "https://docs.example.com/",
+  "logo": "logo.svg",
+  "theme": { "accent": { "light": "#0b6bcb", "dark": "#58a6ff" } },
+  "i18n": { "defaultLanguage": "en", "languages": ["en", "vi", "ja"] },
+  "socialImages": true
+}
