@@ -1,6 +1,6 @@
 # plainnib: plan for phase 3
 
-Status: approved 2026-12-09. Phase 3a is being built. The questions at the end are still open; 3a needs none of them.
+Status: approved 2026-12-09. Phase 3a is done (2026-12-09): built, reviewed, fixed and checked in a browser. The questions at the end are still open; 3b and 3c wait on them.
 
 Phase 3 is writing and site extras (see the feature list in [PLAN.md](PLAN.md)). Phases 1, 2a and 2b are done. The rules don't change: no framework, and every line is our own. Fumadocs is the reference for what a feature does, never for code. Each section says which ideas are borrowed and which are ours. Fumadocs' behaviour was read from its documentation at fumadocs.dev on 2026-12-09.
 
