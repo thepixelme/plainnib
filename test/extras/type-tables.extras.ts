@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cp, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -149,6 +149,22 @@ test('with TypeScript kept between builds, as dev keeps it, a changed file is re
   } finally {
     typescript.close();
   }
+});
+
+test('a long type is shortened as an editor shortens it', async () => {
+  const project = join(tmp, 'long');
+  await mkdir(join(project, 'docs'), { recursive: true });
+  await writeFile(join(project, 'package.json'), '{}');
+  await symlink(new URL('./node_modules', import.meta.url).pathname, join(project, 'node_modules'));
+  const sizes = Array.from({ length: 100 }, (_, index) => `"size${index}"`).join(' | ');
+  await writeFile(join(project, 'docs', 'big.ts'), `export interface Big {\n  size: ${sizes};\n}\n`);
+  await writeFile(join(project, 'docs', 'index.mdx'), '# Big\n\n<AutoTypeTable path="./big.ts" name="Big" />\n');
+  const built = await buildSite(join(project, 'docs'));
+  assert.deepEqual(built.warnings, []);
+  // TypeScript 7 writes a union of strings in their order as text, and past 160 characters or so, leaves out the middle.
+  const shown = /\| `size` \(required\) \| `([^`]*)` \|/.exec(String(built.files.get('index.md')?.data))?.[1];
+  const first = ['size0', 'size1', ...Array.from({ length: 10 }, (_, index) => `size1${index}`), 'size2', ...Array.from({ length: 4 }, (_, index) => `size2${index}`)];
+  assert.equal(shown, `${first.map((name) => `"${name}"`).join(' \\| ')} \\| ... 82 more ... \\| "size99"`);
 });
 
 test('no TypeScript process is left running after the builds', async () => {

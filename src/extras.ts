@@ -29,9 +29,10 @@ export interface ExtraPackage {
   /** What `npm i -D` is given, such as `temml@^0.14.1`. */
   install: string;
   /**
-   * Whether its release candidates are taken as well as its releases: a pre-release whose tag
-   * starts with `rc`, such as `7.1.1-rc` or `7.1.2-rc.1`, of `minimum`'s version or newer. Other
-   * pre-releases, such as betas and nightly builds, are still refused.
+   * Whether its release candidates are taken as well as its releases: a pre-release whose tag is
+   * `rc`, or `rc.` and a number, such as `7.1.1-rc` or `7.1.2-rc.1`, of `minimum`'s version or
+   * newer. Other pre-releases, such as betas, nightly builds and `7.1.1-rc-nightly.1`, are still
+   * refused, as is `7.1.1-RC`.
    */
   releaseCandidates?: boolean;
 }
@@ -249,13 +250,14 @@ export function lineOf(version: string): string | undefined {
  * Whether a version is one plainnib works with: a release, `minimum` or newer, in the same
  * line as `minimum`. `13.0.0` is newer than `12.0.0` allows, and so is `0.15.0` for `0.14.0`.
  * A pre-release, such as `12.5.0-rc.1`, is refused: it may change before its release. With
- * `candidates`, a release candidate (a tag starting `rc`) is taken as the release it comes
- * before: `7.1.1-rc` fits `7.1.0`, and `7.1.0-beta` and `7.2.0-dev.1` still don't.
+ * `candidates`, a release candidate (the tag `rc`, or `rc.` and a number) is taken as the release
+ * it comes before: `7.1.1-rc` and `7.2.0-rc.1` fit `7.1.0`, and `7.1.0-beta`, `7.2.0-dev.1` and
+ * `7.1.1-rc-nightly.1` still don't.
  */
 export function fits(version: string, minimum: string, candidates = false): 'yes' | 'older' | 'newer' | 'pre-release' | 'unreadable' {
   const read = VERSION.exec(version.trim());
   if (!read) return 'unreadable';
-  const candidate = candidates && read[4] !== undefined && read[4].startsWith('-rc');
+  const candidate = candidates && read[4] !== undefined && /^-rc(?:\.\d+)?$/.test(read[4]);
   if (!atLeast(candidate ? `${read[1]}.${read[2]}.${read[3]}` : version, minimum)) return 'older';
   if (lineOf(version) !== lineOf(minimum)) return 'newer';
   return read[4] === undefined || candidate ? 'yes' : 'pre-release';

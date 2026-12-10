@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { mkdirSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { buildSite, type SiteBuild } from '../src/build.ts';
 import { copyText, readTwoslash } from '../src/markdown/hover.ts';
+import { MAX_CODE_CHARACTERS, MAX_CODE_LINE_LENGTH, MAX_CODE_LINES, MAX_PAGE_TWOSLASH_CHARACTERS, TypeScriptService } from '../src/markdown/typescript.ts';
 import { startDev } from '../src/server/dev.ts';
 import { ENGLISH } from '../src/theme/text.ts';
 import { liveReload } from './dev-reload.ts';
@@ -48,8 +49,12 @@ interface FakeState {
 const states = ((globalThis as { fakeHoverTypeScript?: Record<string, FakeState> }).fakeHoverTypeScript ??= {});
 const stateOf = (label: string): FakeState => states[label] ?? { started: 0, closed: 0, disposed: 0, rounds: 0, programs: [] };
 
-/** A stand-in `typescript` package, as files for a project's node_modules. `sync` replaces parts of its `typescript/sync`. */
-function fakeTypeScript(label: string, sync: { omit?: string } = {}): Record<string, string> {
+/**
+ * A stand-in `typescript` package, as files for a project's node_modules. `sync` replaces parts of
+ * its `typescript/sync`: `omit` leaves out an enum, and `failSettings` is how many of its first
+ * reads of a tsconfig.json fail, as they do when its process has stopped.
+ */
+function fakeTypeScript(label: string, sync: { omit?: string; failSettings?: number } = {}): Record<string, string> {
   const enums = `
 export const ScriptTarget = { ESNext: 9901 };
 export const ModuleKind = { ESNext: 9902, NodeNext: 9912, Preserve: 9922 };
@@ -68,6 +73,7 @@ export const SignatureKind = { Call: 0, Construct: 1 };
     .join('\n');
   const code = `
 import { readFileSync } from 'node:fs';
+import { dirname, extname, resolve } from 'node:path';
 const state = (globalThis.fakeHoverTypeScript ??= {})[${JSON.stringify(label)}] ??= { started: 0, closed: 0, disposed: 0, rounds: 0, programs: [] };
 ${enums}
 let ids = 0;
@@ -133,6 +139,7 @@ class Program {
     for (const [name, fn] of Object.entries(this.checker)) this.checker[name] = call(fn.bind(this.checker));
     this.getSyntacticDiagnostics = call(this.getSyntacticDiagnostics.bind(this));
     this.getSemanticDiagnostics = call(this.getSemanticDiagnostics.bind(this));
+    this.getSourceFile = call(this.getSourceFile.bind(this));
   }
   getSyntacticDiagnostics() {
     return [];
@@ -161,13 +168,16 @@ class Program {
   }
 }
 export class API {
-  constructor() {
+  constructor(options) {
     state.started++;
+    this.fs = options?.fs;
   }
   transpileModule() {
     throw new Error('not in this stand-in');
   }
   parseConfigFile() {
+    state.settingsRead = (state.settingsRead ?? 0) + 1;
+    if (state.settingsRead <= ${sync.failSettings ?? 0}) throw new Error('EBADF: bad file descriptor, write');
     return { options: { strict: true, fromConfig: 1 }, errors: [{ code: 5023, text: "Unknown compiler option 'nope'.", pos: 0, end: 1, category: 1, startPosition: { line: 2, character: 4 } }] };
   }
   /** Runs steps together, a round at a time, as TypeScript's \`batch\` does. */
@@ -180,7 +190,12 @@ export class API {
     return running.map(({ now }) => now.value);
   }
   createProgram(files, options) {
-    const texts = Object.fromEntries(files.map((file) => [file, readFileSync(file, 'utf8')]));
+    // As TypeScript does, each file is read through the fs option it was given, and so is each file a file imports.
+    const read = (file) => (this.fs && this.fs.readFile(file) === undefined ? undefined : readFileSync(file, 'utf8'));
+    const texts = Object.fromEntries(files.map((file) => [file, read(file) ?? '']));
+    for (const [file, text] of Object.entries(texts)) {
+      for (const [, path] of text.matchAll(/from '([^']+)'/g)) if (path.startsWith('.') || path.startsWith('/')) read(resolve(dirname(file), path + (extname(path) ? '' : '.ts')));
+    }
     state.programs.push({ files, options, texts });
     return new Program(texts);
   }
@@ -190,12 +205,23 @@ export class API {
 }
 `;
   return {
-    'node_modules/typescript/package.json': JSON.stringify({ name: 'typescript', version: '7.1.1-rc', type: 'module', exports: { '.': './index.js', './sync': './sync.js', './ast': './ast.js' } }),
+    'node_modules/typescript/package.json': JSON.stringify({ name: 'typescript', version: '7.1.1-rc', type: 'module', exports: { '.': './index.js', './sync': './sync.js', './ast': './ast.js', './fs': './fs.js' } }),
     'node_modules/typescript/index.js': 'export {};\n',
     'node_modules/typescript/sync.js': code,
-    'node_modules/typescript/ast.js': 'export const SyntaxKind = { Parameter: 170, VariableDeclaration: 261 };\n',
+    'node_modules/typescript/ast.js': AST,
+    'node_modules/typescript/fs.js': "export const serverFS = { useOS: Symbol('useOS'), noop: Symbol('noop') };\n",
   };
 }
+
+/** The stand-in's `typescript/ast`: the syntax kinds hover info reads, and its two functions, which find nothing. */
+const AST = `export const SyntaxKind = { Parameter: 170, MethodSignature: 174, MethodDeclaration: 175, TypeReference: 184, PropertyAccessExpression: 212, CallExpression: 214, NewExpression: 215, ExpressionWithTypeArguments: 234, VariableDeclaration: 261, FunctionDeclaration: 263, InterfaceDeclaration: 265 };
+export function getTouchingPropertyName() {
+  return undefined;
+}
+export function getTextOfJSDocComment(comment) {
+  return typeof comment === 'string' ? comment : undefined;
+}
+`;
 
 const html = (site: SiteBuild, path: string) => String(site.files.get(path)?.data ?? '');
 /** What a page shows: its article, from the title to the end. */
@@ -445,4 +471,102 @@ test('dev keeps the folder of code between rebuilds, and removes it when it stop
   }
   assert.deepEqual(readdirSync(cache), []);
   assert.deepEqual([stateOf('dev').started, stateOf('dev').closed], [1, 1]);
+});
+
+/** A `ts twoslash` block of this code. */
+const twoslash = (code: string) => `\`\`\`ts twoslash\n${code}\n\`\`\``;
+/** The line of a page that holds this text, counted from 1. */
+const lineOf = (page: string, text: string) => page.split('\n').findIndex((line) => line.includes(text)) + 1;
+
+test('a block larger than TypeScript is given, or past what it is given from a page, is plain code, with a warning naming its line and the limit', async () => {
+  // Blocks of 100 lines of 99 characters each, 9,999 in all, under each limit for one block.
+  const filler = (name: string) =>
+    Array.from({ length: 100 }, (_, index) => `const ${name}${String(index).padStart(3, '0')} = '${'x'.repeat(84 - name.length)}';`).join('\n');
+  const lines = Array.from({ length: MAX_CODE_LINES + 1 }, (_, index) => `let l${index} = ${index};`).join('\n');
+  const long = `const long = '${'x'.repeat(MAX_CODE_LINE_LENGTH)}';`;
+  const big = `${filler('big')}\nconst more = 1;`;
+  const page = ['# Home', twoslash('const fits = 1;'), twoslash(lines), twoslash(`const before = 1;\n${long}`), twoslash(big), ...['p', 'q', 'r'].map((name) => twoslash(filler(name))), ''].join('\n\n');
+  const dir = await folder({ 'package.json': '{}', 'index.md': page, ...fakeTypeScript('limits') });
+  const site = await buildSite(dir);
+  const total = 'const fits = 1;'.length + 3 * filler('p').length;
+  assert.ok(total > MAX_PAGE_TWOSLASH_CHARACTERS && total - filler('r').length <= MAX_PAGE_TWOSLASH_CHARACTERS);
+  assert.deepEqual(site.warnings, [
+    `index.md:${lineOf(page, 'let l0 =')}: this twoslash block has ${MAX_CODE_LINES + 1} lines, more than the ${MAX_CODE_LINES} TypeScript is given from one block, so it is shown as plain code, without hover info.`,
+    `index.md:${lineOf(page, 'const long')}: this twoslash block has a line of ${long.length} characters, longer than the ${MAX_CODE_LINE_LENGTH} TypeScript is given, so it is shown as plain code, without hover info.`,
+    `index.md:${lineOf(page, 'const big000')}: this twoslash block has ${big.length} characters, more than the ${MAX_CODE_CHARACTERS} TypeScript is given from one block, so it is shown as plain code, without hover info.`,
+    `index.md:${lineOf(page, 'const r000')}: this twoslash block would bring the page's twoslash code to ${total} characters, more than the ${MAX_PAGE_TWOSLASH_CHARACTERS} TypeScript is given from one page, so it is shown as plain code, without hover info.`,
+  ]);
+  // TypeScript is given only the blocks within the limits.
+  const state = stateOf('limits');
+  assert.deepEqual(state.programs.map((program) => program.files.length), [3]);
+  const given = Object.values(state.programs[0]?.texts ?? {}).join('\n');
+  for (const name of ['l0', 'long', 'big000', 'r000']) assert.doesNotMatch(given, new RegExp(`\\b${name}\\b`));
+  // The others are shown as they are written, without hover info, in the page and its Markdown copy.
+  const shown = article(site, 'index.html');
+  assert.equal(shown.match(/<div class="twoslash">/g)?.length, 3);
+  assert.match(plain(shown), /const before = 1;/);
+  assert.ok(String(site.files.get('index.md')?.data).includes(`\`\`\`ts\nconst before = 1;\n${long}\n\`\`\``));
+});
+
+test('a block that changes what other files see, with declare global, declare module or a reference, has a program of its own', async () => {
+  const global = 'declare global {\n  interface Window {\n    flag: true;\n  }\n}\nexport {};';
+  const reference = '/// <reference types="node" />\nconst c = 3;';
+  const page = ['# Home', twoslash('const a = 1;'), twoslash(global), twoslash('const b = 2;'), twoslash(reference), ''].join('\n\n');
+  const dir = await folder({ 'package.json': '{}', 'index.md': page, ...fakeTypeScript('alone') });
+  assert.deepEqual((await buildSite(dir)).warnings, []);
+  const programs = stateOf('alone').programs.map((program) => Object.values(program.texts));
+  assert.deepEqual(programs, [['const a = 1;', 'const b = 2;'], [global], [reference]]);
+  assert.equal(stateOf('alone').disposed, 3);
+});
+
+test('a block that leads TypeScript to a file it may not read for pages is plain code, with a warning naming the file', async () => {
+  const outside = join(scratch, 'outside-project');
+  await mkdir(outside, { recursive: true });
+  await writeFile(join(outside, 'creds.ts'), 'export const TOKEN = "outside";\n');
+  const dir = await folder({ 'package.json': '{}', 'src/ok.ts': 'export const ok = 1;\n', '.private/secret.ts': 'export const KEY = "hidden";\n', ...fakeTypeScript('reads') });
+  const page = [
+    '# Home',
+    twoslash(`import { ok } from '${dir}/src/ok';\nconst fine = ok;`),
+    twoslash(`import { KEY } from '${dir}/.private/secret';\nconst key = KEY;`),
+    twoslash(`import { TOKEN } from '${outside}/creds';\nconst token = TOKEN;`),
+    '',
+  ].join('\n\n');
+  await writeFile(join(dir, 'index.md'), page);
+  const site = await buildSite(dir);
+  const rule =
+    'it reads for pages only packages in node_modules, and files in the content folder, the project folder and the "typeSources" folders, outside any folder or file whose name starts with "."';
+  assert.deepEqual(site.warnings, [
+    `index.md:${lineOf(page, 'import { KEY }')}: this twoslash block leads TypeScript to .private/secret.ts, which it may not read: ${rule}. It is shown as plain code, without hover info.`,
+    `index.md:${lineOf(page, 'import { TOKEN }')}: this twoslash block leads TypeScript to ${join(outside, 'creds.ts')}, which it may not read: ${rule}. It is shown as plain code, without hover info.`,
+  ]);
+  const shown = article(site, 'index.html');
+  assert.equal(shown.match(/<div class="twoslash">/g)?.length, 1, 'the block that reads a file of the project has hover info');
+  assert.match(plain(shown), /const key = KEY;/);
+});
+
+test('a TypeScript that stops while the settings are read is closed, the message names the page, and the next build starts another', async () => {
+  const dir = await folder({ 'package.json': '{}', 'tsconfig.json': '{}', 'index.md': PAGE, ...fakeTypeScript('stopped', { failSettings: 1 }) });
+  const typescript = new TypeScriptService(dir);
+  try {
+    await assert.rejects(buildSite(dir, { typescript }), {
+      message: "index.md: TypeScript stopped while reading the settings for this page's twoslash blocks: EBADF: bad file descriptor, write",
+    });
+    assert.deepEqual([stateOf('stopped').started, stateOf('stopped').closed], [1, 1]);
+    // As dev does, the next build is given the same service, which starts TypeScript again.
+    assert.match(article(await buildSite(dir, { typescript }), 'index.html'), /class="twoslash-popup"/);
+    assert.deepEqual([stateOf('stopped').started, stateOf('stopped').closed], [2, 1]);
+  } finally {
+    typescript.close();
+  }
+});
+
+test('a folder of code left by a plainnib that was stopped is removed, and one of a plainnib still running is kept', async () => {
+  const dir = await folder({ 'package.json': '{}', 'index.md': PAGE, ...fakeTypeScript('left') });
+  const cache = join(dir, 'node_modules', '.cache', 'plainnib');
+  // No process has an id this large, and the process that started the tests is running.
+  mkdirSync(join(cache, 'code-99999999-gone'), { recursive: true });
+  mkdirSync(join(cache, `code-${process.ppid}-running`));
+  mkdirSync(join(cache, 'other'));
+  assert.deepEqual((await buildSite(dir)).warnings, []);
+  assert.deepEqual(readdirSync(cache).sort(), [`code-${process.ppid}-running`, 'other']);
 });

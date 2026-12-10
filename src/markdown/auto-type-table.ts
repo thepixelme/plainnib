@@ -6,7 +6,7 @@ import { MAX_INCLUDE_BYTES } from '../limits.ts';
 import { text, walk, type AutoTypeTableRequest, type MdNode, type TypeField } from './nodes.ts';
 import { markdownBlocks } from './snippet.ts';
 import { typeTableNode } from './type-table.ts';
-import { siteSettings, type TsApi, type TsChecker, type TsProgram, type TsSymbol, type TsType, type TypeScript, type TypeScriptService } from './typescript.ts';
+import { READ_RULE, refusedFiles, type SiteSettings, type TsChecker, type TsProgram, type TsSymbol, type TsType, type TypeScript, type TypeScriptService } from './typescript.ts';
 
 /*
  * `<AutoTypeTable path="./types.ts" name="Options" />`: a type table (src/markdown/type-table.ts)
@@ -24,18 +24,21 @@ import { siteSettings, type TsApi, type TsChecker, type TsProgram, type TsSymbol
  * it inherits, base by base. A field's type is as TypeScript 7 writes it, which puts a union's
  * members in an order of its own, not as written: string literals in alphabetical order, numbers in
  * numeric order, `string` before `number`, and `null` and `undefined` last. A type named from
- * another file keeps its name, such as `Size`. An optional field's type is shown without the
+ * another file keeps its name, such as `Size`. A long type is shortened as an editor shortens it,
+ * such as `"a" | "b" | ... 98 more ... | "z"`. An optional field's type is shown without the
  * `undefined` TypeScript adds to it.
  *
  * `path` is relative to the file the tag is written in, as for `<include>`. The file must be in the
  * content folder, or in a folder named in the `typeSources` setting, and the rules for the files
  * pages read hold inside each: no name starting with `.`, no `node_modules`, and no link that leads
  * out of them. TypeScript then reads what the file imports as it would for the project, with the
- * project's `tsconfig.json` (see `siteSettings`).
+ * project's `tsconfig.json` (see `siteSettings`), but only files it may read for pages (see
+ * src/markdown/typescript.ts): a table whose file leads it to another is a placeholder.
  *
  * `prepareMdx` (src/markdown/mdx.ts) checks the tag and notes it. Once the page is read, TypeScript
- * is started for the first table (src/markdown/typescript.ts), and each becomes its table in its
- * place, so the Markdown copy, search and the MCP server read it as any type table. A file that
+ * is started for the first table (src/markdown/typescript.ts), the files of the page's tables are
+ * read in one program, which is let go when the page is done, and each table becomes its table in
+ * its place, so the Markdown copy, search and the MCP server read it as any type table. A file that
  * can't be read, a name it doesn't export, or a type without fields is a warning, with a placeholder
  * in the table's place, as for `<include>` and `<Schema>`.
  *
@@ -49,7 +52,10 @@ const FEATURE = 'Generating type tables';
 const TYPESCRIPT_FILE = /\.(?:ts|tsx|mts|cts)$/i;
 /** The most fields one table shows. */
 const MAX_FIELDS = 1000;
-/** The longest type shown, in characters. A longer one is cut short with `…`, as TypeScript cuts types in its own messages. */
+/**
+ * The longest type shown, in characters. TypeScript shortens long types itself, as an editor
+ * does; one still longer, such as an object type with many long names, is cut short with `…`.
+ */
 const MAX_TYPE_LENGTH = 1000;
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 /** Why a file or folder named like `.env` or `node_modules` is refused, worded to follow its name. */
@@ -86,10 +92,13 @@ type TableRead = { fields: ReadField[]; file: string; cut: boolean } | { problem
 /** A file a table names: its real path, and its path from the content folder, for messages. Or why it can't be read, worded to follow `path="…"`. */
 type Located = { full: string; file: string } | { problem: string };
 
+/** TypeScript stopped while reading one table's type: its message names the table. */
+class TableStopped extends Error {}
+
 /**
  * The TypeScript files the type tables of one build read: where pages may read them from, and
- * what was read. Each file is read in a TypeScript program of its own, kept until `close`, and each
- * type once, however many tables show it.
+ * what was read, each type once, however many tables show it. A page's files are read in one
+ * TypeScript program, let go once its tables are read, so no program is kept from page to page.
  */
 export class TypeFiles {
   /** The content folder. */
@@ -97,10 +106,7 @@ export class TypeFiles {
   /** The folders a type may be read from: the content folder, then each one `typeSources` names. */
   readonly roots: string[];
   #realRoots: string[] | undefined;
-  #programs = new Map<string, { api: TsApi; program: TsProgram }>();
   #tables = new Map<string, TableRead>();
-  /** Problems in the project's `tsconfig.json` warned about, each once. */
-  #warned = new Set<string>();
 
   /** `typeSources` are folders written relative to the settings file, which is in the content folder. */
   constructor(folder: string, typeSources: readonly string[] = []) {
@@ -158,48 +164,72 @@ export class TypeFiles {
   }
 
   /**
-   * The fields of the type a table names, or why they can't be shown, worded to follow the tag.
-   * Problems in the project's `tsconfig.json` are warned about once.
+   * The fields of the types a page's tables name, in their order, or why each can't be shown,
+   * worded to follow the tag. The files not read yet are read in one program, made with
+   * `settings` and let go before this returns. A table whose file leads TypeScript to a file it
+   * may not read for pages gets a problem. This asks TypeScript, so a caller closes the service
+   * when it fails.
    */
-  read(typescript: TypeScript, request: AutoTypeTableRequest, warn: (message: string) => void): TableRead {
-    const located = this.locate(request.path, request.from);
-    if ('problem' in located) return { problem: `<AutoTypeTable path="${request.path}"> ${located.problem}` };
-    const key = `${located.full}\n${request.name}`;
-    let read = this.#tables.get(key);
-    if (!read) {
-      read = readType(typescript, this.#program(typescript, located.full, warn), located, request.name);
-      this.#tables.set(key, read);
-    }
-    if ('problem' in read) return { problem: `<AutoTypeTable path="${request.path}" name="${request.name}"> ${read.problem}` };
-    return read;
-  }
-
-  /** Lets TypeScript forget the programs read. A later table reads its file again. */
-  close(): void {
-    for (const { program } of this.#programs.values()) {
+  readPage(typescript: TypeScript, settings: SiteSettings, requests: readonly AutoTypeTableRequest[]): TableRead[] {
+    const located = requests.map((request) => this.locate(request.path, request.from));
+    const keyOf = (index: number) => {
+      const where = located[index];
+      return where && !('problem' in where) ? `${where.full}\n${requests[index]?.name}` : undefined;
+    };
+    const files = new Set<string>();
+    located.forEach((where, index) => {
+      const key = keyOf(index);
+      if (key !== undefined && !this.#tables.has(key) && !('problem' in where)) files.add(where.full);
+    });
+    if (files.size > 0) {
+      const { api, reads } = typescript;
+      reads.take();
+      const program = api.createProgram([...files], settings.options);
       try {
-        program.dispose();
-      } catch {
-        // Its TypeScript has stopped already.
+        const refused = new Map<string, string[]>();
+        const missed = reads.take();
+        if (missed.length > 0 && files.size === 1) refused.set([...files][0] as string, missed);
+        else if (missed.length > 0) {
+          // Which files lead to those refused is found by reading each in a program of its own.
+          for (const file of files) {
+            const alone = api.createProgram([file], settings.options);
+            const leads = reads.take();
+            dispose(alone);
+            if (leads.length > 0) refused.set(file, leads);
+          }
+        }
+        located.forEach((where, index) => {
+          const key = keyOf(index);
+          if (key === undefined || this.#tables.has(key) || 'problem' in where) return;
+          const leads = refused.get(where.full);
+          const request = requests[index] as AutoTypeTableRequest;
+          let read: TableRead;
+          if (leads) read = { problem: `leads TypeScript to ${refusedFiles(typescript, leads)}, which it may not read: ${READ_RULE}` };
+          else {
+            try {
+              read = readType(typescript, program, where, request.name);
+            } catch (error) {
+              throw new TableStopped(`${request.at}: TypeScript stopped while reading ${request.name} from ${request.path}: ${(error as Error).message}`);
+            }
+          }
+          this.#tables.set(key, read);
+        });
+      } finally {
+        dispose(program);
       }
     }
-    this.#programs.clear();
-    this.#tables.clear();
+    return located.map((where, index) => {
+      const request = requests[index] as AutoTypeTableRequest;
+      if ('problem' in where) return { problem: `<AutoTypeTable path="${request.path}"> ${where.problem}` };
+      const read = this.#tables.get(keyOf(index) ?? '') ?? { problem: 'was not read' };
+      if ('problem' in read) return { problem: `<AutoTypeTable path="${request.path}" name="${request.name}"> ${read.problem}` };
+      return read;
+    });
   }
 
-  /** The program a file is read in: one per file, made with the project's settings. */
-  #program(typescript: TypeScript, file: string, warn: (message: string) => void): TsProgram {
-    const kept = this.#programs.get(file);
-    if (kept && kept.api === typescript.api) return kept.program;
-    const settings = siteSettings(typescript);
-    for (const problem of settings.problems) {
-      if (this.#warned.has(problem)) continue;
-      this.#warned.add(problem);
-      warn(problem);
-    }
-    const program = typescript.api.createProgram([file], settings.options);
-    this.#programs.set(file, { api: typescript.api, program });
-    return program;
+  /** Forgets what was read. A later table reads its file again. */
+  close(): void {
+    this.#tables.clear();
   }
 
   /** The folders' real paths, once links are followed. A folder that has gone is left out. */
@@ -257,21 +287,28 @@ export async function autoTypeTables(tree: MdNode, options: AutoTypeTableOptions
   if (!first) return 0;
   const reason = `${first.at} has an <AutoTypeTable>`;
   if (!options.typescript) throw new Error(`${FEATURE} needs TypeScript, because ${reason}, but nothing was given to start it.`);
-  const typescript = await options.typescript.start({ feature: FEATURE, reason });
+  const service = options.typescript;
+  const typescript = await service.start({ feature: FEATURE, reason });
   const files = options.files ?? new TypeFiles(typescript.folder);
+  const requests = tables.map((node) => {
+    const request = node.data?.autoTypeTable as AutoTypeTableRequest;
+    if (node.data) delete node.data.autoTypeTable;
+    return request;
+  });
   let made = 0;
   try {
-    for (const node of tables) {
-      const request = node.data?.autoTypeTable as AutoTypeTableRequest;
-      if (node.data) delete node.data.autoTypeTable;
-      let read: TableRead;
-      try {
-        read = files.read(typescript, request, options.warn);
-      } catch (error) {
-        // The process has stopped, so it is closed, and the next build starts another.
-        options.typescript.close();
-        throw new Error(`${request.at}: TypeScript stopped while reading ${request.name} from ${request.path}: ${(error as Error).message}`);
-      }
+    let reads: TableRead[];
+    try {
+      reads = files.readPage(typescript, service.settings(typescript, options.warn), requests);
+    } catch (error) {
+      // The process may have stopped, so it is closed, and the next page or build starts another.
+      service.close();
+      if (error instanceof TableStopped) throw new Error(error.message);
+      throw new Error(`${first.at}: TypeScript stopped while reading the types of this page's type tables: ${(error as Error).message}`);
+    }
+    for (const [index, node] of tables.entries()) {
+      const request = requests[index] as AutoTypeTableRequest;
+      const read = reads[index] as TableRead;
       const { position } = node;
       if ('problem' in read) {
         options.warn(`${request.at}: ${read.problem}.`);
@@ -298,6 +335,15 @@ export async function autoTypeTables(tree: MdNode, options: AutoTypeTableOptions
     if (!options.files) files.close();
   }
   return made;
+}
+
+/** Lets the process forget a program, which it may have done already, having stopped. */
+function dispose(program: TsProgram): void {
+  try {
+    program.dispose();
+  } catch {
+    // The process has stopped already.
+  }
 }
 
 /** Puts `made` in a node's place, keeping the node, so what holds it, such as a tab, holds what is made. */
@@ -336,7 +382,8 @@ function readType(typescript: TypeScript, program: TsProgram, located: { full: s
   const shape = notAnObject(typescript, checker, type);
   if (shape) return { problem: `${shape}. ${SHOWS}` };
 
-  const format = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope;
+  // A long type is shortened by TypeScript, as in an editor, rather than written out in full first.
+  const format = ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope;
   const fields: ReadField[] = [];
   let internal = 0;
   let cut = false;

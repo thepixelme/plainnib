@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { buildSite, type SiteBuild } from '../src/build.ts';
 import { findExtra, TYPESCRIPT } from '../src/extras.ts';
-import { TypeScriptService, type TypeScriptNeed } from '../src/markdown/typescript.ts';
+import { MAX_CODE_CHARACTERS, MAX_CODE_LINE_LENGTH, MAX_CODE_LINES, TypeScriptService, type TypeScriptNeed } from '../src/markdown/typescript.ts';
 import { startDev } from '../src/server/dev.ts';
 import { ENGLISH } from '../src/theme/text.ts';
 import { liveReload } from './dev-reload.ts';
@@ -89,11 +89,12 @@ export class API {
     'node_modules/typescript/package.json': manifest(version),
     'node_modules/typescript/index.js': 'export {};\n',
     'node_modules/typescript/sync.js': sync,
+    'node_modules/typescript/fs.js': "export const serverFS = { useOS: Symbol('useOS'), noop: Symbol('noop') };\n",
   };
 }
 
 /** The stand-in's package.json, at a version. */
-const manifest = (version: string) => JSON.stringify({ name: 'typescript', version, type: 'module', exports: { '.': './index.js', './sync': './sync.js' } });
+const manifest = (version: string) => JSON.stringify({ name: 'typescript', version, type: 'module', exports: { '.': './index.js', './sync': './sync.js', './fs': './fs.js' } });
 const stateOf = (label: string): FakeState => states[label] ?? { started: 0, closed: 0, cwd: [], calls: [] };
 const html = (site: SiteBuild, path: string) => String(site.files.get(path)?.data ?? '');
 /** What a page shows: its article, from the title to the end. */
@@ -202,6 +203,27 @@ test('a block of types alone, which gives no JavaScript, is shown as TypeScript 
     'index.md:7: TypeScript writes no JavaScript from this ts2js block, as it holds only types, so it is shown as TypeScript only.',
   ]);
   assert.doesNotMatch(html(site, 'index.html'), /code-tabs/);
+});
+
+test('a block larger than TypeScript is given is shown as TypeScript only, with a warning naming its line and the limit, and is not given to it', async () => {
+  const long = `const long = '${'x'.repeat(MAX_CODE_LINE_LENGTH)}';`;
+  const lines = Array.from({ length: MAX_CODE_LINES + 1 }, (_, index) => `let l${index} = ${index};`).join('\n');
+  const big = Array.from({ length: 100 }, (_, index) => `const big${String(index).padStart(3, '0')}: string = '${'x'.repeat(80)}';`).join('\n');
+  assert.ok(big.length > MAX_CODE_CHARACTERS);
+  const page = `# Home\n\n\`\`\`ts ts2js\nconst a: number = 1;\n${long}\n\`\`\`\n\n\`\`\`ts ts2js\n${lines}\n\`\`\`\n\n\`\`\`ts ts2js\n${big}\n\`\`\`\n\n\`\`\`ts ts2js\nconst b: number = 2;\n\`\`\`\n`;
+  const dir = await folder({ 'package.json': '{}', 'index.md': page, ...fakeTypeScript('limits') });
+  const site = await buildSite(dir);
+  const at = (text: string) => page.split('\n').findIndex((line) => line.includes(text)) + 1;
+  assert.deepEqual(site.warnings, [
+    `index.md:${at('const long')}: this ts2js block has a line of ${long.length} characters, longer than the ${MAX_CODE_LINE_LENGTH} TypeScript is given, so it is shown as TypeScript only.`,
+    `index.md:${at('let l0 ')}: this ts2js block has ${MAX_CODE_LINES + 1} lines, more than the ${MAX_CODE_LINES} TypeScript is given from one block, so it is shown as TypeScript only.`,
+    `index.md:${at('const big000')}: this ts2js block has ${big.length} characters, more than the ${MAX_CODE_CHARACTERS} TypeScript is given from one block, so it is shown as TypeScript only.`,
+  ]);
+  assert.deepEqual(
+    stateOf('limits').calls.map((call) => call.input),
+    ['const b: number = 2;'],
+  );
+  assert.equal(article(site, 'index.html').match(/code-tabs/g)?.length, 1);
 });
 
 test('ts2js is read only after a TypeScript language, with no value, and not with tab', async () => {

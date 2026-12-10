@@ -5,7 +5,19 @@ import { importExtraPath } from '../extras.ts';
 import type { Text } from '../theme/text.ts';
 import { TS2JS_LANGUAGES } from './code.ts';
 import { walk, type CodeBlock, type HoverError, type HoverName, type HoverQuery, type LineMarks, type MdNode, type Ts2jsBlock } from './nodes.ts';
-import { siteSettings, type TsDiagnostic, type TsProgram, type TsSymbol, type TsType, type TypeScript, type TypeScriptService } from './typescript.ts';
+import {
+  MAX_PAGE_TWOSLASH_CHARACTERS,
+  overLimit,
+  READ_RULE,
+  refusedFiles,
+  type SiteSettings,
+  type TsDiagnostic,
+  type TsProgram,
+  type TsSymbol,
+  type TsType,
+  type TypeScript,
+  type TypeScriptService,
+} from './typescript.ts';
 
 /*
  * Hover info: a ```` ```ts twoslash ```` block is checked by TypeScript at build time, and each
@@ -22,13 +34,18 @@ import { siteSettings, type TsDiagnostic, type TsProgram, type TsSymbol, type Ts
  * src/markdown/code.ts reads the block's words and `[!code …]` marks, and notes it. Once the page's
  * tree is read, TypeScript is started (src/markdown/typescript.ts), each of the page's blocks is
  * written to a file of its own in the site's project, and all are checked in one program, which is
- * many times faster than a program for each. TypeScript 7.1's reader has no hover text of its own,
- * so the popup is written here from the name's kind, its name and its type.
+ * many times faster than a program for each. A block with `declare global`, `declare module` or a
+ * `/// <reference …>` line changes what other files see, so it is checked in a program of its
+ * own, as Twoslash checks every block. TypeScript 7.1's reader has no hover text of its own, so
+ * the popup is written here from the name's kind, its name and its type: at a call of a function
+ * with overloads, the overload TypeScript picks, with its own doc comment.
  *
  * An error the block doesn't list is a warning naming the page's file and line, as is a listed one
- * TypeScript doesn't raise. src/markdown/highlight.ts draws the code shown, the popups and the boxes
- * under its lines. The Markdown copy and search get the code as shown, with each `^?` answered in
- * its comment and each error written as a comment under its line.
+ * TypeScript doesn't raise. A block larger than TypeScript is given (see `overLimit`), or one
+ * whose code leads TypeScript to a file pages may not read, is shown as plain code, with a warning.
+ * src/markdown/highlight.ts draws the code shown, the popups and the boxes under its lines. The
+ * Markdown copy and search get the code as shown, with each `^?` answered in its comment and each
+ * error written as a comment under its line.
  *
  * The marks `^?`, `@errors`, `@noErrors`, `---cut---` and `---cut-after---` come from Twoslash (MIT),
  * which Fumadocs uses, so blocks can move between them. The code is ours, and asks TypeScript's own
@@ -181,76 +198,205 @@ export async function hoverInfo(tree: MdNode, options: HoverOptions): Promise<nu
   const service = options.typescript;
   const typescript = await service.start({ feature: FEATURE, reason });
   const kinds = await readKinds(typescript);
-  const settings = siteSettings(typescript);
-  // The same words on every page that has these blocks, which a build gives once.
-  for (const problem of settings.problems) options.warn(problem);
-  const folder = service.codeFolder(typescript);
-  // Files are named after the page's first block, so a rebuild in `dev` writes over the same files.
-  const name = createHash('sha256').update(first.where).digest('hex').slice(0, 16);
-  const blocks = nodes.map((node, index) => {
+  let settings: SiteSettings;
+  try {
+    settings = service.settings(typescript, options.warn);
+  } catch (error) {
+    // The process may have stopped, so it is closed, and the next page or build starts another.
+    service.close();
+    throw new Error(`${first.file}: TypeScript stopped while reading the settings for this page's twoslash blocks: ${(error as Error).message}`);
+  }
+  // A block larger than TypeScript is given, or one that would bring the page's code past what it
+  // is given from a page, is shown as plain code.
+  const blocks: Block[] = [];
+  let total = 0;
+  for (const node of nodes) {
     const place = node.data?.twoslash as Ts2jsBlock;
     const block = node.data?.code as CodeBlock;
     if (node.data) delete node.data.twoslash;
+    const over = overLimit(block.code);
+    if (over || total + block.code.length > MAX_PAGE_TWOSLASH_CHARACTERS) {
+      const why = over
+        ? `${over.reason}`
+        : `would bring the page's twoslash code to ${total + block.code.length} characters, more than the ${MAX_PAGE_TWOSLASH_CHARACTERS} TypeScript is given from one page`;
+      options.warn(`${place.file}:${pageLine(place, over?.line ?? 0)}: this twoslash block ${why}, so it is shown as plain code, without hover info.`);
+      showPlain({ node, block, read: readTwoslash(block.code) });
+      continue;
+    }
+    total += block.code.length;
     const read = readTwoslash(block.code, (line, message) => options.warn(`${place.file}:${pageLine(place, line)}: ${message}`));
-    const jsx = TS2JS_LANGUAGES[block.lang.toLowerCase()] === 'jsx';
-    const file = join(folder, `${name}-${index + 1}.${jsx ? 'tsx' : 'ts'}`);
-    writeFileSync(file, read.lines.join('\n'));
-    return { node, place, block, read, file };
+    blocks.push({ node, place, block, read, file: '', named: namesOf(read), alone: ALONE.test(block.code) });
+  }
+  if (blocks.length === 0) return 0;
+  const folder = service.codeFolder(typescript);
+  // Files are named after the page's first block, so a rebuild in `dev` writes over the same files.
+  const name = createHash('sha256').update(first.where).digest('hex').slice(0, 16);
+  blocks.forEach((block, index) => {
+    const jsx = TS2JS_LANGUAGES[block.block.lang.toLowerCase()] === 'jsx';
+    block.file = join(folder, `${name}-${index + 1}.${jsx ? 'tsx' : 'ts'}`);
+    writeFileSync(block.file, block.read.lines.join('\n'));
   });
-  const named = blocks.map((block) => namesOf(block.read));
-  let program: TsProgram | undefined;
-  let asked: { diagnostics: TsDiagnostic[]; symbols: (Symbol | undefined)[]; types: (Type | undefined)[] }[];
-  let said: Map<string, Described>;
+  // The page's blocks share a program, and each that changes what other files see has its own.
+  const shared = blocks.filter((block) => !block.alone);
+  const groups = [...(shared.length > 0 ? [shared] : []), ...blocks.filter((block) => block.alone).map((block) => [block])];
+  const checked = new Map<Block, Checked>();
+  const refused = new Map<Block, string[]>();
   try {
-    // Code in docs declares names to show them, not to use them, so unused ones aren't errors here.
-    program = typescript.api.createProgram(
-      blocks.map((block) => block.file),
-      { ...settings.options, noUnusedLocals: false, noUnusedParameters: false },
-    );
-    const checker = program.getProject().checker as unknown as Checker;
-    const calls = program as unknown as ProgramCalls;
-    const api = typescript.api as unknown as Batching;
-    // Each call to TypeScript is a round trip to its process, so calls are sent in batches: one
-    // for every block's errors and what is at each of its names, then a few for what those are.
-    const answers = api.batch(
-      ...blocks.flatMap((block, index) => [
-        calls.getSyntacticDiagnostics.gen(block.file),
-        calls.getSemanticDiagnostics.gen(block.file),
-        checker.getSymbolAtPosition.gen(block.file, named[index]?.positions ?? []),
-        checker.getTypeAtPosition.gen(block.file, named[index]?.positions ?? []),
-      ]),
-    );
-    asked = blocks.map((_, index) => {
-      const [syntactic, semantic, symbols, types] = answers.slice(index * 4, index * 4 + 4) as [TsDiagnostic[], TsDiagnostic[], (Symbol | undefined)[], (Type | undefined)[]];
-      return { diagnostics: [...syntactic, ...semantic], symbols, types };
-    });
-    // Each name is described once in a page, as most come up more than once.
-    const wanted = new Map<string, { symbol: Symbol; type: Type | undefined }>();
-    asked.forEach(({ symbols, types }, block) => {
-      const words = named[block]?.words ?? [];
-      symbols.forEach((symbol, index) => {
-        if (symbol && symbol.name === words[index]) wanted.set(keyOf(symbol, types[index]), { symbol, type: types[index] });
-      });
-    });
-    const described = api.batch(...[...wanted.values()].map(({ symbol, type }) => describe(checker, kinds, symbol, type)));
-    said = new Map([...wanted.keys()].map((key, index) => [key, described[index] as Described]));
+    for (const group of groups) check(typescript, kinds, settings, group, checked, refused);
   } catch (error) {
     // The process may have stopped, so it is closed, and the next page or build starts another.
     service.close();
     throw new Error(`${first.file}: TypeScript stopped while checking this page's twoslash blocks: ${(error as Error).message}`);
-  } finally {
-    try {
-      program?.dispose();
-    } catch {
-      // The process has stopped already.
-    }
   }
   const ids = { next: 1 };
-  blocks.forEach((block, index) => {
-    const { diagnostics, symbols, types } = asked[index] as (typeof asked)[number];
-    finish(block, named[index] as Named, { diagnostics, symbols, types, said, kinds, warn: options.warn, strings: options.strings, ids });
+  let made = 0;
+  for (const block of blocks) {
+    const files = refused.get(block);
+    const answers = checked.get(block);
+    if (files) {
+      options.warn(
+        `${block.place.file}:${pageLine(block.place, 0)}: this twoslash block leads TypeScript to ${refusedFiles(typescript, files)}, which it may not read: ${READ_RULE}. ` +
+          'It is shown as plain code, without hover info.',
+      );
+    }
+    if (files || !answers) {
+      showPlain(block);
+      continue;
+    }
+    finish(block, { ...answers, kinds, warn: options.warn, strings: options.strings, ids });
+    made++;
+  }
+  return made;
+}
+
+/** A page's `twoslash` block, read, and the file it is checked as. */
+interface Block {
+  node: MdNode;
+  place: Ts2jsBlock;
+  block: CodeBlock;
+  read: TwoslashCode;
+  file: string;
+  named: Named;
+  /** Whether it is checked in a program of its own, as it changes what other files see. */
+  alone: boolean;
+}
+
+/** What TypeScript says of a block: its errors, and what the name at each of its positions is. */
+interface Checked {
+  diagnostics: readonly TsDiagnostic[];
+  /** What each name is, by its position in `Named`, when TypeScript finds that name there. */
+  said: readonly (Described | undefined)[];
+}
+
+/**
+ * Code that changes what other files see, which is checked in a program of its own:
+ * `declare global { … }`, `declare module '…' { … }` and `/// <reference … />`.
+ */
+const ALONE = /\bdeclare\s+(?:global|module)\b|^\s*\/\/\/\s*<reference\b/m;
+
+/**
+ * Checks blocks in one program: their errors, and what each of their names is. A block that leads
+ * TypeScript to a file it may not read is noted in `refused`, with the files, and not checked.
+ */
+function check(typescript: TypeScript, kinds: Kinds, settings: SiteSettings, group: Block[], checked: Map<Block, Checked>, refused: Map<Block, string[]>): void {
+  const { api, reads } = typescript;
+  // Code in docs declares names to show them, not to use them, so unused ones aren't errors here.
+  const options = { ...settings.options, noUnusedLocals: false, noUnusedParameters: false };
+  reads.take();
+  const program = api.createProgram(
+    group.map((block) => block.file),
+    options,
+  );
+  try {
+    const missed = reads.take();
+    if (missed.length > 0 && group.length === 1) refused.set(group[0] as Block, missed);
+    else if (missed.length > 0) {
+      // Which blocks lead to the files is found by reading each in a program of its own.
+      for (const block of group) {
+        const alone = api.createProgram([block.file], options);
+        const files = reads.take();
+        dispose(alone);
+        if (files.length > 0) refused.set(block, files);
+      }
+    }
+    const clean = group.filter((block) => !refused.has(block));
+    if (clean.length === 0) return;
+    const checker = program.getProject().checker as unknown as Checker;
+    const calls = program as unknown as ProgramCalls;
+    const batching = api as unknown as Batching;
+    // Each call to TypeScript is a round trip to its process, so calls are sent in batches: one
+    // for every block's errors, what is at each of its names and its syntax, then a few for what
+    // those names are.
+    const answers = batching.batch(
+      ...clean.flatMap((block) => [
+        calls.getSyntacticDiagnostics.gen(block.file),
+        calls.getSemanticDiagnostics.gen(block.file),
+        checker.getSymbolAtPosition.gen(block.file, block.named.positions),
+        checker.getTypeAtPosition.gen(block.file, block.named.positions),
+        calls.getSourceFile.gen(block.file),
+      ]),
+    );
+    // Each name is described once in a group, as most come up more than once.
+    const wanted = new Map<string, { symbol: Symbol; type: Type | undefined; context: Context }>();
+    const want = (symbol: Symbol, type: Type | undefined, context: Context) => {
+      const key = `${keyOf(symbol, type)}${context.key}`;
+      if (!wanted.has(key)) wanted.set(key, { symbol, type, context });
+      return key;
+    };
+    const asked = clean.map((block, index) => {
+      const [syntactic, semantic, symbols, types, source] = answers.slice(index * 5, index * 5 + 5) as [TsDiagnostic[], TsDiagnostic[], (Symbol | undefined)[], (Type | undefined)[], AstNode | undefined];
+      // Other words, such as a keyword, give the declaration they start, under another name.
+      const keys = symbols.map((symbol, at) => (symbol && symbol.name === block.named.words[at] ? want(symbol, types[at], NO_CONTEXT) : undefined));
+      return { block, diagnostics: [...syntactic, ...semantic], symbols, types, source, keys };
+    });
+    const described = batching.batch(...[...wanted.values()].map(({ symbol, type, context }) => describe(checker, kinds, symbol, type, context)));
+    const said = new Map([...wanted.keys()].map((key, index) => [key, described[index] as Described]));
+    // A function with overloads, or a name that is a value and an interface, is said again where
+    // the code shows which overload or which of the two it is, read from the file's syntax.
+    wanted.clear();
+    for (const [index, { block, symbols, types, source, keys }] of asked.entries()) {
+      keys.forEach((key, at) => {
+        const symbol = symbols[at];
+        if (key === undefined || !symbol || !said.get(key)?.depends) return;
+        const context = contextOf(kinds, source, block.named.positions[at] ?? 0);
+        // A call or a declaration is one place in one file, so its key names the block too.
+        if (context.key !== '') keys[at] = want(symbol, types[at], context.type ? context : { ...context, key: `${context.key}@${index}` });
+      });
+    }
+    const again = batching.batch(...[...wanted.values()].map(({ symbol, type, context }) => describe(checker, kinds, symbol, type, context)));
+    [...wanted.keys()].forEach((key, index) => said.set(key, again[index] as Described));
+    for (const { block, diagnostics, keys } of asked) {
+      checked.set(block, { diagnostics, said: keys.map((key) => (key === undefined ? undefined : said.get(key))) });
+    }
+  } finally {
+    dispose(program);
+  }
+}
+
+/** Lets the process forget a program, which it may have done already, having stopped. */
+function dispose(program: TsProgram): void {
+  try {
+    program.dispose();
+  } catch {
+    // The process has stopped already.
+  }
+}
+
+/**
+ * Shows a block as plain code, without hover info: the lines shown, without the lines of marks or
+ * those a cut hides, and its Markdown copy the same.
+ */
+function showPlain({ node, block, read }: { node: MdNode; block: CodeBlock; read: TwoslashCode }): void {
+  const lines: LineMarks[] = [];
+  read.shown.forEach((line, index) => {
+    const marks = block.lines[line];
+    if (marks) lines[index] = marks;
   });
-  return blocks.length;
+  const shown: CodeBlock = { lang: block.lang, code: read.shown.map((line) => read.lines[line] ?? '').join('\n'), lines };
+  if (block.title !== undefined) shown.title = block.title;
+  if (block.lineNumbers !== undefined) shown.lineNumbers = block.lineNumbers;
+  node.value = copyText(read, new Map(), []);
+  node.data = { ...node.data, code: shown };
 }
 
 /** A page's line for a line of a block's code, counted from 0, past the lines of `[!code …]` marks taken out. */
@@ -291,11 +437,7 @@ function namesOf(read: TwoslashCode): Named {
 /** What a name is, for each symbol and type found: the same symbol can be narrowed to other types. */
 const keyOf = (symbol: Symbol, type: Type | undefined) => `${symbol.id}:${type?.id ?? ''}`;
 
-interface Answers {
-  diagnostics: readonly TsDiagnostic[];
-  symbols: readonly (Symbol | undefined)[];
-  types: readonly (Type | undefined)[];
-  said: ReadonlyMap<string, Described>;
+interface Answers extends Checked {
   kinds: Kinds;
   warn: (message: string) => void;
   strings: Text;
@@ -304,11 +446,8 @@ interface Answers {
 }
 
 /** Puts a block's hover info, the code shown and its Markdown copy in its node, from TypeScript's answers. */
-function finish(
-  { node, place, block, read }: { node: MdNode; place: Ts2jsBlock; block: CodeBlock; read: TwoslashCode },
-  { starts, found, words }: Named,
-  { diagnostics, symbols, types, said, kinds, warn, strings, ids }: Answers,
-): void {
+function finish({ node, place, block, read, named }: Block, { diagnostics, said, kinds, warn, strings, ids }: Answers): void {
+  const { starts, found } = named;
   const where = (line: number) => `${place.file}:${pageLine(place, line)}`;
   const lineOf = (position: number) => {
     let line = 0;
@@ -317,11 +456,7 @@ function finish(
   };
   const shownAt = new Map(read.shown.map((line, index) => [line, index]));
   /** What TypeScript says the name at a position is, if it is the name written there. */
-  const sayOf = (index: number) => {
-    const symbol = symbols[index];
-    // Other words, such as a keyword, give the declaration they start, under another name.
-    return symbol && symbol.name === words[index] ? said.get(keyOf(symbol, types[index])) : undefined;
-  };
+  const sayOf = (index: number) => said[index];
 
   // Errors: those listed are shown under their lines, and the rest are warned about.
   const errors: HoverError[] = [];
@@ -414,10 +549,39 @@ interface Symbol extends TsSymbol {
   readonly id: number;
   /** Where it is declared: `kind` is one of the package's `SyntaxKind`. */
   readonly valueDeclaration?: { readonly kind: number } | undefined;
+  /** Each place it is declared, such as each overload of a function. */
+  readonly declarations?: readonly unknown[];
 }
 
 interface Type extends TsType {
   readonly id: number;
+  /** A literal type's value, such as `0` for an enum member's. */
+  readonly value?: unknown;
+}
+
+/** A function's or a method's signature, such as `(a: number): number`. */
+interface Signature {
+  /** Where it is declared, found in its file's syntax when asked. */
+  readonly declaration?: { readonly resolve?: { gen?: () => Step<AstNode | undefined> } } | undefined;
+}
+
+/** A node of a file's syntax, as `typescript/ast` gives it, with what hover info reads of it. */
+interface AstNode {
+  readonly kind: number;
+  readonly pos: number;
+  readonly end: number;
+  readonly parent?: AstNode;
+  /** A declaration's name, or a property's in `a.b`. */
+  readonly name?: AstNode & { readonly text?: string };
+  /** What a call calls, or the object of `a.b`. */
+  readonly expression?: AstNode;
+  /** The doc comments above a declaration. */
+  readonly jsDoc?: readonly JsDoc[];
+}
+
+interface JsDoc {
+  readonly comment?: unknown;
+  readonly tags?: readonly { readonly tagName: { readonly text: string }; readonly name?: { readonly text?: string }; readonly comment?: unknown }[];
 }
 
 /** A step of a batch: a call to TypeScript, sent with the batch's others in one round trip. */
@@ -438,6 +602,8 @@ interface Batching {
 interface ProgramCalls {
   getSyntacticDiagnostics: Call<[file: string], TsDiagnostic[]>;
   getSemanticDiagnostics: Call<[file: string], TsDiagnostic[]>;
+  /** A file's syntax, read in plainnib's process from then on. */
+  getSourceFile: Call<[file: string], AstNode | undefined>;
 }
 
 /** The parts of TypeScript's checker hover info asks. Positions count UTF-16 code units from the start of the file. */
@@ -452,9 +618,17 @@ interface Checker {
   getParentOfSymbol: Call<[symbol: Symbol], Symbol | undefined>;
   /** For a variable, whether it is a `const`. */
   isReadonlySymbol: Call<[symbol: Symbol], boolean>;
-  getSignaturesOfType: Call<[type: Type, kind: number], readonly object[]>;
+  getSignaturesOfType: Call<[type: Type, kind: number], readonly Signature[]>;
+  /** The signature TypeScript picks for a call, such as one of a function's overloads. */
+  getResolvedSignature: Call<[call: AstNode], Signature>;
+  /** Whether TypeScript couldn't pick a signature for a call. */
+  isUnknownSignature: Call<[signature: Signature], boolean>;
+  /** The signature a function's or a method's declaration declares. */
+  getSignatureFromDeclaration: Call<[declaration: AstNode], Signature>;
+  /** Whether a declaration is the body of a function with overloads, whose own signature callers can't use. */
+  isImplementationOfOverload: Call<[declaration: AstNode], boolean>;
   /** A signature as TypeScript writes it: `<T>(x: T): T`. */
-  signatureToString: Call<[signature: object], string>;
+  signatureToString: Call<[signature: Signature], string>;
   typeToString: Call<[type: Type, enclosingDeclaration?: undefined, flags?: number], string>;
   getDocumentationCommentOfSymbol: Call<[symbol: Symbol], string>;
   getJsDocTagsOfSymbol: Call<[symbol: Symbol], readonly { name: string; text?: string }[]>;
@@ -464,21 +638,30 @@ interface Checker {
 interface Described {
   type: string;
   doc?: string;
+  /**
+   * Whether it depends on where the name is written: a function or method with overloads, whose
+   * calls and declarations each show their own, and a name that is both a value and an interface.
+   */
+  depends?: boolean;
 }
 
-/** The enums' members hover info reads, beyond those src/markdown/typescript.ts checks when TypeScript starts. */
+/** The enums' members and the functions of `typescript/ast` hover info reads, beyond those src/markdown/typescript.ts checks when TypeScript starts. */
 interface Kinds {
   flags: Readonly<Record<(typeof SYMBOL_FLAGS)[number], number>>;
   /** `SignatureKind.Call`. */
   call: number;
   /** `TypeFormatFlags.InTypeAlias`: a type alias written out, `[string, number]` rather than `Pair`. */
   inTypeAlias: number;
-  /** `SyntaxKind.Parameter`, from `typescript/ast`. */
-  parameter: number;
   /** `DiagnosticCategory.Error`. */
   error: number;
   /** `TypeFlags.Any`. */
   any: number;
+  /** Kinds of syntax, from `typescript/ast`. */
+  syntax: Readonly<Record<(typeof SYNTAX_KINDS)[number], number>>;
+  /** The name or word at a position of a file's syntax: `getTouchingPropertyName`. */
+  touching: (file: AstNode, position: number) => AstNode | undefined;
+  /** A doc comment's words, or a tag's: `getTextOfJSDocComment`. */
+  commentText: (comment: unknown) => string | undefined;
 }
 
 const SYMBOL_FLAGS = [
@@ -502,34 +685,55 @@ const SYMBOL_FLAGS = [
   'Optional',
 ] as const;
 
+const SYNTAX_KINDS = [
+  'Parameter',
+  'CallExpression',
+  'NewExpression',
+  'PropertyAccessExpression',
+  'FunctionDeclaration',
+  'MethodDeclaration',
+  'MethodSignature',
+  'TypeReference',
+  'ExpressionWithTypeArguments',
+  'InterfaceDeclaration',
+] as const;
+
 const kindsRead = new WeakMap<object, Kinds>();
 
 /**
- * The enums' members hover info reads, from the package, checked the first time a page needs them,
- * so a version without one is named before any block is read. They aren't among those checked when
- * TypeScript starts, as JavaScript tabs need none of them.
+ * The enums' members and the functions hover info reads, from the package, checked the first time
+ * a page needs them, so a version without one is named before any block is read. They aren't among
+ * those checked when TypeScript starts, as JavaScript tabs need none of them.
  */
 async function readKinds(typescript: TypeScript): Promise<Kinds> {
   const kept = kindsRead.get(typescript.ts);
   if (kept) return kept;
   const { found } = typescript;
   const sync = typescript.ts as unknown as Record<string, Record<string, unknown> | undefined>;
-  const ast = (await importExtraPath(found, './ast')) as Record<string, Record<string, unknown> | undefined>;
+  const ast = (await importExtraPath(found, './ast')) as Record<string, unknown>;
   const missing: string[] = [];
-  const read = (module: typeof sync, path: string, name: string, member: string): number => {
-    const value = module[name]?.[member];
+  const read = (module: Record<string, unknown>, path: string, name: string, member: string): number => {
+    const value = (module[name] as Record<string, unknown> | undefined)?.[member];
     if (typeof value === 'number') return value;
     missing.push(`${name}.${member} in ${path}`);
     return 0;
   };
+  const fn = <Fn>(name: string): Fn => {
+    if (typeof ast[name] === 'function') return ast[name] as Fn;
+    missing.push(`${name} in typescript/ast`);
+    return (() => undefined) as Fn;
+  };
   const flags = Object.fromEntries(SYMBOL_FLAGS.map((member) => [member, read(sync, 'typescript/sync', 'SymbolFlags', member)])) as Kinds['flags'];
+  const syntax = Object.fromEntries(SYNTAX_KINDS.map((member) => [member, read(ast, 'typescript/ast', 'SyntaxKind', member)])) as Kinds['syntax'];
   const kinds: Kinds = {
     flags,
     call: read(sync, 'typescript/sync', 'SignatureKind', 'Call'),
     inTypeAlias: read(sync, 'typescript/sync', 'TypeFormatFlags', 'InTypeAlias'),
-    parameter: read(ast, 'typescript/ast', 'SyntaxKind', 'Parameter'),
     error: read(sync, 'typescript/sync', 'DiagnosticCategory', 'Error'),
     any: read(sync, 'typescript/sync', 'TypeFlags', 'Any'),
+    syntax,
+    touching: fn('getTouchingPropertyName'),
+    commentText: fn('getTextOfJSDocComment'),
   };
   // Calls are sent in batches, which a version without them can't do.
   if (typeof (typescript.api as unknown as Partial<Batching>).batch !== 'function') missing.push('API.batch in typescript/sync');
@@ -541,13 +745,64 @@ async function readKinds(typescript: TypeScript): Promise<Kinds> {
   return kinds;
 }
 
+/** Where a name is written, when that changes what its popup says. */
+interface Context {
+  /** The call the name is what is called in: `over` in `over(1)`, or `resolve` in `Promise.resolve(1)`. */
+  call?: AstNode;
+  /** The declaration of a function or method the name is the name of. */
+  declaration?: AstNode;
+  /** Whether the name is written where a type is, as `Promise` in `let p: Promise<number>`. */
+  type?: boolean;
+  /** What tells the name's description from another of the same symbol and type: empty when nothing does. */
+  key: string;
+}
+
+/** No context: the name is described as it is wherever it is written. */
+const NO_CONTEXT: Context = { key: '' };
+
+/**
+ * Where a name is written, read from its file's syntax, for a name whose popup it changes (see
+ * `Described.depends`): what a call calls, the name of a function's or a method's declaration, or
+ * a type.
+ */
+function contextOf(kinds: Kinds, file: AstNode | undefined, position: number): Context {
+  if (!file) return NO_CONTEXT;
+  let node: AstNode | undefined;
+  try {
+    node = kinds.touching(file, position);
+  } catch {
+    return NO_CONTEXT;
+  }
+  const parent = node?.parent;
+  if (!node || !parent) return NO_CONTEXT;
+  const kind = kinds.syntax;
+  const same = (one: AstNode | undefined, other: AstNode) => one !== undefined && one.kind === other.kind && one.pos === other.pos && one.end === other.end;
+  // What is called is the name, or `a.name`.
+  const called = parent.kind === kind.PropertyAccessExpression && same(parent.name, node) ? parent : node;
+  const call = called.parent;
+  if (call && (call.kind === kind.CallExpression || call.kind === kind.NewExpression) && same(call.expression, called)) return { call, key: `|call:${call.pos}` };
+  if ((parent.kind === kind.FunctionDeclaration || parent.kind === kind.MethodDeclaration || parent.kind === kind.MethodSignature) && same(parent.name, node)) {
+    return { declaration: parent, key: `|declaration:${parent.pos}` };
+  }
+  // A type, or the interface an interface extends.
+  if (parent.kind === kind.TypeReference || (parent.kind === kind.ExpressionWithTypeArguments && parent.parent?.parent?.kind === kind.InterfaceDeclaration)) {
+    return { type: true, key: '|type' };
+  }
+  return NO_CONTEXT;
+}
+
 /**
  * What a name is, as a popup says it: its kind, its name and its type, such as `const greeting:
  * "hi"`, `function add(a: number, b: number): number` or `(property) Options.name?: string |
  * undefined`, and its doc comment. `at` is the type where the name is, as narrowed there. Each call
  * is a step, so that a page's names are described together, in a few round trips.
+ *
+ * As an editor shows them: where a function with overloads is called, or one of its overloads is
+ * declared, the popup shows that overload and its own doc comment; a name that is both a value and
+ * an interface, such as `Math` or `Promise`, is the value where code uses it as one (`var Math:
+ * Math`); and an enum member shows its value (`(enum member) Color.Red = 0`).
  */
-function* describe(checker: Checker, kinds: Kinds, symbol: Symbol, at: Type | undefined): Step<Described> {
+function* describe(checker: Checker, kinds: Kinds, symbol: Symbol, at: Type | undefined, context: Context): Step<Described> {
   const flag = kinds.flags;
   let target = symbol;
   let lead = '';
@@ -569,21 +824,48 @@ function* describe(checker: Checker, kinds: Kinds, symbol: Symbol, at: Type | un
   function* declared(flags?: number): Step<string> {
     return yield* checker.typeToString.gen(yield* checker.getDeclaredTypeOfSymbol.gen(target), undefined, flags);
   }
-  /** A function or method, with its first signature, and how many more it has. */
+  /** The overload a call uses, or a declaration declares; none for a call TypeScript can't match, or a function's body. */
+  function* overload(): Step<Signature | undefined> {
+    if (context.call) {
+      const picked = yield* checker.getResolvedSignature.gen(context.call);
+      return (yield* checker.isUnknownSignature.gen(picked)) ? undefined : picked;
+    }
+    if (context.declaration && !(yield* checker.isImplementationOfOverload.gen(context.declaration))) {
+      return yield* checker.getSignatureFromDeclaration.gen(context.declaration);
+    }
+    return undefined;
+  }
+  /** The overload shown, when the function or method has several, whose own doc comment is shown. */
+  let shown: Signature | undefined;
+  const variable = (flags & (flag.FunctionScopedVariable | flag.BlockScopedVariable)) !== 0;
+  let depends = variable && (flags & flag.Interface) !== 0;
+  /** A function or method, with the overload the name calls or declares, or else its first, and how many more it has. */
   function* callable(head: string): Step<string> {
-    const [first, ...more] = yield* checker.getSignaturesOfType.gen(yield* valueType(), kinds.call);
+    const signatures = yield* checker.getSignaturesOfType.gen(yield* valueType(), kinds.call);
+    const [first] = signatures;
     if (!first) return `${head}: ${yield* typeText()}`;
-    const overloads = more.length > 0 ? ` (+${more.length} overload${more.length > 1 ? 's' : ''})` : '';
-    return `${head}${yield* checker.signatureToString.gen(first)}${overloads}`;
+    const more = signatures.length - 1;
+    if (more > 0) {
+      depends = true;
+      shown = (yield* overload()) ?? first;
+    }
+    const overloads = more > 0 ? ` (+${more} overload${more > 1 ? 's' : ''})` : '';
+    return `${head}${yield* checker.signatureToString.gen(shown ?? first)}${overloads}`;
   }
   /** A member's class or interface, as `Options.`; members of an object literal have none. */
   function* owner(): Step<string> {
     const parent = yield* checker.getParentOfSymbol.gen(target);
     return parent && parent.flags & (flag.Class | flag.Interface) ? `${parent.name}.` : '';
   }
+  /** An enum member's type and value, as `Color.Red = 0`. */
+  function* member(): Step<string> {
+    const type = yield* checker.getTypeOfSymbol.gen(target);
+    const text = yield* checker.typeToString.gen(type);
+    return typeof type.value === 'number' || typeof type.value === 'string' ? `${text} = ${JSON.stringify(type.value)}` : text;
+  }
   let type: string;
   if (flags & flag.Class) type = `class ${yield* declared()}`;
-  else if (flags & flag.Interface) type = `interface ${yield* declared()}`;
+  else if (flags & flag.Interface && !(variable && !context.type)) type = `interface ${yield* declared()}`;
   else if (flags & flag.TypeAlias) {
     // `Pair<T>` keeps its type parameters; an alias of a plain type, `type Name = string`, is written as that type.
     const head = yield* declared();
@@ -592,17 +874,48 @@ function* describe(checker: Checker, kinds: Kinds, symbol: Symbol, at: Type | un
   } else if (flags & (flag.RegularEnum | flag.ConstEnum)) type = `${flags & flag.ConstEnum ? 'const enum' : 'enum'} ${name}`;
   else if (flags & flag.Function) type = yield* callable(`function ${name}`);
   else if (flags & flag.Method) type = yield* callable(`(method) ${yield* owner()}${name}`);
-  else if (flags & flag.EnumMember) type = `(enum member) ${yield* typeText()}`;
+  else if (flags & flag.EnumMember) type = `(enum member) ${yield* member()}`;
   else if (flags & (flag.ValueModule | flag.NamespaceModule)) type = `namespace ${name}`;
   else if (flags & flag.TypeParameter) type = `(type parameter) ${name}`;
   else if (flags & (flag.Property | flag.GetAccessor | flag.SetAccessor)) {
     const kind = flags & flag.Property ? 'property' : flags & flag.GetAccessor ? (flags & flag.SetAccessor ? 'accessor' : 'getter') : 'setter';
     type = `(${kind}) ${yield* owner()}${name}${flags & flag.Optional ? '?' : ''}: ${yield* typeText()}`;
   } else if (flags & flag.BlockScopedVariable) type = `${(yield* checker.isReadonlySymbol.gen(target)) ? 'const' : 'let'} ${name}: ${yield* typeText()}`;
-  else if (flags & flag.FunctionScopedVariable) type = `${target.valueDeclaration?.kind === kinds.parameter ? '(parameter)' : 'var'} ${name}: ${yield* typeText()}`;
+  else if (flags & flag.FunctionScopedVariable) type = `${target.valueDeclaration?.kind === kinds.syntax.Parameter ? '(parameter)' : 'var'} ${name}: ${yield* typeText()}`;
   else type = `${name}: ${yield* typeText()}`;
-  const comment = (yield* checker.getDocumentationCommentOfSymbol.gen(target)).trim();
-  const tags = (yield* checker.getJsDocTagsOfSymbol.gen(target)).map((tag) => `@${tag.name}${tag.text ? ` ${tag.text.trim()}` : ''}`);
-  const doc = [comment, tags.join('\n')].filter(Boolean).join('\n\n');
-  return doc ? { type: lead + type, doc } : { type: lead + type };
+  // An overload's own doc comment, as the symbol's has those of all its overloads.
+  const own = shown && (target.declarations?.length ?? 0) > 1 ? yield* overloadDoc(kinds, shown) : undefined;
+  let doc = own;
+  if (doc === undefined) {
+    const comment = (yield* checker.getDocumentationCommentOfSymbol.gen(target)).trim();
+    const tags = (yield* checker.getJsDocTagsOfSymbol.gen(target)).map((tag) => `@${tag.name}${tag.text ? ` ${tag.text.trim()}` : ''}`);
+    doc = [comment, tags.join('\n')].filter(Boolean).join('\n\n');
+  }
+  const described: Described = { type: lead + type };
+  if (doc) described.doc = doc;
+  if (depends) described.depends = true;
+  return described;
+}
+
+/**
+ * The doc comment of the declaration of one overload, read from its file's syntax: its words, then
+ * its tags, as `@param value A promise.`. Nothing when the declaration can't be found.
+ */
+function* overloadDoc(kinds: Kinds, signature: Signature): Step<string | undefined> {
+  const resolve = signature.declaration?.resolve;
+  if (typeof resolve?.gen !== 'function') return undefined;
+  const declaration = yield* resolve.gen();
+  if (!declaration) return undefined;
+  const docs = declaration.jsDoc ?? [];
+  const comment = docs
+    .map((doc) => kinds.commentText(doc.comment)?.trim() ?? '')
+    .filter(Boolean)
+    .join('\n');
+  const tags = docs.flatMap((doc) =>
+    (doc.tags ?? []).map((tag) => {
+      const words = [`@${tag.tagName.text}`, tag.name?.text ?? '', kinds.commentText(tag.comment)?.trim() ?? ''];
+      return words.filter(Boolean).join(' ');
+    }),
+  );
+  return [comment, tags.join('\n')].filter(Boolean).join('\n\n');
 }

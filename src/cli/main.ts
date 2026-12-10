@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { buildSite, writeSite, type SiteBuild } from '../build.ts';
 import { checkLinks } from '../check/links.ts';
+import { closeTypeScript } from '../markdown/typescript.ts';
 import { initSite } from './init.ts';
 import { saveReleases } from './releases.ts';
 import { headersFromEnv, labelOf, listTools, type McpTarget } from '../mcp/client.ts';
@@ -81,6 +82,7 @@ async function main(argv: string[]): Promise<number> {
 
   switch (command) {
     case 'build': {
+      stopOnSignal();
       const started = performance.now();
       const folder = resolve(target ?? '.');
       const out = resolve(values.out ?? 'dist');
@@ -107,6 +109,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'check': {
+      stopOnSignal();
       // It writes no pictures, so takumi-js is used only when it is installed, for its warnings about fonts.
       const build = await buildSite(resolve(target ?? '.'), { pictures: 'check' });
       report(build);
@@ -151,8 +154,11 @@ async function main(argv: string[]): Promise<number> {
     case 'mcp': {
       // stdout carries the MCP messages, so everything else goes to stderr.
       console.log = console.error;
+      // Reading a content folder builds it; once read, Ctrl+C stops the server as below.
+      const reading = stopOnSignal();
       const source = await openSource(target ?? '.');
       const { site } = await source.load();
+      reading.done();
       const handle = serveStdio(docsMcpServerFactory(source));
       console.error(`plainnib MCP server: ${site.pages.length} pages from ${source.label}`);
       await untilStopped(true);
@@ -202,6 +208,27 @@ function report(build: SiteBuild): void {
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/**
+ * Stops a build on Ctrl+C or a signal to end, such as a cancelled CI job's: the TypeScript process
+ * a page started is closed and its folder of code removed, which the build's own clean-up wouldn't
+ * do, and plainnib exits as a stopped command does, with 130 for Ctrl+C and 143 for SIGTERM. While
+ * a page waits for TypeScript's answer, the signal is handled once it comes. `done` stops listening.
+ */
+function stopOnSignal(): { done: () => void } {
+  const stop = (signal: NodeJS.Signals) => {
+    closeTypeScript();
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  return {
+    done: () => {
+      process.off('SIGINT', stop);
+      process.off('SIGTERM', stop);
+    },
+  };
+}
+
 /** Waits for Ctrl+C, or, with `stdin`, for the other end to close standard input. */
 function untilStopped(stdin = false): Promise<void> {
   return new Promise((done) => {
@@ -226,7 +253,11 @@ main(process.argv.slice(2)).then(
     process.exitCode = code;
   },
   (error: Error) => {
-    console.error(`error: ${withoutControls(error.message)}`);
-    process.exitCode = 1;
+    // Ctrl+C stops TypeScript too, so the page waiting for it fails. The signal is handled first
+    // when it comes with the error, as the build was stopped rather than broken.
+    setTimeout(() => {
+      console.error(`error: ${withoutControls(error.message)}`);
+      process.exitCode = 1;
+    }, 100);
   },
 );

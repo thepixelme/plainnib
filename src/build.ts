@@ -354,6 +354,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const typescript = options.typescript ?? new TypeScriptService(root);
   // The TypeScript files `<AutoTypeTable>`s read, each read once in the build.
   const typeFiles = new TypeFiles(root, config.typeSources);
+  // TypeScript may read pages' files from the `typeSources` too, and warns about tsconfig.json again.
+  typescript.startBuild(typeFiles.roots);
   const pages: PageInfo[] = [];
   const llmsPages: LlmsPage[] = [];
   const searchDocs: SearchDoc[] = [];
