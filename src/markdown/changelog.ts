@@ -40,10 +40,13 @@ export function readEntryHeading(heading: string): EntryHeading {
   return result;
 }
 
+/** The comment that ends each entry's section, so the feed can tell where the entry stops. */
+const END_MARK = '<!--end of changelog entry-->';
+
 /**
  * Puts each entry of a changelog page in a `<section>`: its date and version first, then its heading,
- * then what follows the heading in `.changelog-content`. Text before the first entry stays as it is.
- * Run once every heading has its id.
+ * then what follows the heading in `.changelog-content`, then a comment that marks the entry's end
+ * for the feed. Text before the first entry stays as it is. Run once every heading has its id.
  */
 export function changelogTimeline(tree: MdNode): void {
   const children: MdNode[] = [];
@@ -78,7 +81,12 @@ function entrySection(heading: MdNode, content: MdNode[]): MdNode {
   return el(
     'section',
     { className: ['changelog-entry'] },
-    [...(meta.length > 0 ? [el('div', { className: ['changelog-meta'] }, meta)] : []), heading, el('div', { className: ['changelog-content'] }, content)],
+    [
+      ...(meta.length > 0 ? [el('div', { className: ['changelog-meta'] }, meta)] : []),
+      heading,
+      el('div', { className: ['changelog-content'] }, content),
+      { type: 'html', value: END_MARK },
+    ],
     heading,
   );
 }
@@ -97,42 +105,55 @@ export interface ChangelogEntry {
 
 // The markup `changelogTimeline` makes, as the HTML writer prints it.
 const SECTION = '<section class="changelog-entry">';
-const CONTENT = '<div class="changelog-content">';
-const HEADING = /<h2\b[^>]*?\sid="([^"]*)"[^>]*>([^]*?)<\/h2>/;
+/** Where an entry's heading ends and what follows it starts. */
+const CONTENT = '</h2><div class="changelog-content">';
+const END = `</div>${END_MARK}</section>`;
+const ID = /\sid="([^"]*)"/;
 const TIME = /<time datetime="(\d{4}-\d{2}-\d{2})">/;
-const END = /<\/div><\/section>\s*$/;
 
 /**
- * The entries of a changelog page's HTML (the `.prose` part), in page order. Each section is cut at
- * the start of the next, so what an entry holds can't run into the next one. A page that writes
- * `<section class="changelog-entry">` in its own HTML confuses this, and only its own feed.
+ * The entries of a changelog page's HTML (the `.prose` part), in page order. Each entry is what
+ * lies between its section's start and its end mark, so what follows the last entry, such as a
+ * `#` heading and its text, stays out of it. Each section is looked through a set number of times,
+ * so the time taken grows only with the length of the page. A page that writes
+ * `<section class="changelog-entry">` or the end mark in its own HTML confuses this, and only its own feed.
  */
 export function changelogEntries(html: string): ChangelogEntry[] {
   return html
     .split(SECTION)
     .slice(1)
     .flatMap((part) => {
-      const heading = HEADING.exec(part);
-      if (!heading) return [];
-      const after = part.slice(heading.index + heading[0].length);
-      const start = after.indexOf(CONTENT);
-      const date = TIME.exec(part.slice(0, heading.index))?.[1];
+      // The section starts with its date and version, if any, then its heading.
+      const start = part.indexOf('<h2');
+      const open = start === -1 ? -1 : part.indexOf('>', start);
+      const close = open === -1 ? -1 : part.indexOf(CONTENT, open);
+      const end = part.lastIndexOf(END);
+      if (close === -1 || end < close) return [];
+      const id = ID.exec(part.slice(start, open))?.[1];
+      if (id === undefined) return [];
+      const date = TIME.exec(part.slice(0, start))?.[1];
       return [
         {
-          id: decodeReferences(heading[1] ?? ''),
-          title: plainText(heading[2] ?? ''),
+          id: decodeReferences(id),
+          title: plainText(part.slice(open + 1, close)),
           ...(date ? { date } : {}),
-          html: start === -1 ? '' : after.slice(start + CONTENT.length).replace(END, ''),
+          html: part.slice(close + CONTENT.length, end),
         },
       ];
     });
 }
 
+/** A heading's `#` link. */
+const ANCHOR = /<a class="anchor"[^<>]*>[^<]*<\/a>/g;
+/** A tag, whose quoted values may hold `<` or `>`. It gives up at a `<` outside them. */
+const ANY_TAG = /<[^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>/g;
+const ALT = /\salt="([^"]*)"/;
+
 /** A heading's words from its HTML: without its `#` link, an image as its alt text, and no tags. */
 function plainText(html: string): string {
-  const words = html
-    .replace(/<a class="anchor"[^>]*>[^<]*<\/a>/g, '')
-    .replace(/<img\b[^>]*?\salt="([^"]*)"[^>]*>/g, ' $1 ')
-    .replace(/<[^>]*>/g, '');
+  const words = html.replace(ANCHOR, '').replace(ANY_TAG, (tag) => {
+    const alt = /^<img[\s/>]/.test(tag) ? ALT.exec(tag)?.[1] : undefined;
+    return alt === undefined ? '' : ` ${alt} `;
+  });
   return decodeReferences(words).replace(/\s+/g, ' ').trim();
 }

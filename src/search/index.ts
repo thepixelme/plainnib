@@ -71,20 +71,31 @@ export interface SearchIndex {
  * The search rules, which the browser, the MCP server and the search endpoint all follow: every
  * word must match, and if nothing does, any word may. With `section`, only results in that
  * top-level folder count; no section, or `''`, searches them all. The filter runs inside the
- * search, so a limit counts only results that pass it.
+ * search, so a limit counts only results that pass it. A word also matches the start of longer
+ * words, except a one-letter word before the last: see `startsWords`.
  *
  * `findResults` in assets/app.js is the browser's copy: keep the two the same.
  */
 export function findResults(search: MiniSearch<SearchDoc>, query: string, section?: string): SearchResult[] {
   const filter = section ? (result: SearchResult) => result.section === section : undefined;
   const words = firstWords(query);
-  const results = search.search(words, { combineWith: 'AND', filter });
-  return results.length > 0 ? results : search.search(words, { filter });
+  const results = search.search(words, { combineWith: 'AND', filter, prefix: startsWords });
+  return results.length > 0 ? results : search.search(words, { filter, prefix: startsWords });
 }
 
 /**
- * The most words a search looks for. Each short word matches the start of many words in the
- * index, so a long query of one-letter words is slow; real searches are far shorter.
+ * Whether a word of a query also matches the words of the index it starts. A one-letter word
+ * starts a great many, and looking them all up is slow, so it does only as the last word, the one
+ * still being typed. It is passed to each search: search.json's options can't hold a function.
+ * assets/app.js has the same function.
+ */
+export function startsWords(word: string, index: number, words: string[]): boolean {
+  return word.length > 1 || index === words.length - 1;
+}
+
+/**
+ * The most words a search looks for. Each short word matches many words in the index, so a long
+ * query of them is slow; real searches are far shorter.
  */
 export const MAX_WORDS = 20;
 

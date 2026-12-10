@@ -6,7 +6,8 @@ import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { buildSite, type SiteBuild } from '../src/build.ts';
 import { MOST_RELEASES, saveReleases, type GitHubRelease } from '../src/cli/releases.ts';
-import { readEntryHeading } from '../src/markdown/changelog.ts';
+import { feedHtml } from '../src/feed/rss.ts';
+import { changelogEntries, readEntryHeading } from '../src/markdown/changelog.ts';
 import { MarkdownRenderer, type RenderedPage } from '../src/markdown/render.ts';
 
 const FIXTURE = new URL('./fixtures/changelog/', import.meta.url).pathname;
@@ -157,7 +158,8 @@ test('a changelog page shows its entries as a timeline, with the date and versio
   const first = html.split('<section class="changelog-entry">')[1]!;
   assert.match(first, /<h3 id="fixed">Fixed<a class="anchor"/);
   assert.match(first, /<figure class="code-block">/);
-  assert.match(first, /<li>A crash on empty pages\.<\/li>\n<\/ul><\/div><\/section>\n$/);
+  // A comment ends each entry, so the feed knows where it stops.
+  assert.match(first, /<li>A crash on empty pages\.<\/li>\n<\/ul><\/div><!--end of changelog entry--><\/section>\n$/);
   // A date without a version, a version without a date, and a version label as written.
   assert.match(html, /<div class="changelog-meta"><time datetime="2026-08-15">15 August 2026<\/time><\/div><h2 id="2026-08-15">/);
   assert.match(html, /<div class="changelog-meta"><span class="changelog-version">1\.0\.0<\/span><\/div><h2 id="100">/);
@@ -297,6 +299,98 @@ test('without "url" there is no feed, and the build says why', async () => {
     build.notes.join('\n'),
   );
   assert.deepEqual(build.warnings, []);
+});
+
+test('each item of the feed holds only its own entry, not a # heading or text after it, nor the footnotes', async () => {
+  const dir = await siteOf({
+    'plainnib.json': '{ "title": "T", "url": "https://example.com/docs" }',
+    'changelog.md': [
+      '---',
+      'layout: changelog',
+      '---',
+      '# Changelog',
+      '',
+      '## 3.0.0 (2026-03-01)',
+      '',
+      'Newest.',
+      '',
+      // HTML of its own that closes a <div> and a <section>, as the entry's own end does.
+      '<div class="box"><section>Boxed</section></div>',
+      '',
+      '# Between',
+      '',
+      'Text under a top heading.',
+      '',
+      '## 2.0.0 (2026-02-01)',
+      '',
+      'New.',
+      '',
+      '## 1.0.0 (2026-01-01)',
+      '',
+      'Old.[^1]',
+      '',
+      '# Older releases',
+      '',
+      'See the archive.',
+      '',
+      '[^1]: A footnote.',
+      '',
+    ].join('\n'),
+  });
+  const { build } = await buildWith(dir);
+  assert.deepEqual(build.warnings, []);
+  const items = readFeed(fileOf(build, 'changelog/rss.xml')).items;
+  assert.deepEqual(
+    items.map((item) => item.title),
+    ['3.0.0 (2026-03-01)', '2.0.0 (2026-02-01)', '1.0.0 (2026-01-01)'],
+  );
+  const [newest, middle, last] = items.map((item) => item.description ?? '');
+  assert.equal(newest, '<p>Newest.</p><div class="box"><section>Boxed</section></div>');
+  assert.equal(middle, '<p>New.</p>');
+  assert.match(last!, /^<p>Old\.<sup><a href="https:\/\/example\.com\/docs\/changelog\/#user-content-fn-1"[^>]*>1<\/a><\/sup><\/p>$/);
+  for (const item of items) assert.doesNotMatch(item.description ?? '', /Between|Older releases|archive|A footnote|<h1|<\/?section class|end of changelog entry/);
+  // The page shows them all, in order.
+  const html = prose(build, 'changelog/index.html');
+  assert.match(html, /<\/div><!--end of changelog entry--><\/section>\n<h1 id="between">[^]*<\/div><!--end of changelog entry--><\/section>\n<h1 id="older-releases">[^]*<p>See the archive\.<\/p>\n<section data-footnotes/);
+});
+
+test('the feed keeps a style that sets more than CSS variables, and reads addresses in tags with < in a quoted value', () => {
+  const page = 'https://example.com/docs/changelog/';
+  assert.equal(
+    feedHtml('<span style="--a:1; --b : 2;">x</span><span style="--a:1;color:red">y</span><span style="">z</span>', page),
+    '<span>x</span><span style="--a:1;color:red">y</span><span style="">z</span>',
+  );
+  assert.equal(feedHtml('<img alt="a <b> c" src="shot.png">', page), '<img alt="a <b> c" src="https://example.com/docs/changelog/shot.png">');
+});
+
+test('the feed reads hostile HTML of a few hundred KB in well under a second', () => {
+  const page = 'https://example.com/docs/changelog/';
+  /** About 300 KB of a piece of HTML, over and over. */
+  const many = (piece: string) => piece.repeat(Math.ceil(300_000 / piece.length));
+  const entry = (heading: string, content = '') =>
+    `<section class="changelog-entry"><h2 id="x">${heading}</h2><div class="changelog-content">${content}</div><!--end of changelog entry--></section>`;
+  const cases: [string, () => unknown][] = [
+    // Before, each `--a:` more doubled the time: 30 of them took 13 seconds.
+    ['a style of variables that ends in something else', () => feedHtml(`<div style="${'--a:'.repeat(30)};c">x</div>`, page)],
+    ['a long style of variables that ends in something else', () => feedHtml(`<div style="${many('--a:')};c">x</div>`, page)],
+    // Before, 280 KB of this took 27 seconds.
+    ['start tags that never close', () => feedHtml(many('<div a '), page)],
+    ['quoted values that never close', () => feedHtml(many('<div a="'), page)],
+    ['heading links that never close', () => feedHtml(many('<a class="anchor"'), page)],
+    ['copy buttons that never close', () => feedHtml(many('<button type="button" class="code-copy">'), page)],
+    ['styles in one tag that never closes', () => feedHtml(`<div${many(' style="')}`, page)],
+    ['an entry of headings that never close', () => changelogEntries(`<section class="changelog-entry">${many('<h2 id="a">')}`)],
+    ['entries that never end', () => changelogEntries(many('<section class="changelog-entry"><h2 id="a">'))],
+    ['a heading full of heading links that never close', () => changelogEntries(entry(many('<a class="anchor"')))],
+    ['a heading full of pictures that never close', () => changelogEntries(entry(`<img${many(' alt="x"')}`))],
+    ['an entry full of ends that are not its own', () => changelogEntries(entry('x', many('</div></section>')))],
+  ];
+  for (const [label, run] of cases) {
+    const started = performance.now();
+    run();
+    const ms = performance.now() - started;
+    assert.ok(ms < 250, `${label} took ${Math.round(ms)} ms`);
+  }
 });
 
 // `releases`, against a fake GitHub that never touches the network.
