@@ -48,6 +48,11 @@ export interface Page {
    * but there is no such file: no "last updated" date, and messages name the file it is made from.
    */
   generated?: GeneratedPage;
+  /**
+   * The values of the variant folders the page sits in, such as `{ framework: 'astro' }`, read by
+   * `{props.framework}` and `<show when>` in `.mdx` pages. Unset outside variant folders.
+   */
+  props?: Record<string, string>;
 }
 
 /** What a page made in memory shows, and what it is made from. */

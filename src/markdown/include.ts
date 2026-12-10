@@ -137,6 +137,8 @@ export class PageSources {
       format: source.format === 'mdx' ? 'mdx' : 'md',
       body: source.body,
       bodyLine: source.bodyLine,
+      // An included .mdx file reads the values of the page it is shown in.
+      props: page.props,
     };
   }
 

@@ -50,6 +50,11 @@ export interface NodeData {
   code?: CodeBlock;
   /** A tab set made from code blocks rather than written as `<Tabs>`. */
   codeTabs?: boolean;
+  /**
+   * A `<Tab>`'s place among its group's tabs as written, `<show>`s or not, so `items` and
+   * `defaultIndex` keep pointing at the same tabs when some are hidden.
+   */
+  tabIndex?: number;
   /** A link that would run code (`javascript:`), so it is left out. */
   refused?: boolean;
   /** A field of a `<TypeTable>`; its description is the node's children. */
@@ -167,10 +172,19 @@ export interface EsNode {
   kind?: string;
   operator?: string;
   argument?: EsNode;
+  /** The sides of `a === b`, `a && b` and the like. */
+  left?: EsNode;
+  right?: EsNode;
+  /** `object.property`. */
+  object?: EsNode;
+  property?: EsNode;
   regex?: unknown;
   bigint?: string;
   /** Lines count from 1 and columns from 0, from the top of the page's body. */
   loc?: { start: { line: number; column: number } };
+  /** Where the node starts and ends in the page's body, as offsets. */
+  start?: number;
+  end?: number;
 }
 
 export interface HastNode {

@@ -13,6 +13,7 @@ import { decodeReferences, isAddressAttribute, resolveLink, type LinkTargets, ty
 import { expandMcpTools } from './mcp-tools.ts';
 import type { CalloutType, DataValue, EsNode, MdNode, MdxAttribute, Position, PropValue, Props, TocHeading } from './nodes.ts';
 import { el, mdText, paragraph, strong, text, walk } from './nodes.ts';
+import { NotAllowed, propName, readWhen, WHEN_PARTS } from './show.ts';
 import { readTypeTable, typeTableHtml, typeTableMarkdown } from './type-table.ts';
 import { isScriptUrl } from '../util.ts';
 
@@ -155,8 +156,9 @@ export function parseMdx(page: Page): MdNode {
 }
 
 /**
- * Checks an MDX tree and gets it ready to render: drops comments, reads attribute values, resolves
- * the links in attributes, and stops on anything plainnib doesn't do. Each `<include>` is left
+ * Checks an MDX tree and gets it ready to render: puts in the page's values and takes out hidden
+ * content (see `applyProps`), drops comments, reads attribute values, resolves the links in
+ * attributes, and stops on anything plainnib doesn't do. Each `<include>` is left
  * in its place as a node of type `lgInclude`, for `src/markdown/include.ts` to read. Returns the ids
  * set by hand, so headings can't take them too.
  */
@@ -215,7 +217,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
         page,
         at,
         `the value of "${attribute.name}" is code, and plainnib pages run no code: ${error.message}. ` +
-          `Use plain data: text ("…"), numbers ({2}), true, false, null, lists ({['a', 'b']}) and objects ({{ a: 1 }}).`,
+          `Use plain data: text ("…"), numbers ({2}), true, false, null, lists ({['a', 'b']}) and objects ({{ a: 1 }}).${propsHint(value.value)}`,
       );
     }
   };
@@ -411,7 +413,11 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
       }
       if (node.type === 'mdxFlowExpression' || node.type === 'mdxTextExpression') {
         if ((node.data?.estree?.body.length ?? 0) > 0) {
-          fail(page, node, 'a {…} expression is code, and plainnib pages run no code. Write the text out, or use {/* … */} for a comment.');
+          fail(
+            page,
+            node,
+            `a {…} expression is code, and plainnib pages run no code. Write the text out, or use {/* … */} for a comment.${propsHint(node.value)}`,
+          );
         }
         continue; // a comment
       }
@@ -455,8 +461,137 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
     parent.children = kept;
   };
 
+  // The page's values go in, and hidden content goes, before anything else reads the page.
+  applyProps(tree, page);
   prepareChildren(tree, undefined);
   return ids;
+}
+
+const SHOW_EXAMPLE = "<show when={props.framework === 'astro'}>";
+
+/** Added to the "is code" messages when the code reads `props`. */
+const propsHint = (source: string | undefined) =>
+  /\bprops\b/.test(source ?? '') ? ' Only props.name on its own is read, as the value of the [name] folder the page sits in.' : '';
+
+/** The one expression in `{…}`, when there is exactly one. */
+const onlyExpression = (estree: { body: EsNode[] } | undefined) => (estree?.body.length === 1 ? estree.body[0]?.expression : undefined);
+
+/** Names in quotes, joined as words: `"a"`, `"a" and "b"`, `"a", "b" and "c"`. */
+function listed(names: string[]): string {
+  const quoted = names.map((name) => `"${name}"`);
+  return quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}` : (quoted[0] ?? '');
+}
+
+/**
+ * Reads what an `.mdx` page does with its values (`page.props`, from the variant folders it sits
+ * in): `{props.name}` in text, and as an attribute's whole value, becomes the value as plain text,
+ * and each `<show when={…}>` is unwrapped, or taken out with all it holds when its condition is
+ * false. Names and conditions in hidden content are checked too, so a mistake stops every
+ * variant's build, not only the one that shows it. Anything else in `{…}` is left for the usual checks.
+ */
+function applyProps(tree: MdNode, page: Page): void {
+  const valueOf = (name: string, subject: string, at: { position?: Position }): string => {
+    const props = page.props ?? {};
+    if (Object.hasOwn(props, name)) return props[name] ?? '';
+    const names = Object.keys(props);
+    if (names.length === 0) {
+      fail(
+        page,
+        at,
+        `${subject} asks for the value "${name}", but this page isn't inside a [name] folder, so it has no values. ` +
+          `Values come from the folders a page sits in, such as [${name}]/.`,
+      );
+    }
+    fail(
+      page,
+      at,
+      `${subject} asks for the value "${name}", but this page has only ${listed(names)}. ` +
+        `Each is named after its folder, without the brackets: [${names[0]}]/ gives props.${names[0]}.`,
+    );
+  };
+
+  /** Whether a `<show>`'s condition holds. */
+  const condition = (node: MdNode): boolean => {
+    let when: MdxAttribute | undefined;
+    for (const attribute of node.attributes ?? []) {
+      const at = attribute.position ? attribute : node;
+      if (attribute.type !== 'mdxJsxAttribute' || !attribute.name) {
+        fail(page, node, "<show> takes its attributes one by one; {...} can't be used, because pages run no code.");
+      }
+      if (attribute.name !== 'when') fail(page, at, `<show> takes only "when", not "${attribute.name}", such as ${SHOW_EXAMPLE}.`);
+      if (when) fail(page, at, '<show> has "when" twice. Join the conditions with && or || in one "when".');
+      when = attribute;
+    }
+    if (!when) fail(page, node, `<show> needs a "when", such as ${SHOW_EXAMPLE}.`);
+    const value = when.value;
+    const expression = typeof value === 'object' && value !== null ? onlyExpression(value.data?.estree) : undefined;
+    if (!expression) fail(page, when.position ? when : node, `"when" on <show> needs a condition in braces, such as ${SHOW_EXAMPLE}.`);
+    try {
+      return readWhen(expression, page.body, (name, part) => valueOf(name, '"when" on <show>', { position: esPosition(part) ?? node.position }));
+    } catch (error) {
+      if (!(error instanceof NotAllowed)) throw error;
+      fail(
+        page,
+        { position: esPosition(error.node) ?? node.position },
+        `"when" on <show> ${error.message}. It may use only ${WHEN_PARTS}, because pages run no code.`,
+      );
+    }
+  };
+
+  /** Reads a node's children. Hidden content is only checked, and left for its `<show>` to take out. */
+  const visit = (parent: MdNode, hidden: boolean) => {
+    if (!parent.children) return;
+    const kept: MdNode[] = [];
+    for (const node of parent.children) {
+      if (isElement(node) && node.name === 'show') {
+        const shown = condition(node);
+        visit(node, hidden || !shown);
+        if (shown) kept.push(...(node.children ?? []));
+        continue;
+      }
+      if (node.type === 'mdxFlowExpression' || node.type === 'mdxTextExpression') {
+        const name = propName(onlyExpression(node.data?.estree));
+        if (name !== undefined) {
+          const words: MdNode = { type: 'text', value: valueOf(name, `{props.${name}}`, node), position: node.position };
+          kept.push(node.type === 'mdxFlowExpression' ? { type: 'paragraph', children: [words], position: node.position } : words);
+          continue;
+        }
+      }
+      if (isElement(node)) {
+        for (const attribute of node.attributes ?? []) {
+          const value = attribute.type === 'mdxJsxAttribute' && typeof attribute.value === 'object' ? attribute.value : undefined;
+          const name = propName(onlyExpression(value?.data?.estree));
+          if (name === undefined) continue;
+          const words = valueOf(name, `"${attribute.name}" on <${node.name}>`, attribute.position ? attribute : node);
+          if (!hidden) attribute.value = words;
+        }
+      }
+      const tabs = isElement(node) && node.name === 'Tabs' ? tabsOf(node) : [];
+      tabs.forEach((tab, i) => {
+        tab.data = { ...tab.data, tabIndex: i };
+      });
+      visit(node, hidden);
+      // A tab group whose tabs are all hidden is left out, rather than shown as an empty row of buttons.
+      if (tabs.length > 0 && tabsOf(node).length === 0) continue;
+      kept.push(node);
+    }
+    if (!hidden) parent.children = kept;
+  };
+
+  visit(tree, false);
+}
+
+/** A tab group's tabs in the order written, with those on a line of their own and those inside `<show>`. */
+function tabsOf(group: MdNode): MdNode[] {
+  const tabs: MdNode[] = [];
+  const visit = (parent: MdNode) => {
+    for (const child of parent.children ?? []) {
+      if (isElement(child) && child.name === 'Tab') tabs.push(child);
+      else if (child.type === 'paragraph' || (isElement(child) && child.name === 'show')) visit(child);
+    }
+  };
+  visit(group);
+  return tabs;
 }
 
 const KIND_NAMES: Record<AttributeKind, string> = {
@@ -671,8 +806,10 @@ export function componentsToHtml(tree: MdNode): void {
         const base = `lg-tabs-${++counts.tabs}`;
         const tabs = node.children ?? [];
         const items = Array.isArray(props.items) ? props.items : [];
-        const labels = tabs.map((tab, i) => String(tab.data?.props?.value ?? items[i] ?? `Tab ${i + 1}`));
-        const chosen = Math.min(Math.max(Number(props.defaultIndex ?? 0), 0), Math.max(tabs.length - 1, 0));
+        const labels = tabs.map((tab, i) => String(tab.data?.props?.value ?? items[tab.data?.tabIndex ?? i] ?? `Tab ${i + 1}`));
+        // `defaultIndex` counts the tabs as written: when that tab is hidden, the next one shown opens.
+        const wanted = Number(props.defaultIndex ?? 0);
+        const chosen = Math.min(tabs.filter((tab, i) => (tab.data?.tabIndex ?? i) < wanted).length, Math.max(tabs.length - 1, 0));
         const panelIds = tabs.map((tab, i) => String(tab.data?.props?.id ?? `${base}-${i}`));
         const buttons = labels.map((label, i) =>
           el('button', { type: 'button', id: `${base}-tab-${i}`, ariaControls: panelIds[i] }, [text(label)]),
@@ -802,7 +939,7 @@ export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) =>
       case 'Tabs': {
         const items = Array.isArray(props.items) ? props.items : [];
         return (node.children ?? []).flatMap((tab, i) => [
-          paragraph([strong(String(tab.data?.copyProps?.value ?? items[i] ?? `Tab ${i + 1}`))]),
+          paragraph([strong(String(tab.data?.copyProps?.value ?? items[tab.data?.tabIndex ?? i] ?? `Tab ${i + 1}`))]),
           ...all(tab.children),
         ]);
       }
