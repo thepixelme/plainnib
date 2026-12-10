@@ -126,6 +126,8 @@ test('the Markdown copies, llms-full.txt and the MCP server keep the TeX as writ
 /** Builds a site of these files next to the Temml installed in test/extras. */
 async function buildWithTemml(files: Record<string, string>): Promise<SiteBuild> {
   const dir = await mkdtemp(join(tmp, 'site-'));
+  // The site is its own project, so Temml is found in its node_modules.
+  await writeFile(join(dir, 'package.json'), '{}');
   await symlink(new URL('./node_modules/', import.meta.url).pathname, join(dir, 'node_modules'));
   await writeFile(join(dir, 'plainnib.json'), '{"math": true}');
   for (const [path, text] of Object.entries(files)) {
