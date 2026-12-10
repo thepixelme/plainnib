@@ -92,6 +92,20 @@ export interface NodeData {
   copyValue?: string;
   /** For a code file a page includes: where its words (`meta`) are written, which is the `<include>` tag. */
   wordsAt?: string;
+  /** Math (`lgMath` and `lgInlineMath` nodes, see `src/markdown/math-syntax.ts`). */
+  math?: MathFacts;
+}
+
+/** How a piece of math is written and drawn. Its TeX is the node's `value`. */
+export interface MathFacts {
+  /** Drawn as a block: `$$`, a block of lines, or a `math` code block. */
+  display: boolean;
+  /** How many dollar signs it is written with, at each end or on each fence line. */
+  dollars: number;
+  /** A block written in a paragraph of its own, `$$x$$`, rather than on lines of its own. */
+  inline?: boolean;
+  /** A block with no closing line, which runs to the end of what holds it. */
+  unclosed?: boolean;
 }
 
 /** An `<include>` as written: the path, its attributes, and where it is. */
@@ -213,16 +227,20 @@ export function walk<T extends { children?: T[] }>(node: T, visit: (node: T, par
   go(node);
 }
 
-const BLOCKS = new Set(['paragraph', 'heading', 'code', 'blockquote', 'list', 'listItem', 'table', 'tableRow', 'html']);
+const BLOCKS = new Set(['paragraph', 'heading', 'code', 'blockquote', 'list', 'listItem', 'table', 'tableRow', 'html', 'lgMath']);
 
-/** The plain text of a Markdown node: what a reader sees, with blocks separated by spaces. */
-export function mdText(node: MdNode): string {
+/**
+ * The plain text of a Markdown node: what a reader sees, with blocks separated by spaces. Math is
+ * left out, as search leaves it out, or with `withMath`, is its TeX.
+ */
+export function mdText(node: MdNode, withMath = false): string {
   if (node.type === 'text' || node.type === 'inlineCode' || node.type === 'code') return node.value ?? '';
+  if (node.type === 'lgInlineMath' || node.type === 'lgMath') return withMath ? (node.value ?? '') : '';
   if (node.type === 'image') return node.alt ?? '';
   if (node.type === 'html') return '';
   if (node.type === 'break') return ' ';
   const parts = (node.children ?? []).map((child) => {
-    const text = mdText(child);
+    const text = mdText(child, withMath);
     return BLOCKS.has(child.type) || child.type === 'tableCell' ? ` ${text} ` : text;
   });
   return parts.join('').replace(/\s+/g, ' ').trim();

@@ -16,6 +16,8 @@ import { CodeHighlighter } from './highlight.ts';
 import { sizeImages } from './images.ts';
 import { followLead, PageSources, type Source } from './include.ts';
 import { isAddressAttribute, resolveLink, rewriteHtmlLinks, type LinkTargets, type ResolvedLink } from './links.ts';
+import { drawMath, type MathDrawer } from './math.ts';
+import { mathAsText, mathSyntax, mathToMarkdown } from './math-syntax.ts';
 import { componentsToHtml, componentsToMarkdown, markAlerts, parseMdx } from './mdx.ts';
 import { mdText, walk, type HastNode, type MdNode, type TocHeading } from './nodes.ts';
 
@@ -43,6 +45,8 @@ export interface RenderedPage {
   external: ExternalLink[];
   /** The page has a "Try it" panel, so it loads the panel's script and styles. */
   tryIt: boolean;
+  /** The page has math drawn, so it loads the math stylesheet. */
+  math: boolean;
 }
 
 /** Where a link is written: `file:line`, counted from the top of the file. */
@@ -73,10 +77,18 @@ export interface RenderOptions {
   language?: string;
   /** The strings in that language. Default: English. */
   text?: Text;
+  /** With the `math` setting, draws the math that pages hold; without it, dollar signs are text. */
+  math?: MathDrawer;
 }
 
-/** How the Markdown copies are written out. */
-const TO_MARKDOWN: ToMarkdownOptions = { extensions: [gfmToMarkdown()], bullet: '-', rule: '-', listItemIndent: 'one' };
+/** How the Markdown copies are written out. Math is written as it was, between its dollar signs. */
+const TO_MARKDOWN: ToMarkdownOptions = {
+  extensions: [gfmToMarkdown()],
+  handlers: mathToMarkdown as never,
+  bullet: '-',
+  rule: '-',
+  listItemIndent: 'one',
+};
 
 /**
  * Writes Markdown made of text and links, such as a page's title as a heading, with any markup in
@@ -96,7 +108,11 @@ export const words = (value: string): MdNode => ({ type: 'text', value: value.re
  */
 export class MarkdownRenderer {
   #parser = unified().use(remarkParse).use(remarkGfm);
-  #html = unified().use(remarkRehype, { allowDangerousHtml: true }).use(rehypeStringify, { allowDangerousHtml: true });
+  #mathParser = unified().use(remarkParse).use(remarkGfm).use(mathSyntax);
+  // Math reaches HTML here only inside HTML an `.mdx` page's copy keeps, where it stays as written.
+  #html = unified()
+    .use(remarkRehype, { allowDangerousHtml: true, handlers: { lgMath: mathText, lgInlineMath: mathText } as never })
+    .use(rehypeStringify, { allowDangerousHtml: true });
   #code = new CodeHighlighter();
 
   async render(
@@ -125,11 +141,13 @@ export class MarkdownRenderer {
       }
       if (resolved?.broken) warn(`${where} ${resolved.broken}`);
     };
-    const tree: MdNode = page.generated ? { type: 'root', children: [] } : mdx ? parseMdx(page) : (this.#parser.parse(page.body) as unknown as MdNode);
+    const math = options.math !== undefined;
+    const parser = math ? this.#mathParser : this.#parser;
+    const tree: MdNode = page.generated ? { type: 'root', children: [] } : mdx ? parseMdx(page, { math }) : (parser.parse(page.body) as unknown as MdNode);
     // Components, code blocks and heading marks are read, and included files put in their places.
     // From here on, each node knows the file it is written in: the page, or a file it includes.
     const idsByHand = new Map<string, string>();
-    const sources = new PageSources({ page, targets, warn, noteLink, files: options.files, apis: options.apis, ids: idsByHand });
+    const sources = new PageSources({ page, targets, warn, noteLink, files: options.files, apis: options.apis, ids: idsByHand, math });
     sources.prepare(tree);
     /** Where a node is written, for messages: `file:line`, or for a page made in memory, the file it is made from. */
     const placeOf = (node: MdNode) => sources.placeOf(node);
@@ -153,7 +171,8 @@ export class MarkdownRenderer {
           while (idsByHand.has(id)) id = slug(idText);
         }
         ids.add(id);
-        if ((node.depth === 2 || node.depth === 3) && node.data?.tocMark !== 'hide') toc.push({ depth: node.depth, id, text });
+        // Math is left out of the id, and shown in the table of contents as its TeX.
+        if ((node.depth === 2 || node.depth === 3) && node.data?.tocMark !== 'hide') toc.push({ depth: node.depth, id, text: mdText(node, true) });
         if (node.data?.tocMark === 'only') {
           // Shown only in the table of contents: an empty anchor keeps its place in the page, and the copy and search leave it out.
           node.type = 'lgElement';
@@ -196,6 +215,8 @@ export class MarkdownRenderer {
         node.value = rewriteHtmlLinks(node.value, source.file, targets, 'html', (url, resolved) => noteLink(url, resolved, where));
       } else if (node.type === 'code') {
         code.push(node);
+        // Search leaves math out, `math` code blocks too.
+        if (math && (node.data?.code?.lang ?? node.lang) === 'math') node.data = { ...node.data, notSearched: true };
       }
     });
 
@@ -211,13 +232,17 @@ export class MarkdownRenderer {
     const title = writeMarkdown({ type: 'heading', depth: 1, children: [words(page.title)] });
     const lead = page.description ? `${writeMarkdown({ type: 'blockquote', children: [{ type: 'paragraph', children: [words(page.description)] }] })}\n\n` : '';
     const markdown = `${title}\n\n${lead}${body.trim()}\n`;
+    // Math becomes MathML once the copy and search, which leave it as written and out, have their own.
+    let left = code;
+    let hasMath = false;
+    if (options.math) ({ used: hasMath, code: left } = drawMath(tree, code, options.math, { warn, placeOf }));
     // Images get their files' sizes, and load as they come near. The Markdown copy stays as written.
     sizeImages(tree, { files: options.files, warn, placeOf });
     componentsToHtml(tree, strings);
     if (page.layout === 'changelog') changelogTimeline(tree, options.language);
 
-    await this.#code.prepare(code.map((node) => node.data?.code?.lang ?? node.lang ?? ''));
-    for (const node of code) {
+    await this.#code.prepare(left.map((node) => node.data?.code?.lang ?? node.lang ?? ''));
+    for (const node of left) {
       const block = node.data?.code ?? { lang: node.lang ?? '', code: node.value ?? '', lines: [] };
       const html = await this.#code.toHtml(block, { copy: options.codeCopy !== false, copyLabel: strings['code.copy'] });
       node.type = 'html';
@@ -228,7 +253,7 @@ export class MarkdownRenderer {
     decorate(hast, ids, strings['heading.link']);
     const html = this.#html.stringify(hast as never);
     const pageIds = new Set([...html.matchAll(/\sid="([^"]*)"/g)].map((match) => decodeEntities(match[1] ?? '')));
-    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt };
+    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt, math: hasMath };
   }
 
   /**
@@ -284,6 +309,9 @@ export class MarkdownRenderer {
     await this.#code.dispose();
   }
 }
+
+/** Math as the text it is written in, for remark-rehype. */
+const mathText = (_state: unknown, node: MdNode) => ({ type: 'text', value: mathAsText(node) });
 
 /** Finds where a link's URL sits in the source, so the Markdown copy can swap just that part. */
 function urlEdit(node: MdNode, body: string, replacement: string): SourceEdit | undefined {

@@ -11,6 +11,7 @@ import { icons } from '../theme/icons.ts';
 import { ENGLISH, type Text, type TextKey } from '../theme/text.ts';
 import type { ExpandContext, Expander } from './expand.ts';
 import { decodeReferences, isAddressAttribute, resolveLink, type LinkTargets, type ResolvedLink } from './links.ts';
+import { mathSyntax } from './math-syntax.ts';
 import { expandMcpTools } from './mcp-tools.ts';
 import type { CalloutType, DataValue, EsNode, MdNode, MdxAttribute, Position, PropValue, Props, TocHeading } from './nodes.ts';
 import { el, mdText, paragraph, strong, text, walk } from './nodes.ts';
@@ -121,6 +122,7 @@ export function markAlerts(tree: MdNode, strings: Text = ENGLISH): void {
 }
 
 const mdxParser = unified().use(remarkParse).use(remarkMdx).use(remarkGfm);
+const mdxMathParser = unified().use(remarkParse).use(remarkMdx).use(remarkGfm).use(mathSyntax);
 
 /** Where a node starts, as `file:line:column`, counted from the top of the file. */
 function where(page: Page, node: { position?: MdNode['position'] }): string {
@@ -149,10 +151,13 @@ export interface MdxCheck {
   ids?: Map<string, string>;
 }
 
-/** Parses an MDX page. Syntax errors stop the build, pointing at the line in the file. */
-export function parseMdx(page: Page): MdNode {
+/**
+ * Parses an MDX page, with math when `math` is set (see `src/markdown/math-syntax.ts`). Syntax
+ * errors stop the build, pointing at the line in the file.
+ */
+export function parseMdx(page: Page, options: { math?: boolean } = {}): MdNode {
   try {
-    return mdxParser.parse(page.body) as unknown as MdNode;
+    return (options.math ? mdxMathParser : mdxParser).parse(page.body) as unknown as MdNode;
   } catch (error) {
     const problem = error as { line?: number; column?: number; reason?: string; message: string };
     const at = problem.line ? `:${problem.line + page.bodyLine - 1}:${problem.column ?? 1}` : '';

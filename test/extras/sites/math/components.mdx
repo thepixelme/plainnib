@@ -1,0 +1,29 @@
+---
+title: Components
+description: Math in an MDX page.
+---
+
+Braces and angle brackets are TeX here: $\{x \mid x < 1\}$.
+
+<Callout type="info">
+A callout with $\sqrt{2}$.
+</Callout>
+
+<Tabs items={['Inline', 'Block']}>
+<Tab value="Inline">
+
+A tab with $x_1$.
+
+</Tab>
+<Tab value="Block">
+
+$$
+\sum_{i=1}^{n} i = \frac{n(n+1)}{2}
+$$
+
+</Tab>
+</Tabs>
+
+<div>Kept HTML with $y^2$.</div>
+
+<include>./_parts/choose.mdx</include>

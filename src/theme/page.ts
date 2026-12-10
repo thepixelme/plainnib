@@ -12,6 +12,7 @@ import {
   type TreeNode,
 } from '../content/tree.ts';
 import type { TocHeading } from '../markdown/render.ts';
+import { MATH_CSS } from '../markdown/math.ts';
 import { formatDay, type FileHistory } from '../content/git.ts';
 import { esc } from '../util.ts';
 import { icons } from './icons.ts';
@@ -51,6 +52,8 @@ export interface PageView {
   editUrl?: string;
   /** The page has a "Try it" panel, so it loads the panel's styles and script. */
   tryIt?: boolean;
+  /** The page has math, so it loads the math stylesheet. */
+  math?: boolean;
   /** A changelog page's RSS feed, linked from its head. */
   feed?: string;
   /** Adds the live-reload script used by `plainnib dev`. */
@@ -129,6 +132,7 @@ export function renderPage(view: PageView): string {
         `<link rel="icon" href="${esc(assetHref(logo.dark, urls))}" media="(prefers-color-scheme: dark)">`,
     `<link rel="stylesheet" href="${esc(urls.href('_plainnib/style.css'))}">`,
     view.tryIt && `<link rel="stylesheet" href="${esc(urls.href('_plainnib/try-it.css'))}">`,
+    view.math && `<link rel="stylesheet" href="${esc(urls.href(MATH_CSS))}">`,
     config.accent &&
       `<style>:root{--accent:light-dark(${config.accent.light},${config.accent.dark});--accent-soft:color-mix(in srgb,var(--accent) 14%,var(--bg))}</style>`,
     `<script>${headScript(config.banner?.id)}</script>`,

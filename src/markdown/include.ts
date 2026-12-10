@@ -10,6 +10,7 @@ import { createSlugger } from '../util.ts';
 import { prepareCode, type CodeRun } from './code.ts';
 import { headingWords, readHeadingMarks, type SourceEdit } from './headings.ts';
 import type { LinkTargets } from './links.ts';
+import { mathSyntax } from './math-syntax.ts';
 import { applyProps, parseMdx, prepareMdx, type MdxCheck } from './mdx.ts';
 import { text, walk, type MdNode, type Props } from './nodes.ts';
 
@@ -73,9 +74,12 @@ export interface IncludeContext {
   apis?: OpenApiFiles;
   /** The ids set by hand on the page, shared by every file it includes. */
   ids: Map<string, string>;
+  /** With the `math` setting, included files are read with math, as the page is. */
+  math?: boolean;
 }
 
 const mdParser = unified().use(remarkParse).use(remarkGfm);
+const mdMathParser = unified().use(remarkParse).use(remarkGfm).use(mathSyntax);
 
 /** The attributes `<include>` takes. `cwd` is Fumadocs' and is refused (see `#include`). */
 const ATTRIBUTES = new Set(['lang', 'meta']);
@@ -330,7 +334,8 @@ export class PageSources {
     }
     const { body, bodyLine } = withoutFrontmatter(raw);
     const included = { ...emptySource(file, mdx ? 'mdx' : 'md', body, bodyLine), end: body.length };
-    const tree = mdx ? parseMdx(this.#pageFor(included)) : (mdParser.parse(body) as unknown as MdNode);
+    const math = this.#context.math === true;
+    const tree = mdx ? parseMdx(this.#pageFor(included), { math }) : ((math ? mdMathParser : mdParser).parse(body) as unknown as MdNode);
     if (part) {
       // The section is looked for in what this page shows, once the page's values are in and
       // `<show>` has taken out what they hide: a section inside a `<show>` then keeps its condition,
