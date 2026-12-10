@@ -36,9 +36,10 @@ plainnib is released under the [MIT licence](https://github.com/thepixelme/plain
 - a preview picture for each page;
 - GitHub stars, edit links, and page history (from a community Fumadocs package);
 - a changelog page with GitHub releases as its source (from Fumadocs' changelog package);
-- a search endpoint for sites too large for one index file.
+- a search endpoint for sites too large for one index file;
+- page feedback with an optional comment.
 
-Ours, not Fumadocs': tab groups that are always remembered, marks taken out of the Markdown copies and search, the `Schema` and `McpTools` components and the `tools` command, API pages made in memory with one page per tag, a "Try it" panel with no proxy that saves nothing, the checks on heading ids, `_` files and the limits on what `<include>` reads, `@2x` images and zoom in a plain `<dialog>`, `slug` in the frontmatter, a JSON Schema in the settings whose fields reach agents, star counts read by the browser and off by default, history without email addresses, the changelog layout for any page with its RSS feed, saving releases to a file instead of fetching them at each build, and one search index shared by the browser, the MCP server and the endpoint, with the browser falling back to it.
+Ours, not Fumadocs': tab groups that are always remembered, marks taken out of the Markdown copies and search, the `Schema` and `McpTools` components and the `tools` command, API pages made in memory with one page per tag, a "Try it" panel with no proxy that saves nothing, the checks on heading ids, `_` files and the limits on what `<include>` reads, `@2x` images and zoom in a plain `<dialog>`, `slug` in the frontmatter, a JSON Schema in the settings whose fields reach agents, star counts read by the browser and off by default, history without email addresses, the changelog layout for any page with its RSS feed, saving releases to a file instead of fetching them at each build, and one search index shared by the browser, the MCP server and the endpoint, with the browser falling back to it, and feedback sent as plain JSON to the site's own address, or as a GitHub issue the reader submits.
 
 GitHub's alert syntax (`> [!NOTE]`) comes from GitHub, not Fumadocs.
 
