@@ -11,7 +11,7 @@ import {
   type TreeNode,
 } from '../content/tree.ts';
 import type { TocHeading } from '../markdown/render.ts';
-import { formatDay } from '../content/git.ts';
+import { formatDay, type FileHistory } from '../content/git.ts';
 import { esc } from '../util.ts';
 import { icons } from './icons.ts';
 import { socialTags } from './social.ts';
@@ -31,6 +31,8 @@ export interface PageView {
   actions?: NavLink[];
   /** The day the page was last committed, such as `2026-12-08`. */
   lastUpdated?: string;
+  /** With `"pageHistory": true`, the history of the page's file. Home pages don't show it. */
+  history?: FileHistory;
   /** The page's preview picture, from `previewPictures`. */
   image?: string;
   /** Where "Edit this page on GitHub" goes, with `"edit": true` in `github`. Home pages don't show it. */
@@ -109,6 +111,7 @@ export function renderPage(view: PageView): string {
     tocList ? `<details class="toc-inline"><summary>On this page</summary>${tocList}</details>` : '',
     `<div class="prose">${view.html}</div>`,
     editLink || lastUpdated ? `<div class="page-meta">${editLink}${lastUpdated}</div>` : '',
+    home ? '' : renderHistory(view),
     '</article>',
     home ? '' : renderPager(view),
     renderFooter(config),
@@ -336,6 +339,32 @@ function renderToc(toc: TocHeading[]): string {
     (heading) => `<li class="depth-${heading.depth}"><a href="#${esc(heading.id)}">${esc(heading.text)}</a></li>`,
   );
   return `<ul class="toc-list">${items.join('')}</ul>`;
+}
+
+/**
+ * "History" under the page, closed until opened: the people who changed its file, then its last
+ * changes, each linked to its commit on GitHub when `github` names the repository. Names and first
+ * lines come from git, so they are shown as text.
+ */
+function renderHistory({ config, history }: PageView): string {
+  if (!history || history.changes.length === 0) return '';
+  const repo = config.github?.repo;
+  const changes = history.changes.map((change) => {
+    // A change whose first line was empty, or only an email address, shows its short hash.
+    const text = esc(change.subject || change.hash.slice(0, 7));
+    const subject = repo
+      ? `<a class="history-subject" href="${esc(`https://github.com/${repo}/commit/${change.hash}`)}">${text}</a>`
+      : `<span class="history-subject">${text}</span>`;
+    const author = change.author ? ` <span class="history-author">by ${esc(change.author)}</span>` : '';
+    return `<li><time datetime="${esc(change.day)}">${esc(formatDay(change.day))}</time> ${subject}${author}</li>`;
+  });
+  const people = history.people.length ? `<p class="history-people">Changed by ${esc(listOf(history.people))}.</p>` : '';
+  return `<details class="page-history"><summary>History</summary>${people}<ol class="history-list">${changes.join('')}</ol></details>`;
+}
+
+/** `Ann, Bob and Cy`. */
+function listOf(names: string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
 function renderPager({ prev, next, urls }: PageView): string {

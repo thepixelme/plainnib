@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
 import { loadContent, sourceOf, type Page } from './content/load.ts';
-import { gitDates } from './content/git.ts';
+import { gitDates, gitHistory, type FileHistory } from './content/git.ts';
 import { editLinks } from './content/github.ts';
 import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, type TreeFolder } from './content/tree.ts';
 import { accentWarnings } from './theme/colour.ts';
@@ -92,7 +92,14 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const notes: string[] = [];
   warnings.push(...accentWarnings(config.accent));
   let dates = new Map<string, string>();
-  if (config.lastUpdated) {
+  let history = new Map<string, FileHistory>();
+  if (config.pageHistory) {
+    // One `git log` gives both: the history follows renames, and the dates stay as `gitDates` gives them.
+    const git = await gitHistory(root, config.lastUpdated);
+    if (config.lastUpdated) dates = git.dates;
+    history = git.history;
+    if (git.warning) warnings.push(git.warning);
+  } else if (config.lastUpdated) {
     const git = await gitDates(root);
     dates = git.dates;
     if (git.warning) warnings.push(git.warning);
@@ -163,6 +170,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         toc: rendered.toc,
         actions,
         lastUpdated,
+        // A page made from an OpenAPI file shows that file's history.
+        history: history.get(page.generated?.from ?? page.file),
         image: pictureOf(page),
         // A page made from an OpenAPI file links to that file.
         editUrl: editLink?.(page.generated?.from ?? page.file),

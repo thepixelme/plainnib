@@ -1,10 +1,39 @@
 import { execFile } from 'node:child_process';
+import { withoutControls } from '../util.ts';
 
 export interface GitDates {
   /** The day each file was last committed (`2026-12-08`, in UTC), by its path in the content folder. */
   dates: Map<string, string>;
   /** Why the dates may be missing or wrong. */
   warning?: string;
+}
+
+/** How many of a file's changes its page lists. */
+export const HISTORY_LENGTH = 10;
+
+/** One change to a file, for its page's history. */
+export interface Change {
+  /** The commit's full hash. */
+  hash: string;
+  /** The day it was committed (`2026-12-08`, in UTC), as "last updated" counts it. */
+  day: string;
+  /** The first line of its message, without anything shaped like an email address. */
+  subject: string;
+  /** Who wrote it, by name, as the repository's `.mailmap` gives it. `''` when nothing is left of the name. */
+  author: string;
+}
+
+/** A file's history, following it back through its old names. */
+export interface FileHistory {
+  /** Everyone who changed it, by name, the most recent first. */
+  people: string[];
+  /** Its newest changes, newest first: at most `HISTORY_LENGTH`. */
+  changes: Change[];
+}
+
+export interface GitHistory extends GitDates {
+  /** Each file's history, by its path in the content folder today. */
+  history: Map<string, FileHistory>;
 }
 
 function git(cwd: string, args: string[]): Promise<string> {
@@ -16,20 +45,44 @@ function git(cwd: string, args: string[]): Promise<string> {
   });
 }
 
+/** The settings that read git, so messages name the ones that are on. */
+interface GitUse {
+  lastUpdated: boolean;
+  pageHistory: boolean;
+}
+
+function noRepositoryWarning(use: GitUse): string {
+  if (!use.pageHistory) return '"lastUpdated" needs the content folder to be in a git repository, with git installed, so no dates are shown.';
+  if (!use.lastUpdated) return '"pageHistory" needs the content folder to be in a git repository, with git installed, so pages have no history.';
+  return '"lastUpdated" and "pageHistory" need the content folder to be in a git repository, with git installed, so pages have no dates or history.';
+}
+
+function shallowWarning(use: GitUse): string {
+  const wrong = !use.pageHistory
+    ? '"Last updated" dates can be wrong'
+    : !use.lastUpdated
+      ? 'page history can be cut short'
+      : '"Last updated" dates can be wrong and page history cut short';
+  return `this is a shallow clone, with only part of the git history, so ${wrong}. In GitHub Actions, set fetch-depth: 0 on actions/checkout.`;
+}
+
+/** Whether the repository holding `root` is a shallow clone. Throws without git, or outside a repository. */
+async function isShallow(root: string): Promise<boolean> {
+  return (await git(root, ['rev-parse', '--is-shallow-repository'])).trim() === 'true';
+}
+
 /**
  * Reads when each file in the content folder was last committed, with one `git log`. Files not
  * committed yet get no date. Without git, or outside a repository, it returns no dates and says why.
  */
 export async function gitDates(root: string): Promise<GitDates> {
+  const use = { lastUpdated: true, pageHistory: false };
   const dates = new Map<string, string>();
-  let shallow: string;
+  let shallow: boolean;
   try {
-    shallow = (await git(root, ['rev-parse', '--is-shallow-repository'])).trim();
+    shallow = await isShallow(root);
   } catch {
-    return {
-      dates,
-      warning: '"lastUpdated" needs the content folder to be in a git repository, with git installed, so no dates are shown.',
-    };
+    return { dates, warning: noRepositoryWarning(use) };
   }
   // `--relative` gives paths from the content folder; each commit starts with a NUL and its time.
   const log = await git(root, [
@@ -52,14 +105,110 @@ export async function gitDates(root: string): Promise<GitDates> {
       if (file && !dates.has(file)) dates.set(file, day);
     }
   }
-  return shallow === 'true'
-    ? {
-        dates,
-        warning:
-          'this is a shallow clone, with only part of the git history, so "Last updated" dates can be wrong. ' +
-          'In GitHub Actions, set fetch-depth: 0 on actions/checkout.',
+  return shallow ? { dates, warning: shallowWarning(use) } : { dates };
+}
+
+/** Separates the parts of a commit's line in the log. */
+const PART = '\x1f';
+
+/**
+ * Reads each file's history in the content folder for `"pageHistory"`, with one `git log` that
+ * follows renames, and the day each file was last committed, the same days `gitDates` gives: a
+ * rename still counts as a change. Of each commit it reads only the hash, the time, the author's
+ * name and the first line of the message: never an email address or the rest of the message,
+ * where `Co-authored-by:` lines sit. Without git, or outside a repository, it returns nothing and says why.
+ */
+export async function gitHistory(root: string, lastUpdated: boolean): Promise<GitHistory> {
+  const use = { lastUpdated, pageHistory: true };
+  const dates = new Map<string, string>();
+  const history = new Map<string, FileHistory>();
+  let shallow: boolean;
+  try {
+    shallow = await isShallow(root);
+  } catch {
+    return { dates, history, warning: noRepositoryWarning(use) };
+  }
+  // `-z` keeps file names as they are, and ends each name, status and commit with a NUL. A commit
+  // starts with its line of parts, then a line break and its first file's status; a commit with no
+  // files, such as a merge, has neither.
+  const log = await git(root, [
+    'log',
+    '-z',
+    '--no-show-signature',
+    '--relative',
+    '-M',
+    '--name-status',
+    `--format=format:%H${PART}%ct${PART}%aN${PART}%s`,
+    '--',
+    '.',
+  ]);
+  // Walking from the newest commit back, `owners` maps a path, as older commits name it, to the
+  // file's path today, or to null when the file that had it then is gone.
+  const owners = new Map<string, string | null>();
+  const ownerOf = (path: string) => (owners.has(path) ? (owners.get(path) ?? null) : path);
+  const tokens = log.split('\0');
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i++] ?? '';
+    if (token === '') continue;
+    const lineEnd = token.indexOf('\n');
+    const [hash = '', time = '', name = '', ...subject] = (lineEnd === -1 ? token : token.slice(0, lineEnd)).split(PART);
+    const seconds = Number(time);
+    if (!hash || !time || !Number.isFinite(seconds)) continue;
+    const day = new Date(seconds * 1000).toISOString().slice(0, 10);
+    const change: Change = { hash, day, subject: cleanText(subject.join(PART)), author: cleanText(name) };
+    const files: { status: string; from?: string; to: string }[] = [];
+    let status = lineEnd === -1 ? '' : token.slice(lineEnd + 1);
+    while (status) {
+      // A rename (R) or a copy (C) names the old path, then the new one.
+      const from = /^[RC]/.test(status) ? tokens[i++] : undefined;
+      const to = tokens[i++];
+      if (to) files.push({ status, from, to });
+      // An empty token ends the commit's files.
+      status = tokens[i++] ?? '';
+    }
+    const changed = new Set<string>();
+    for (const file of files) {
+      // Every path the commit names gets the day, as `gitDates` does, where a rename is a deletion
+      // and an addition. A copy leaves its old path as it was.
+      for (const path of file.status.startsWith('C') || !file.from ? [file.to] : [file.from, file.to]) {
+        if (!dates.has(path)) dates.set(path, day);
       }
-    : { dates };
+      const owner = ownerOf(file.to);
+      if (owner === null || changed.has(owner)) continue;
+      changed.add(owner);
+      let entry = history.get(owner);
+      if (!entry) history.set(owner, (entry = { people: [], changes: [] }));
+      if (entry.changes.length < HISTORY_LENGTH) entry.changes.push(change);
+      if (change.author && !entry.people.includes(change.author)) entry.people.push(change.author);
+    }
+    // Older commits name a renamed file by its old path. Its new path belonged to another file
+    // then, if any. Both steps look at `owners` as it was before this commit, so names swapped or
+    // passed along in one commit land on the right files.
+    const renames = files.filter((file) => file.status.startsWith('R') && file.from !== undefined);
+    const renamedTo = renames.map((file) => ownerOf(file.to));
+    for (const file of renames) owners.set(file.to, null);
+    renames.forEach((file, n) => owners.set(file.from as string, renamedTo[n] ?? null));
+  }
+  return shallow ? { dates, history, warning: shallowWarning(use) } : { dates, history };
+}
+
+/**
+ * A name or a commit's first line as it can be shown: control characters and anything shaped like
+ * an email address (a word with `@` inside and, after it, a dot and two letters, such as
+ * `<ann@example.com>`) taken out, and spaces tidied. `@name` and `package@1.2.0` stay. Each word
+ * is checked on its own, so the time taken grows only with the length of the text.
+ */
+export function cleanText(text: string): string {
+  return withoutControls(text)
+    .split(/\s+/)
+    .filter((word) => word !== '' && !looksLikeEmail(word))
+    .join(' ');
+}
+
+function looksLikeEmail(word: string): boolean {
+  const at = word.lastIndexOf('@');
+  return at > 0 && /\.\p{L}{2}/u.test(word.slice(at + 1));
 }
 
 /**

@@ -48,6 +48,11 @@ export interface SiteConfig {
   credit: boolean;
   /** Show when each page was last changed, from git. Default: false. */
   lastUpdated: boolean;
+  /**
+   * Show each page's history from git, under the page: who changed its file, and its last 10
+   * changes. Default: false, because it publishes names and commit messages.
+   */
+  pageHistory: boolean;
   /** Show "Copy Markdown" and the "Open in" links by each page's title. Default: true. */
   pageActions: boolean;
   /** Give every code block a button that copies its code. Default: true. */
@@ -109,7 +114,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
       throw new Error(`${CONFIG_FILE}: "${key}" must be a string.`);
     }
   }
-  for (const key of ['credit', 'lastUpdated', 'pageActions', 'codeCopy'] as const) {
+  for (const key of ['credit', 'lastUpdated', 'pageHistory', 'pageActions', 'codeCopy'] as const) {
     if (input[key] !== undefined && typeof input[key] !== 'boolean') {
       throw new Error(`${CONFIG_FILE}: "${key}" must be true or false.`);
     }
@@ -129,6 +134,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     links: readLinks(input.links, 'links'),
     credit: (input.credit as boolean | undefined) ?? true,
     lastUpdated: (input.lastUpdated as boolean | undefined) ?? false,
+    pageHistory: (input.pageHistory as boolean | undefined) ?? false,
     pageActions: (input.pageActions as boolean | undefined) ?? true,
     codeCopy: (input.codeCopy as boolean | undefined) ?? true,
     openapi: readOpenApi(input.openapi),
