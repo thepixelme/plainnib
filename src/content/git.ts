@@ -287,8 +287,22 @@ const MONTHS = [
   'December',
 ];
 
-/** `2026-12-08` as `8 December 2026`. */
-export function formatDay(day: string): string {
-  const [year, month, date] = day.split('-').map(Number);
-  return `${date} ${MONTHS[(month ?? 1) - 1]} ${year}`;
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * A day, such as `2026-12-08`, as a language writes it: `8 December 2026` in English (`en`),
+ * `8 tháng 12, 2026` in Vietnamese, `2026年12月8日` in Japanese. Other languages are written by
+ * `Intl.DateTimeFormat`, still by the UTC day; one it doesn't know is written in English.
+ */
+export function formatDay(day: string, language = 'en'): string {
+  const [year = 1970, month = 1, date = 1] = day.split('-').map(Number);
+  if (language !== 'en' && Intl.DateTimeFormat.supportedLocalesOf(language).length > 0) {
+    let format = dayFormats.get(language);
+    if (!format) {
+      format = new Intl.DateTimeFormat(language, { dateStyle: 'long', timeZone: 'UTC' });
+      dayFormats.set(language, format);
+    }
+    return format.format(Date.UTC(year, month - 1, date));
+  }
+  return `${date} ${MONTHS[month - 1]} ${year}`;
 }

@@ -1,5 +1,5 @@
 import type { NavLink, SiteConfig, SiteUrls } from '../config.ts';
-import { untranslatedNotice } from '../content/i18n.ts';
+import { languageName } from '../content/i18n.ts';
 import { DEFAULT_LANGUAGE, type Page } from '../content/load.ts';
 import {
   breadcrumbsOf,
@@ -16,6 +16,17 @@ import { formatDay, type FileHistory } from '../content/git.ts';
 import { esc } from '../util.ts';
 import { icons } from './icons.ts';
 import { socialTags } from './social.ts';
+import { ENGLISH, fill, fillHtml, listOf, SCRIPT_TEXT_ID, scriptText, type Text } from './text.ts';
+
+/** A page's version in one language, for the language menu and the links for search engines. */
+export interface LanguageVersion {
+  /** The language's code, such as `vi`. */
+  code: string;
+  /** Where the menu links: the page in that language, or that language's home page when the page isn't in it. */
+  path: string;
+  /** The page is written in that language: the original or a translation, not a copy shown untranslated. */
+  translated: boolean;
+}
 
 export interface PageView {
   config: SiteConfig;
@@ -44,6 +55,10 @@ export interface PageView {
   feed?: string;
   /** Adds the live-reload script used by `plainnib dev`. */
   dev?: boolean;
+  /** The strings in the page's language. Default: English. */
+  text?: Text;
+  /** With more than one language, the page in each, the default language first. */
+  languages?: LanguageVersion[];
 }
 
 export const THEME_KEY = 'plainnib-theme';
@@ -74,13 +89,28 @@ function homeOf({ config, urls, page }: PageView): string {
   return language && config.i18n && language !== config.i18n.defaultLanguage ? urls.pageHref(language) : urls.base;
 }
 
+/** The language the page's frame is in: its own, or the default language on the "not found" page. */
+function languageOf({ config, page }: PageView): string {
+  return page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE;
+}
+
+/**
+ * For a page shown in a language it isn't translated into, a `lang` attribute for its title and
+ * content, which are its original's. Nothing for other pages.
+ */
+function contentLang({ config, page }: PageView): string {
+  return page?.untranslated && config.i18n ? ` lang="${esc(config.i18n.defaultLanguage)}"` : '';
+}
+
 export function renderPage(view: PageView): string {
   const { config, urls, page, tree } = view;
-  const title = page ? page.title : 'Page not found';
+  const t = view.text ?? ENGLISH;
+  const title = page ? page.title : t['notFound.title'];
   const docTitle = page?.path === '' && title === config.title ? title : `${title} | ${config.title}`;
   const description = page ? page.description || config.description : '';
   const home = page?.layout === 'home';
   const logo = config.logo;
+  const strings = scriptText(t);
   const head = [
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -88,6 +118,7 @@ export function renderPage(view: PageView): string {
     description && `<meta name="description" content="${esc(description)}">`,
     config.credit && '<meta name="generator" content="plainnib">',
     page && config.url && `<link rel="canonical" href="${esc(urls.absolutePage(ownPath(page)))}">`,
+    ...alternateLinks(view),
     ...(page ? socialTags({ config, urls, page, title, description, image: view.image }) : []),
     page && `<link rel="alternate" type="text/markdown" href="${esc(urls.href(urls.markdownPath(ownPath(page))))}">`,
     view.feed && `<link rel="alternate" type="application/rss+xml" title="${esc(docTitle)}" href="${esc(view.feed)}">`,
@@ -101,43 +132,48 @@ export function renderPage(view: PageView): string {
     config.accent &&
       `<style>:root{--accent:light-dark(${config.accent.light},${config.accent.dark});--accent-soft:color-mix(in srgb,var(--accent) 14%,var(--bg))}</style>`,
     `<script>${headScript(config.banner?.id)}</script>`,
+    // The browser scripts' strings, when the page's language has its own.
+    strings && `<script type="application/json" id="${SCRIPT_TEXT_ID}">${strings}</script>`,
     `<script type="module" src="${esc(urls.href('_plainnib/app.js'))}"></script>`,
     view.tryIt && `<script type="module" src="${esc(urls.href('_plainnib/try-it.js'))}"></script>`,
   ];
 
   const tocList = home ? '' : renderToc(view.toc);
+  const languageMenu = renderLanguageMenu(view);
   const extras = [
     ...config.links.map((link) => `<li><a href="${esc(urls.link(link.href))}">${esc(link.text)}</a></li>`),
     config.github ? `<li><a href="${esc(config.github.href)}"${starsAttribute(config)}>GitHub</a></li>` : '',
+    // On phones the header's language menu moves into the menu, as the header's links do.
+    languageMenu ? `<li class="sidebar-languages">${languageMenu}</li>` : '',
   ].join('');
-  const editLink = !home && view.editUrl ? `<a class="edit-link" href="${esc(view.editUrl)}">${icons.edit}<span>Edit this page on GitHub</span></a>` : '';
+  const editLink = !home && view.editUrl ? `<a class="edit-link" href="${esc(view.editUrl)}">${icons.edit}<span>${esc(t['page.edit'])}</span></a>` : '';
   const lastUpdated = view.lastUpdated
-    ? `<p class="last-updated">Last updated <time datetime="${esc(view.lastUpdated)}">${esc(formatDay(view.lastUpdated))}</time></p>`
+    ? `<p class="last-updated">${fillHtml(t['page.lastUpdated'], { date: `<time datetime="${esc(view.lastUpdated)}">${esc(formatDay(view.lastUpdated, languageOf(view)))}</time>` })}</p>`
     : '';
   const body = [
-    '<a class="skip" href="#content">Skip to content</a>',
+    `<a class="skip" href="#content">${esc(t['header.skip'])}</a>`,
     renderBanner(view),
-    renderHeader(view),
+    renderHeader(view, languageMenu),
     `<div class="layout${home ? ' home' : ''}">`,
-    `<aside class="sidebar" id="sidebar"><nav aria-label="Pages">${renderSidebar(view)}`,
+    `<aside class="sidebar" id="sidebar"><nav aria-label="${esc(t['sidebar.label'])}">${renderSidebar(view)}`,
     extras ? `<ul class="sidebar-extra">${extras}</ul>` : '',
     '</nav></aside>',
     '<div class="backdrop" data-menu-close></div>',
     '<main id="content" class="content">',
     '<article>',
     home ? renderHero(view, title) : renderTitle(view, title),
-    tocList ? `<details class="toc-inline"><summary>On this page</summary>${tocList}</details>` : '',
-    `<div class="prose">${renderUntranslated(view)}${view.html}</div>`,
+    tocList ? `<details class="toc-inline"><summary>${esc(t['toc.title'])}</summary>${tocList}</details>` : '',
+    `<div class="prose"${contentLang(view)}>${renderUntranslated(view)}${view.html}</div>`,
     home ? '' : renderFeedback(view),
     editLink || lastUpdated ? `<div class="page-meta">${editLink}${lastUpdated}</div>` : '',
     home ? '' : renderHistory(view),
     '</article>',
     home ? '' : renderPager(view),
-    renderFooter(config),
+    renderFooter(config, t),
     '</main>',
-    `<aside class="toc" aria-label="On this page">${tocList ? `<p class="toc-title">On this page</p>${tocList}` : ''}</aside>`,
+    `<aside class="toc" aria-label="${esc(t['toc.title'])}">${tocList ? `<p class="toc-title">${esc(t['toc.title'])}</p>${tocList}` : ''}</aside>`,
     '</div>',
-    renderSearchDialog(tabsOf(tree), page ? tabOf(tree, page) : undefined),
+    renderSearchDialog(tabsOf(tree), page ? tabOf(tree, page) : undefined, t),
     view.dev ? `<script>new EventSource(${JSON.stringify(urls.href('_plainnib/live'))}).addEventListener("reload",()=>location.reload())</script>` : '',
   ];
 
@@ -152,16 +188,60 @@ export function renderPage(view: PageView): string {
   ].join('\n');
 }
 
-/** The notice at the top of a page shown in a language it isn't translated into, styled as a note. */
-function renderUntranslated({ config, page }: PageView): string {
+/**
+ * The notice at the top of a page shown in a language it isn't translated into, styled as a note.
+ * It is in the page's language, while the content after it is in the original's.
+ */
+function renderUntranslated(view: PageView): string {
+  const { config, page } = view;
   if (!page?.untranslated || !config.i18n) return '';
-  const text = untranslatedNotice(config.i18n, page.language);
-  return `<div class="callout callout-info untranslated" role="note"><span class="callout-icon">${icons.info}</span><div class="callout-content"><p>${esc(text)}</p></div></div>`;
+  const words = fill((view.text ?? ENGLISH)['page.untranslated'], {
+    language: languageName(config.i18n, page.language),
+    original: languageName(config.i18n, config.i18n.defaultLanguage),
+  });
+  return `<div class="callout callout-info untranslated" role="note" lang="${esc(page.language)}"><span class="callout-icon">${icons.info}</span><div class="callout-content"><p>${esc(words)}</p></div></div>`;
 }
 
 /** The body of the "not found" page. */
-export function notFoundHtml(urls: SiteUrls): string {
-  return `<p>There is no page at this address. <a href="${esc(urls.base)}">Go to the home page</a>, or search the docs.</p>`;
+export function notFoundHtml(urls: SiteUrls, text: Text = ENGLISH): string {
+  return `<p>${fillHtml(text['notFound.text'], { home: `<a href="${esc(urls.base)}">${esc(text['notFound.home'])}</a>` })}</p>`;
+}
+
+/**
+ * Links that tell search engines which pages are translations of this one, with the default
+ * language's as `x-default`, when the page is written in more than one language. A copy shown
+ * untranslated has none, and isn't one: its canonical link already points at its original.
+ */
+function alternateLinks({ config, urls, page, languages }: PageView): string[] {
+  if (!page || page.untranslated || !languages) return [];
+  const written = languages.filter((version) => version.translated);
+  if (written.length < 2) return [];
+  const link = (code: string, path: string) => `<link rel="alternate" hreflang="${esc(code)}" href="${esc(urls.absolutePage(path))}">`;
+  const original = written.find((version) => version.code === config.i18n?.defaultLanguage);
+  return [...written.map((version) => link(version.code, version.path)), ...(original ? [link('x-default', original.path)] : [])];
+}
+
+/**
+ * The language menu, with more than one language: plain links to this page in each language, in a
+ * `<details>` that opens without JavaScript. Each language is named in itself, and the current one
+ * is marked.
+ */
+function renderLanguageMenu(view: PageView): string {
+  const { config, urls, page, languages } = view;
+  if (!page || !languages || languages.length < 2) return '';
+  const t = view.text ?? ENGLISH;
+  const current = languageName(config.i18n, page.language);
+  const links = languages.map((version) => {
+    const here = version.code === page.language ? ' aria-current="page"' : '';
+    const code = esc(version.code);
+    return `<li><a href="${esc(urls.pageHref(version.path))}" hreflang="${code}" lang="${code}"${here}>${esc(languageName(config.i18n, version.code))}</a></li>`;
+  });
+  return [
+    '<details class="language-menu">',
+    `<summary aria-label="${esc(fill(t['language.menu'], { language: current }))}"><span>${icons.language}${esc(current)}</span></summary>`,
+    `<ul>${links.join('')}</ul>`,
+    '</details>',
+  ].join('');
 }
 
 function assetHref(value: string, urls: SiteUrls): string {
@@ -178,18 +258,18 @@ export const OPEN_IN = [
 ] as const;
 
 /** "Copy Markdown", which needs JavaScript and so starts hidden, and links that open the page in an AI app. */
-function renderPageActions({ config, urls, page }: PageView): string {
+function renderPageActions({ config, urls, page, text: t = ENGLISH }: PageView): string {
   if (!page || !config.pageActions) return '';
   const markdownPath = urls.markdownPath(ownPath(page));
   const actions = [
-    `<button type="button" class="page-action" data-copy-markdown="${esc(urls.href(markdownPath))}" hidden>${icons.copy}<span>Copy Markdown</span></button>`,
+    `<button type="button" class="page-action" data-copy-markdown="${esc(urls.href(markdownPath))}" hidden>${icons.copy}<span>${esc(t['page.copyMarkdown'])}</span></button>`,
   ];
   // An app can only read the page if it is on the web, so the links need the site's address.
   if (config.url) {
     const prompt = encodeURIComponent(`Read ${urls.absolute(markdownPath)} so I can ask you about it.`);
     for (const app of OPEN_IN) {
       actions.push(
-        `<a class="page-action" href="${esc(app.url.replace('%s', prompt))}" target="_blank" rel="noopener">${icons.external}<span>Open in ${app.name}</span></a>`,
+        `<a class="page-action" href="${esc(app.url.replace('%s', prompt))}" target="_blank" rel="noopener">${icons.external}<span>${esc(fill(t['page.openIn'], { app: app.name }))}</span></a>`,
       );
     }
   }
@@ -199,8 +279,9 @@ function renderPageActions({ config, urls, page }: PageView): string {
 function renderTitle(view: PageView, title: string): string {
   const { tree, page, urls } = view;
   const crumbs = page ? breadcrumbsOf(tree, page) : [];
+  const lang = contentLang(view);
   const trail = crumbs.length
-    ? `<nav class="breadcrumbs" aria-label="Breadcrumbs"><ol>${crumbs
+    ? `<nav class="breadcrumbs" aria-label="${esc((view.text ?? ENGLISH)['breadcrumbs.label'])}"><ol>${crumbs
         .map((folder) =>
           folder.index
             ? `<li><a href="${esc(urls.pageHref(folder.index.path))}">${esc(folder.title)}</a></li>`
@@ -210,37 +291,40 @@ function renderTitle(view: PageView, title: string): string {
     : '';
   return [
     trail,
-    `<h1>${esc(title)}</h1>`,
-    page?.description ? `<p class="lead">${esc(page.description)}</p>` : '',
+    `<h1${lang}>${esc(title)}</h1>`,
+    page?.description ? `<p class="lead"${lang}>${esc(page.description)}</p>` : '',
     renderPageActions(view),
   ].join('');
 }
 
-function renderHero({ page, actions }: PageView, title: string): string {
+function renderHero(view: PageView, title: string): string {
+  const { page, actions } = view;
+  const lang = contentLang(view);
   const buttons = (actions ?? []).map(
-    (action, i) => `<a class="button${i === 0 ? ' primary' : ''}" href="${esc(action.href)}">${esc(action.text)}</a>`,
+    (action, i) => `<a class="button${i === 0 ? ' primary' : ''}" href="${esc(action.href)}"${lang}>${esc(action.text)}</a>`,
   );
   return [
     '<header class="hero">',
-    `<h1>${esc(title)}</h1>`,
-    page?.description ? `<p class="lead">${esc(page.description)}</p>` : '',
+    `<h1${lang}>${esc(title)}</h1>`,
+    page?.description ? `<p class="lead"${lang}>${esc(page.description)}</p>` : '',
     buttons.length ? `<p class="hero-actions">${buttons.join('')}</p>` : '',
     '</header>',
   ].join('');
 }
 
-function renderBanner({ config, urls }: PageView): string {
+function renderBanner({ config, urls, text: t = ENGLISH }: PageView): string {
   const banner = config.banner;
   if (!banner) return '';
   const text = banner.href ? `<a href="${esc(urls.link(banner.href))}">${esc(banner.text)}</a>` : esc(banner.text);
   const close = banner.id
-    ? `<button type="button" class="icon-btn" data-banner-close aria-label="Close this message">${icons.close}</button>`
+    ? `<button type="button" class="icon-btn" data-banner-close aria-label="${esc(t['banner.close'])}">${icons.close}</button>`
     : '';
   return `<div class="banner"${banner.id ? ` data-banner="${esc(banner.id)}"` : ''}><p>${text}</p>${close}</div>`;
 }
 
-function renderHeader(view: PageView): string {
+function renderHeader(view: PageView, languageMenu: string): string {
   const { config, urls } = view;
+  const t = view.text ?? ENGLISH;
   const logo = config.logo;
   const logoHtml = !logo
     ? ''
@@ -248,21 +332,22 @@ function renderHeader(view: PageView): string {
       ? `<img src="${esc(assetHref(logo.light, urls))}" alt="">`
       : `<img class="logo-light" src="${esc(assetHref(logo.light, urls))}" alt=""><img class="logo-dark" src="${esc(assetHref(logo.dark, urls))}" alt="">`;
   const themeButton = (choice: 'light' | 'system' | 'dark', label: string, icon: string) =>
-    `<button type="button" data-theme-choice="${choice}" aria-pressed="false" aria-label="${label}" title="${label}">${icon}</button>`;
+    `<button type="button" data-theme-choice="${choice}" aria-pressed="false" aria-label="${esc(label)}" title="${esc(label)}">${icon}</button>`;
   return [
     '<header class="topbar">',
-    `<button class="icon-btn menu-btn" type="button" data-menu aria-controls="sidebar" aria-expanded="false" aria-label="Open the menu">${icons.menu}</button>`,
+    `<button class="icon-btn menu-btn" type="button" data-menu aria-controls="sidebar" aria-expanded="false" aria-label="${esc(t['menu.open'])}">${icons.menu}</button>`,
     `<a class="brand" href="${esc(homeOf(view))}">${logoHtml}<span>${esc(config.title)}</span></a>`,
     '<div class="topbar-end">',
     config.links.length
-      ? `<nav class="nav-links" aria-label="Links">${config.links.map((link) => `<a href="${esc(urls.link(link.href))}">${esc(link.text)}</a>`).join('')}</nav>`
+      ? `<nav class="nav-links" aria-label="${esc(t['header.links'])}">${config.links.map((link) => `<a href="${esc(urls.link(link.href))}">${esc(link.text)}</a>`).join('')}</nav>`
       : '',
-    `<button class="search-btn" type="button" data-search-open aria-label="Search">${icons.search}<span>Search</span><kbd data-search-key>Ctrl K</kbd></button>`,
+    `<button class="search-btn" type="button" data-search-open aria-label="${esc(t['search.button'])}">${icons.search}<span>${esc(t['search.button'])}</span><kbd data-search-key>Ctrl K</kbd></button>`,
     config.github ? `<a class="icon-btn github-link" href="${esc(config.github.href)}"${starsAttribute(config)}>GitHub</a>` : '',
-    '<div class="theme-switch" role="group" aria-label="Colour theme">',
-    themeButton('light', 'Light', icons.sun),
-    themeButton('system', 'Same as the system', icons.monitor),
-    themeButton('dark', 'Dark', icons.moon),
+    languageMenu,
+    `<div class="theme-switch" role="group" aria-label="${esc(t['theme.label'])}">`,
+    themeButton('light', t['theme.light'], icons.sun),
+    themeButton('system', t['theme.system'], icons.monitor),
+    themeButton('dark', t['theme.dark'], icons.moon),
     '</div>',
     '</div>',
     '</header>',
@@ -280,29 +365,31 @@ function starsAttribute(config: SiteConfig): string {
  */
 function renderSidebar(view: PageView): string {
   const { tree, page, urls } = view;
+  const newTab = (view.text ?? ENGLISH)['link.newTab'];
   const tab = page ? tabOf(tree, page) : undefined;
   if (tab) {
     const items = [
       tab.index ? `<li>${pageLink(tab.index, page, urls)}</li>` : '',
-      ...tab.children.map((node) => renderItem(node, page, urls)),
+      ...tab.children.map((node) => renderItem(node, page, urls, newTab)),
     ];
     return `${renderTabSwitcher(view, tab)}<ul>${items.join('')}</ul>`;
   }
   const items = tree.children.map((node) =>
-    node.type === 'folder' && node.tab ? `<li>${tabLink(node, urls, 'tab-link')}</li>` : renderItem(node, page, urls),
+    node.type === 'folder' && node.tab ? `<li>${tabLink(node, urls, 'tab-link')}</li>` : renderItem(node, page, urls, newTab),
   );
   return `<ul>${items.join('')}</ul>`;
 }
 
 function renderTabSwitcher(view: PageView, current: TreeFolder): string {
   const { tree, urls, config } = view;
+  const t = view.text ?? ENGLISH;
   const entries = tabsOf(tree).map((tab) => `<li>${tabLink(tab, urls, 'tab-entry', tab === current)}</li>`);
   entries.push(
-    `<li><a class="tab-entry" href="${esc(homeOf(view))}"><span class="tab-text">${esc(config.title)}<small>All other pages</small></span></a></li>`,
+    `<li><a class="tab-entry" href="${esc(homeOf(view))}"><span class="tab-text">${esc(config.title)}<small>${esc(t['sections.otherPages'])}</small></span></a></li>`,
   );
   return [
     '<details class="tab-switcher">',
-    `<summary aria-label="Switch section: ${esc(current.title)}"><span class="tab-current">${tabLabel(current, urls)}</span></summary>`,
+    `<summary aria-label="${esc(fill(t['sections.switch'], { section: current.title }))}"><span class="tab-current">${tabLabel(current, urls)}</span></summary>`,
     `<ul>${entries.join('')}</ul>`,
     '</details>',
   ].join('');
@@ -319,7 +406,8 @@ function tabLabel(tab: TreeFolder, urls: SiteUrls): string {
   return `${iconHtml(tab.icon, urls)}<span class="tab-text">${esc(tab.title)}${description}</span>`;
 }
 
-function renderItem(node: TreeNode, current: Page | undefined, urls: SiteUrls): string {
+/** A sidebar entry. `newTab` is read after a link that opens in a new tab. */
+function renderItem(node: TreeNode, current: Page | undefined, urls: SiteUrls, newTab: string): string {
   switch (node.type) {
     case 'page':
       return `<li>${pageLink(node.page, current, urls, node.page.title, node.icon)}</li>`;
@@ -332,7 +420,7 @@ function renderItem(node: TreeNode, current: Page | undefined, urls: SiteUrls): 
       const external = node.external
         ? ' target="_blank" rel="noopener"'
         : '';
-      const mark = node.external ? '<span class="ext-mark" aria-hidden="true">↗</span><span class="sr-only"> (opens in a new tab)</span>' : '';
+      const mark = node.external ? `<span class="ext-mark" aria-hidden="true">↗</span><span class="sr-only"> ${esc(newTab)}</span>` : '';
       return `<li><a href="${esc(href)}"${external}>${esc(node.title)}${mark}</a></li>`;
     }
     case 'folder': {
@@ -342,7 +430,7 @@ function renderItem(node: TreeNode, current: Page | undefined, urls: SiteUrls): 
       const label = node.index
         ? pageLink(node.index, current, urls, node.title, node.icon)
         : `<span>${iconHtml(node.icon, urls)}${esc(node.title)}</span>`;
-      const items = node.children.map((child) => renderItem(child, current, urls));
+      const items = node.children.map((child) => renderItem(child, current, urls, newTab));
       return `<li><details${open ? ' open' : ''}><summary>${label}</summary><ul>${items.join('')}</ul></details></li>`;
     }
   }
@@ -375,8 +463,11 @@ function renderToc(toc: TocHeading[]): string {
  * changes, each linked to its commit on GitHub when `github` names the repository. Names and first
  * lines come from git, so they are shown as text.
  */
-function renderHistory({ config, history }: PageView): string {
+function renderHistory(view: PageView): string {
+  const { config, history } = view;
   if (!history || history.changes.length === 0) return '';
+  const t = view.text ?? ENGLISH;
+  const language = languageOf(view);
   const repo = config.github?.repo;
   const changes = history.changes.map((change) => {
     // A change whose first line was empty, or only an email address, shows its short hash.
@@ -384,11 +475,13 @@ function renderHistory({ config, history }: PageView): string {
     const subject = repo
       ? `<a class="history-subject" href="${esc(`https://github.com/${repo}/commit/${change.hash}`)}">${text}</a>`
       : `<span class="history-subject">${text}</span>`;
-    const author = change.author ? ` <span class="history-author">by ${esc(change.author)}</span>` : '';
-    return `<li><time datetime="${esc(change.day)}">${esc(formatDay(change.day))}</time> ${subject}${author}</li>`;
+    const author = change.author ? ` <span class="history-author">${esc(fill(t['history.by'], { name: change.author }))}</span>` : '';
+    return `<li><time datetime="${esc(change.day)}">${esc(formatDay(change.day, language))}</time> ${subject}${author}</li>`;
   });
-  const people = history.people.length ? `<p class="history-people">Changed by ${esc(listOf(history.people))}.</p>` : '';
-  return `<details class="page-history"><summary>History</summary>${people}<ol class="history-list">${changes.join('')}</ol></details>`;
+  const people = history.people.length
+    ? `<p class="history-people">${esc(fill(t['history.people'], { names: listOf(history.people, language) }))}</p>`
+    : '';
+  return `<details class="page-history"><summary>${esc(t['history.title'])}</summary>${people}<ol class="history-list">${changes.join('')}</ol></details>`;
 }
 
 /** The longest comment the box takes when answers are posted to an address. assets/app.js cuts comments to the same. */
@@ -402,7 +495,7 @@ export const FEEDBACK_ISSUE_COMMENT_MAX = 500;
  * opens a new issue filled in with it. It needs the browser script, so it starts hidden, and the
  * script reads its settings from the data attributes. Pages with `feedback: false` have none.
  */
-function renderFeedback({ config, urls, page }: PageView): string {
+function renderFeedback({ config, urls, page, text: t = ENGLISH }: PageView): string {
   const feedback = config.feedback;
   if (!feedback || !page || page.feedback === false) return '';
   const github = 'repo' in feedback;
@@ -413,17 +506,17 @@ function renderFeedback({ config, urls, page }: PageView): string {
     `data-address="${esc(urls.absolutePage(page.path))}"`,
   ];
   const choice = (value: 'yes' | 'no', label: string) =>
-    `<button type="button" class="feedback-choice" data-helpful="${value}" aria-pressed="false">${label}</button>`;
+    `<button type="button" class="feedback-choice" data-helpful="${value}" aria-pressed="false">${esc(label)}</button>`;
   // On GitHub nothing is sent from the page: the link opens the issue form, which the reader submits.
   const send = github
-    ? `<a class="feedback-send" href="${esc(`https://github.com/${feedback.repo}/issues/new`)}" target="_blank" rel="noopener">Open an issue on GitHub<span class="sr-only"> (opens in a new tab)</span></a>`
-    : '<button type="submit" class="feedback-send">Send</button>';
-  const note = github ? '<p class="feedback-note">Your answer fills in a new issue. Nothing is sent until you submit it on GitHub.</p>' : '';
+    ? `<a class="feedback-send" href="${esc(`https://github.com/${feedback.repo}/issues/new`)}" target="_blank" rel="noopener">${esc(t['feedback.openIssue'])}<span class="sr-only"> ${esc(t['link.newTab'])}</span></a>`
+    : `<button type="submit" class="feedback-send">${esc(t['feedback.send'])}</button>`;
+  const note = github ? `<p class="feedback-note">${esc(t['feedback.issueNote'])}</p>` : '';
   return [
     `<form class="feedback" ${settings.join(' ')} hidden>`,
-    `<fieldset class="feedback-ask"><legend>Was this page helpful?</legend>${choice('yes', 'Yes')}${choice('no', 'No')}</fieldset>`,
+    `<fieldset class="feedback-ask"><legend>${esc(t['feedback.question'])}</legend>${choice('yes', t['feedback.yes'])}${choice('no', t['feedback.no'])}</fieldset>`,
     '<div class="feedback-more" hidden>',
-    `<label><span>Anything to add? <span class="feedback-optional">(optional)</span></span><textarea name="comment" rows="3" maxlength="${github ? FEEDBACK_ISSUE_COMMENT_MAX : FEEDBACK_COMMENT_MAX}"></textarea></label>`,
+    `<label><span>${esc(t['feedback.comment'])} <span class="feedback-optional">${esc(t['feedback.optional'])}</span></span><textarea name="comment" rows="3" maxlength="${github ? FEEDBACK_ISSUE_COMMENT_MAX : FEEDBACK_COMMENT_MAX}"></textarea></label>`,
     note,
     send,
     '</div>',
@@ -432,42 +525,42 @@ function renderFeedback({ config, urls, page }: PageView): string {
   ].join('');
 }
 
-/** `Ann, Bob and Cy`. */
-function listOf(names: string[]): string {
-  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-}
-
-function renderPager({ prev, next, urls }: PageView): string {
+function renderPager({ prev, next, urls, text: t = ENGLISH }: PageView): string {
   if (!prev && !next) return '';
   const link = (page: Page, rel: 'prev' | 'next', label: string) =>
-    `<a class="${rel}" rel="${rel}" href="${esc(urls.pageHref(page.path))}"><small>${label}</small>${esc(page.title)}</a>`;
-  return `<nav class="pager" aria-label="Previous and next pages">${prev ? link(prev, 'prev', 'Previous') : ''}${next ? link(next, 'next', 'Next') : ''}</nav>`;
+    `<a class="${rel}" rel="${rel}" href="${esc(urls.pageHref(page.path))}"><small>${esc(label)}</small>${esc(page.title)}</a>`;
+  const links = `${prev ? link(prev, 'prev', t['pager.previous']) : ''}${next ? link(next, 'next', t['pager.next']) : ''}`;
+  return `<nav class="pager" aria-label="${esc(t['pager.label'])}">${links}</nav>`;
 }
 
-function renderFooter(config: SiteConfig): string {
+function renderFooter(config: SiteConfig, t: Text): string {
   if (!config.credit) return '';
-  return '<footer class="footer">Built with <a href="https://github.com/thepixelme/plainnib">plainnib</a></footer>';
+  const credit = fillHtml(t['footer.credit'], {
+    product: '<a href="https://github.com/thepixelme/plainnib">plainnib</a>',
+  });
+  return `<footer class="footer">${credit}</footer>`;
 }
 
 /** The search dialog. With tabs, it has a filter button per tab, starting on the page's own tab. */
-function renderSearchDialog(tabs: TreeFolder[], current: TreeFolder | undefined): string {
+function renderSearchDialog(tabs: TreeFolder[], current: TreeFolder | undefined, t: Text): string {
   const filter = (section: string, label: string, pressed: boolean) =>
     `<button type="button" data-search-section="${esc(section)}" aria-pressed="${pressed}">${esc(label)}</button>`;
   const filters = tabs.length
-    ? `<div class="search-filters" role="group" aria-label="Search in">${[
-        filter('', 'All', !current),
+    ? `<div class="search-filters" role="group" aria-label="${esc(t['search.in'])}">${[
+        filter('', t['search.all'], !current),
         ...tabs.map((tab) => filter(tab.path, tab.title, tab === current)),
       ].join('')}</div>`
     : '';
+  const label = esc(t['search.label']);
   return [
-    '<dialog class="search" aria-label="Search the docs">',
+    `<dialog class="search" aria-label="${label}">`,
     '<div class="search-field">',
     icons.search,
-    '<input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list">',
-    '<button type="button" class="icon-btn" data-search-close aria-label="Close search"><kbd>Esc</kbd></button>',
+    `<input type="search" placeholder="${label}" aria-label="${label}" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list">`,
+    `<button type="button" class="icon-btn" data-search-close aria-label="${esc(t['search.close'])}"><kbd>Esc</kbd></button>`,
     '</div>',
     filters,
-    '<ul class="search-results" id="search-results" role="listbox" aria-label="Results"></ul>',
+    `<ul class="search-results" id="search-results" role="listbox" aria-label="${esc(t['search.results'])}"></ul>`,
     '<p class="search-empty" aria-live="polite"></p>',
     '</dialog>',
   ].join('');

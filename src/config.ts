@@ -85,8 +85,13 @@ export interface I18nSetting {
   languages: string[];
   /** `dot`: a translation sits beside its page, `install.vi.md` beside `install.md`. `dir`: each language has a folder, `vi/install.md`. Default: `dot`. */
   parser: 'dot' | 'dir';
-  /** Each language's name, such as `{"vi": "Tiếng Việt"}`. A language without one is called by its code. */
+  /** Each language's name, such as `{"vi": "Tiếng Việt"}`. A language without one is called by the name its language gives it, or else by its code. */
   names: Record<string, string>;
+  /**
+   * The words plainnib writes into pages, in each language: `{"vi": {"toc.title": "Trên trang này"}}`,
+   * or the path of a JSON or YAML file holding that, relative to the content folder. Checked at build time.
+   */
+  text?: string | Record<string, unknown>;
 }
 
 /**
@@ -376,12 +381,12 @@ function readSearch(value: unknown): SearchSetting {
   return { server: value.server === true };
 }
 
-const I18N_KEYS = ['defaultLanguage', 'languages', 'parser', 'names'];
+const I18N_KEYS = ['defaultLanguage', 'languages', 'parser', 'names', 'text'];
 const I18N_EXAMPLE = '{"defaultLanguage": "en", "languages": ["en", "vi"]}';
 
 /**
- * Reads `i18n`: the default language, every language as a code, the file layout, and the
- * languages' names. Codes become part of page addresses, so they are checked.
+ * Reads `i18n`: the default language, every language as a code, the file layout, the languages'
+ * names and the interface's strings. Codes become part of page addresses, so they are checked.
  */
 function readI18n(value: unknown): I18nSetting | undefined {
   if (value === undefined) return undefined;
@@ -435,7 +440,19 @@ function readI18n(value: unknown): I18nSetting | undefined {
       names[code] = name.trim();
     }
   }
-  return { defaultLanguage: fallback, languages: [...(languages as string[])], parser, names };
+  const setting: I18nSetting = { defaultLanguage: fallback, languages: [...(languages as string[])], parser, names };
+  // The strings themselves are read and checked at build time, from here or from the file named.
+  if (value.text !== undefined) {
+    if (typeof value.text === 'string' && value.text.trim() !== '') setting.text = value.text.trim();
+    else if (isObject(value.text)) setting.text = value.text;
+    else {
+      throw new Error(
+        `${CONFIG_FILE}: "i18n.text" must be the strings in each language, such as {"vi": {"toc.title": "Trên trang này"}}, ` +
+          'or the path of a JSON or YAML file in the content folder that holds them, such as "i18n/text.json".',
+      );
+    }
+  }
+  return setting;
 }
 
 const FEEDBACK_EXAMPLE ='{"url": "https://example.com/docs-feedback"} or {"github": true}';

@@ -8,6 +8,7 @@ import { unified } from 'unified';
 import type { Page } from '../content/load.ts';
 import type { OpenApiFiles } from '../openapi/site.ts';
 import type { DataFiles } from '../schema/files.ts';
+import { ENGLISH, type Text } from '../theme/text.ts';
 import { createSlugger, isScriptUrl } from '../util.ts';
 import { changelogTimeline } from './changelog.ts';
 import type { SourceEdit } from './headings.ts';
@@ -64,6 +65,14 @@ export interface RenderOptions {
   files?: DataFiles;
   /** Reads OpenAPI files, for `<APIOperation>` and the pages made from the `openapi` setting. */
   apis?: OpenApiFiles;
+  /**
+   * The language the page's words are in, for the words the page gets from plainnib, such as a
+   * callout's label or a changelog's dates. Default: English. A page shown in a language it isn't
+   * translated into is in its original's.
+   */
+  language?: string;
+  /** The strings in that language. Default: English. */
+  text?: Text;
 }
 
 /** How the Markdown copies are written out. */
@@ -97,6 +106,7 @@ export class MarkdownRenderer {
     options: RenderOptions = {},
   ): Promise<RenderedPage> {
     const mdx = page.format === 'mdx';
+    const strings = options.text ?? ENGLISH;
     const anchors: AnchorLink[] = [];
     const external: ExternalLink[] = [];
     /** Notes a link for the checks: outside links for `check`, `#` links for the anchor check. */
@@ -191,10 +201,10 @@ export class MarkdownRenderer {
 
     // An inline table of contents lists what the side one does, known once every heading has its id.
     for (const node of inlineTocs) node.data = { ...node.data, tocEntries: toc };
-    markAlerts(tree);
+    markAlerts(tree, strings);
     // Search reads the page as its Markdown copy has it: tabs labelled, titles on their own line.
     const copy = structuredClone(tree);
-    componentsToMarkdown(copy, (node) => this.#fragment(node));
+    componentsToMarkdown(copy, (node) => this.#fragment(node), strings);
     const sections = splitSections(copy);
     const body = mdx ? toMarkdown(copy as never, TO_MARKDOWN) : this.#copyOf(sources.root);
     // The title and lead are written as text, with any markup escaped: a made page's come from another file, such as an API's tag names.
@@ -203,19 +213,19 @@ export class MarkdownRenderer {
     const markdown = `${title}\n\n${lead}${body.trim()}\n`;
     // Images get their files' sizes, and load as they come near. The Markdown copy stays as written.
     sizeImages(tree, { files: options.files, warn, placeOf });
-    componentsToHtml(tree);
-    if (page.layout === 'changelog') changelogTimeline(tree);
+    componentsToHtml(tree, strings);
+    if (page.layout === 'changelog') changelogTimeline(tree, options.language);
 
     await this.#code.prepare(code.map((node) => node.data?.code?.lang ?? node.lang ?? ''));
     for (const node of code) {
       const block = node.data?.code ?? { lang: node.lang ?? '', code: node.value ?? '', lines: [] };
-      const html = await this.#code.toHtml(block, { copy: options.codeCopy !== false });
+      const html = await this.#code.toHtml(block, { copy: options.codeCopy !== false, copyLabel: strings['code.copy'] });
       node.type = 'html';
       node.value = html;
     }
 
     const hast = (await this.#html.run(tree as never)) as unknown as HastNode;
-    decorate(hast, ids);
+    decorate(hast, ids, strings['heading.link']);
     const html = this.#html.stringify(hast as never);
     const pageIds = new Set([...html.matchAll(/\sid="([^"]*)"/g)].map((match) => decodeEntities(match[1] ?? '')));
     return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt };
@@ -333,10 +343,10 @@ function splitSections(tree: MdNode): PageSection[] {
 }
 
 /**
- * Adds a link to each heading, wraps tables so they scroll sideways on narrow screens, and takes
- * out any `javascript:` address left, such as one a reference link got from its definition.
+ * Adds a link to each heading, labelled `linkLabel`, wraps tables so they scroll sideways on narrow
+ * screens, and takes out any `javascript:` address left, such as one a reference link got from its definition.
  */
-function decorate(tree: HastNode, ids: Set<string>): void {
+function decorate(tree: HastNode, ids: Set<string>, linkLabel: string): void {
   walk(tree, (node) => {
     for (const [key, value] of Object.entries(node.properties ?? {})) {
       const values = Array.isArray(value) ? value : [value];
@@ -357,7 +367,7 @@ function decorate(tree: HastNode, ids: Set<string>): void {
           {
             type: 'element',
             tagName: 'a',
-            properties: { className: ['anchor'], href: `#${id}`, ariaLabel: 'Link to this section' },
+            properties: { className: ['anchor'], href: `#${id}`, ariaLabel: linkLabel },
             children: [{ type: 'text', value: '#' }],
           },
         ];

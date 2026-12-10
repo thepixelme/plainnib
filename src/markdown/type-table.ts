@@ -1,3 +1,4 @@
+import { ENGLISH, type Text } from '../theme/text.ts';
 import { el, inlineCode, mdText, text, walk, type DataValue, type MdNode, type Position, type Props, type TypeField } from './nodes.ts';
 import { dedent, markdownBlocks } from './snippet.ts';
 
@@ -82,23 +83,25 @@ export function typeTableNode(
 }
 
 /** The first column's heading: "Field", unless the table was made with another. */
-function nameLabel(node: MdNode, copy: boolean): string {
+function nameLabel(node: MdNode, copy: boolean, strings: Text): string {
   const label = (copy ? node.data?.copyProps : node.data?.props)?.nameLabel;
-  return typeof label === 'string' ? label : 'Field';
+  return typeof label === 'string' ? label : strings['typeTable.field'];
 }
 
 /**
  * The table for the page: name, type and default in a row, and the description in a row of its
- * own underneath, so the table fits a phone. Each field is a `<tbody>` of its own.
+ * own underneath, so the table fits a phone. Each field is a `<tbody>` of its own. The headings
+ * and tags are in the page's language, from `strings`.
  */
-export function typeTableHtml(node: MdNode, convert: (nodes: MdNode[]) => MdNode[]): MdNode {
-  const head = el('thead', {}, [el('tr', {}, [nameLabel(node, false), 'Type', 'Default'].map((label) => el('th', { scope: 'col' }, [text(label)])))]);
+export function typeTableHtml(node: MdNode, convert: (nodes: MdNode[]) => MdNode[], strings: Text = ENGLISH): MdNode {
+  const labels = [nameLabel(node, false, strings), strings['typeTable.type'], strings['typeTable.default']];
+  const head = el('thead', {}, [el('tr', {}, labels.map((label) => el('th', { scope: 'col' }, [text(label)])))]);
   const fields = (node.children ?? []).map((item) => {
     const field = item.data?.typeField ?? { name: '', type: '', required: false, deprecated: false };
     const name = el('code', { className: ['type-name'] }, [text(field.name)]);
     const cell = [field.deprecated ? el('s', {}, [name]) : name];
-    if (field.required) cell.push(text(' '), el('span', { className: ['type-tag', 'type-tag-required'] }, [text('required')]));
-    if (field.deprecated) cell.push(text(' '), el('span', { className: ['type-tag', 'type-tag-deprecated'] }, [text('deprecated')]));
+    if (field.required) cell.push(text(' '), el('span', { className: ['type-tag', 'type-tag-required'] }, [text(strings['typeTable.required'])]));
+    if (field.deprecated) cell.push(text(' '), el('span', { className: ['type-tag', 'type-tag-deprecated'] }, [text(strings['typeTable.deprecated'])]));
     const description = convert(item.children ?? []);
     return el('tbody', { className: ['type-field'] }, [
       el('tr', {}, [
@@ -113,13 +116,14 @@ export function typeTableHtml(node: MdNode, convert: (nodes: MdNode[]) => MdNode
 }
 
 /** The table for the Markdown copy: Field, Type, Default and Description, one line per field. */
-export function typeTableMarkdown(node: MdNode, convert: (nodes: MdNode[]) => MdNode[]): MdNode[] {
+export function typeTableMarkdown(node: MdNode, convert: (nodes: MdNode[]) => MdNode[], strings: Text = ENGLISH): MdNode[] {
   const row = (cells: MdNode[][]): MdNode => ({ type: 'tableRow', children: cells.map((children) => ({ type: 'tableCell', children })) });
-  const rows = [row([[text(nameLabel(node, true))], [text('Type')], [text('Default')], [text('Description')]])];
+  const headings = [nameLabel(node, true, strings), strings['typeTable.type'], strings['typeTable.default'], strings['typeTable.description']];
+  const rows = [row(headings.map((heading) => [text(heading)]))];
   for (const item of node.children ?? []) {
     const field = item.data?.typeField;
     if (!field) continue;
-    const notes = [field.required ? 'required' : '', field.deprecated ? 'deprecated' : ''].filter(Boolean);
+    const notes = [field.required ? strings['typeTable.required'] : '', field.deprecated ? strings['typeTable.deprecated'] : ''].filter(Boolean);
     rows.push(
       row([
         [inlineCode(field.name), ...(notes.length > 0 ? [text(` (${notes.join(', ')})`)] : [])],

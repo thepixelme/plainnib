@@ -17,8 +17,9 @@ import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown
 import { addApiPages, OpenApiFiles } from './openapi/site.ts';
 import { DataFiles } from './schema/files.ts';
 import { buildSearchFile, type SearchDoc } from './search/index.ts';
-import { notFoundHtml, renderPage } from './theme/page.ts';
+import { notFoundHtml, renderPage, type LanguageVersion } from './theme/page.ts';
 import { previewPictures } from './theme/social.ts';
+import { readSiteText } from './theme/text.ts';
 import { ASSETS_DIR } from './util.ts';
 
 /** A file of the built site: either its contents, or the path of a file to copy. */
@@ -121,6 +122,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const languages = config.i18n ? new Languages(config.i18n) : undefined;
   const content = await loadContent(root, { ignore: options.ignore, frontmatter, i18n: languages });
   const warnings = content.warnings;
+  // The words plainnib writes into pages, in each language.
+  const textIn = readSiteText(config.i18n, dataFiles, (message) => warnings.push(message));
   const apis = new OpenApiFiles(dataFiles, config.openapi, (message) => warnings.push(message));
   // API pages are made before the sidebar, so they take their place in it like written pages.
   addApiPages(content, config.openapi, apis);
@@ -184,6 +187,20 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   };
   /** Each page's version in each language, by language and address without the prefix. */
   const versions = new Map(content.pages.map((page) => [`${page.language}\n${page.basePath}`, page]));
+  /**
+   * With more than one language, a page in each, for the language menu and the links for search
+   * engines: its version, or where it has none, such as a page written only in Vietnamese, the
+   * language's home page.
+   */
+  const languageVersions = (page: Page): LanguageVersion[] | undefined => {
+    if (!languages || languages.all.length < 2) return undefined;
+    return languages.all.flatMap((code): LanguageVersion[] => {
+      const version = versions.get(`${code}\n${page.basePath}`);
+      if (version) return [{ code, path: version.path, translated: !version.untranslated }];
+      const home = versions.get(`${code}\n`);
+      return home ? [{ code, path: home.path, translated: false }] : [];
+    });
+  };
   const idsByPath = new Map<string, Set<string>>();
   const languageTargets = new Map<string, LinkTargets>();
   /**
@@ -266,8 +283,11 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       const copy = page.untranslated === true;
       const pageTargets = targetsFor(page);
       const fromPage: string[] = [];
+      // A copy's content is its original's, so the words plainnib adds to it, such as a callout's label, are too.
+      const contentLanguage = copy && languages ? languages.default : page.language;
+      const renderOptions = { codeCopy: config.codeCopy, files: dataFiles, apis, language: contentLanguage, text: textIn(contentLanguage) };
       const rendered = await renderer
-        .render(page, pageTargets, (message) => fromPage.push(message), { codeCopy: config.codeCopy, files: dataFiles, apis })
+        .render(page, pageTargets, (message) => fromPage.push(message), renderOptions)
         .catch((error: unknown) => {
           // Quotes or lists inside each other thousands deep are more than the Markdown tools can follow.
           if (error instanceof RangeError) throw new Error(`${sourceOf(page)} is nested too deeply to build. Keep quotes and lists within a few dozen levels.`);
@@ -315,6 +335,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         tryIt: rendered.tryIt,
         feed: feed && urls.href(feed),
         dev: options.dev,
+        text: textIn(page.language),
+        languages: languageVersions(page),
       });
       generated(htmlPath(page), { data: html });
       // A copy has no feed, Markdown copy, search entries or place in the page lists of its own: they hold only real translations.
@@ -363,8 +385,10 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     warnings.push(`${anchor.where} links to #${anchor.fragment}, but ${which} has no heading or element with that id.`);
   }
 
+  // One "not found" page, in the default language.
+  const notFoundText = textIn(codes[0] ?? DEFAULT_LANGUAGE);
   generated('404.html', {
-    data: renderPage({ config, urls, tree, html: notFoundHtml(urls), toc: [], dev: options.dev }),
+    data: renderPage({ config, urls, tree, html: notFoundHtml(urls, notFoundText), toc: [], dev: options.dev, text: notFoundText }),
   });
   generated('.nojekyll', { data: '' });
   generated('_plainnib/style.css', { source: join(ASSETS_DIR, 'style.css') });

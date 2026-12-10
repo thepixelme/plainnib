@@ -329,7 +329,9 @@ class FakePage {
     assert.notEqual(start, -1, 'app.js has a function setupZoom');
     // A function at the top level of app.js ends at the first line that is only "}".
     const setupZoom = source.slice(start, source.indexOf('\n}\n', start) + 2);
-    new Function('root', 'document', 'ResizeObserver', 'Element', `${setupZoom}\nsetupZoom();`)(root, document, ResizeObserver, FakeElement);
+    // The page's words, in English here.
+    const t = (key: string) => ({ 'zoom.close': 'Close', 'zoom.image': 'Image' })[key] ?? key;
+    new Function('root', 'document', 'ResizeObserver', 'Element', 't', `${setupZoom}\nsetupZoom();`)(root, document, ResizeObserver, FakeElement, t);
     // Loaded, it is shown smaller than it is, so it can be zoomed.
     this.image.fire('load');
   }

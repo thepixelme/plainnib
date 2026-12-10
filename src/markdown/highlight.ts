@@ -15,6 +15,8 @@ const PLAIN = new Set(['', 'text', 'plaintext', 'txt', 'plain']);
 export interface CodeHtmlOptions {
   /** Adds the button that copies the code. It starts hidden; the browser script shows it. */
   copy?: boolean;
+  /** The copy button's label, in the page's language. Default: "Copy code". */
+  copyLabel?: string;
 }
 
 /** Highlights code at build time with Shiki, in a light and a dark theme at once. */
@@ -52,7 +54,7 @@ export class CodeHighlighter {
     const title = block.title ? `<figcaption class="code-title">${esc(block.title)}</figcaption>` : '';
     // The icon is drawn by the stylesheet, so pages with many blocks stay small.
     const copy = options.copy
-      ? '<button type="button" class="code-copy" data-code-copy hidden><span class="sr-only" aria-live="polite">Copy code</span></button>'
+      ? `<button type="button" class="code-copy" data-code-copy hidden><span class="sr-only" aria-live="polite">${esc(options.copyLabel ?? 'Copy code')}</span></button>`
       : '';
     return `<figure class="code-block">${title}${pre}${copy}</figure>`;
   }

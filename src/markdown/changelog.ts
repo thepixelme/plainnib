@@ -47,12 +47,13 @@ const END_MARK = '<!--end of changelog entry-->';
  * Puts each entry of a changelog page in a `<section>`: its date and version first, then its heading,
  * then what follows the heading in `.changelog-content`, then a comment that marks the entry's end
  * for the feed. Text before the first entry stays as it is. Run once every heading has its id.
+ * Dates are written as `language` writes them.
  */
-export function changelogTimeline(tree: MdNode): void {
+export function changelogTimeline(tree: MdNode, language = 'en'): void {
   const children: MdNode[] = [];
   let entry: { heading: MdNode; content: MdNode[] } | undefined;
   const close = () => {
-    if (entry) children.push(entrySection(entry.heading, entry.content));
+    if (entry) children.push(entrySection(entry.heading, entry.content, language));
     entry = undefined;
   };
   for (const node of tree.children ?? []) {
@@ -72,10 +73,10 @@ export function changelogTimeline(tree: MdNode): void {
   tree.children = children;
 }
 
-function entrySection(heading: MdNode, content: MdNode[]): MdNode {
+function entrySection(heading: MdNode, content: MdNode[], language: string): MdNode {
   const { version, date } = readEntryHeading(mdText(heading));
   const meta = [
-    ...(date ? [el('time', { dateTime: date }, [text(formatDay(date))])] : []),
+    ...(date ? [el('time', { dateTime: date }, [text(formatDay(date, language))])] : []),
     ...(version ? [el('span', { className: ['changelog-version'] }, [text(version)])] : []),
   ];
   return el(

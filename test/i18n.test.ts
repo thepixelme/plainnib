@@ -41,7 +41,9 @@ const text = (build: SiteBuild, path: string) => {
 };
 const pagesOf = (build: SiteBuild) => (JSON.parse(text(build, '_plainnib/pages.json')) as PagesFile).pages;
 /** The page's own content, between the title and the end of the article. */
-const prose = (html: string) => /<div class="prose">([^]*?)<\/article>/.exec(html)?.[1] ?? '';
+const prose = (html: string) => /<div class="prose"[^>]*>([^]*?)<\/article>/.exec(html)?.[1] ?? '';
+/** The build's warnings, less the one for each language when the site gives no strings in it. */
+const warningsOf = (build: SiteBuild) => build.warnings.filter((warning) => !warning.startsWith('plainnib.json: "i18n" has no "text"'));
 const links = (html: string) => [...prose(html).matchAll(/<a href="([^"]*)"/g)].map((match) => match[1]);
 const head = (html: string, pattern: RegExp) => pattern.exec(html)?.[1];
 
@@ -94,7 +96,7 @@ test('the i18n setting is read, with "dot" and no names unless given', async () 
 test('a wrong i18n setting stops the build, saying what to write', async () => {
   const cases: [unknown, string][] = [
     ['en', '"i18n" must be an object, such as {"defaultLanguage": "en", "languages": ["en", "vi"]}.'],
-    [{ ...I18N, text: 'i18n/text.json' }, '"i18n" has "text", which isn\'t one of its settings: "defaultLanguage", "languages", "parser", "names".'],
+    [{ ...I18N, fallback: 'en' }, '"i18n" has "fallback", which isn\'t one of its settings: "defaultLanguage", "languages", "parser", "names", "text".'],
     [{ defaultLanguage: 'en', languages: [] }, '"i18n.languages" must be a list of language codes, the default language\'s included, such as ["en", "vi"].'],
     [
       { defaultLanguage: 'en', languages: ['en', 'VI'] },
@@ -125,8 +127,8 @@ test('a wrong i18n setting stops the build, saying what to write', async () => {
 // ---- Both layouts -------------------------------------------------------------------------------
 
 for (const [layout, build] of [['dot', () => dot], ['dir', () => dir]] as const) {
-  test(`${layout}: both fixtures build without a warning`, () => {
-    assert.deepEqual(build().warnings, []);
+  test(`${layout}: both fixtures build with one warning, for the string missing on purpose from the Japanese strings`, () => {
+    assert.deepEqual(build().warnings, ['i18n/text.json: "ja" has no string for "feedback.thanks", so it is shown in English.']);
   });
 
   test(`${layout}: the default language has no prefix, the others have their code, and translations take the original's address`, () => {
@@ -161,7 +163,8 @@ for (const [layout, build] of [['dot', () => dot], ['dir', () => dir]] as const)
     const vi = text(build(), 'vi/guides/installing/index.html');
     assert.match(vi, /<html lang="vi"/);
     assert.match(vi, /<a class="brand" href="\/docs\/vi\/">/);
-    const sidebar = /<nav aria-label="Pages">([^]*?)<\/nav>/.exec(vi)?.[1] ?? '';
+    // The sidebar's pages, before the links and the language menu kept for phones.
+    const sidebar = /<nav aria-label="Các trang">([^]*?)(?:<ul class="sidebar-extra">|<\/nav>)/.exec(vi)?.[1] ?? '';
     assert.deepEqual([...sidebar.matchAll(/href="([^"]*)"/g)].map((match) => match[1]), [
       '/docs/vi/',
       '/docs/vi/about/',
@@ -180,14 +183,17 @@ for (const [layout, build] of [['dot', () => dot], ['dir', () => dir]] as const)
 
   test(`${layout}: a page not yet translated shows the original with a notice, and points search engines at the original`, () => {
     const setup = text(build(), 'vi/guides/setup/index.html');
-    assert.match(prose(setup), /^<div class="callout callout-info untranslated" role="note">.*<p>This page hasn&#39;t been translated into Tiếng Việt yet, so it shows the English version\.<\/p>/);
+    // The notice is in the page's language; the content after it is in the original's.
+    assert.match(setup, /<div class="prose" lang="en"><div class="callout callout-info untranslated" role="note" lang="vi">/);
+    assert.match(prose(setup), /<p>Trang này chưa được dịch sang Tiếng Việt, nên đang hiển thị bản English\.<\/p>/);
     assert.match(prose(setup), /<p>Go back to <a href=/);
+    assert.match(setup, /<h1 lang="en">Setup<\/h1>/);
     assert.equal(head(setup, /<link rel="canonical" href="([^"]*)">/), 'https://example.com/docs/guides/setup/');
     assert.equal(head(setup, /<meta property="og:url" content="([^"]*)">/), 'https://example.com/docs/guides/setup/');
     assert.equal(head(setup, /<link rel="alternate" type="text\/markdown" href="([^"]*)">/), '/docs/guides/setup.md');
     assert.equal(head(setup, /data-copy-markdown="([^"]*)"/), '/docs/guides/setup.md');
-    // A language without a name in "names" is called by its code. The home page has a copy too.
-    assert.match(prose(text(build(), 'ja/index.html')), /translated into ja yet, so it shows the English version/);
+    // A language without a name in "names" is called by its own name for itself. The home page has a copy too.
+    assert.match(prose(text(build(), 'ja/index.html')), /<p>このページはまだ日本語に翻訳されていないため、English版を表示しています。<\/p>/);
     assert.equal(head(text(build(), 'ja/index.html'), /<link rel="canonical" href="([^"]*)">/), 'https://example.com/docs/');
     // A translation is its own page.
     const install = text(build(), 'vi/guides/installing/index.html');
@@ -320,7 +326,7 @@ test('dir: two files served at one address stop the build', () =>
 test('dir: a _meta.json outside the language folders is ignored, with a warning', async () => {
   const folder = await writeSite({ 'en/index.md': '# Home\n', '_meta.json': '{"pages": ["index"]}' }, DIR_I18N);
   const site = await buildSite(folder, { renderer });
-  assert.deepEqual(site.warnings, [
+  assert.deepEqual(warningsOf(site), [
     '_meta.json isn\'t in a language\'s folder, so it is ignored. With "parser": "dir" in the "i18n" setting, each language\'s _meta.json files go in its folder, such as en/_meta.json.',
   ]);
 });
@@ -369,13 +375,14 @@ test('API pages are shown untranslated in each language, and can be translated',
     'api/orders.vi.md': '# Đơn hàng\n',
   });
   const site = await buildSite(folder, { renderer });
-  assert.deepEqual(site.warnings, []);
+  assert.deepEqual(warningsOf(site), []);
   assert.deepEqual(pagesOf(site).map((page) => `${page.language} /${page.path}`), ['en /', 'en /api', 'en /api/orders', 'vi /vi/api/orders']);
   for (const path of ['vi/api', 'ja/api', 'ja/api/orders']) assert.ok(site.files.has(`${path}/index.html`), path);
   // The overview's links go to each language's pages; in a copy, a `#` part the translation lacks goes to the original.
   assert.deepEqual(links(text(site, 'vi/api/index.html')).filter((href) => href.includes('orders')), ['/vi/api/orders/', '/api/orders/#get-orders']);
   assert.deepEqual(links(text(site, 'ja/api/index.html')).filter((href) => href.includes('orders')), ['/ja/api/orders/', '/ja/api/orders/#get-orders']);
-  assert.match(prose(text(site, 'ja/api/orders/index.html')), /translated into ja yet/);
+  // Without strings in Japanese, the notice is in English, and names the language as Japanese does.
+  assert.match(prose(text(site, 'ja/api/orders/index.html')), /translated into 日本語 yet/);
 });
 
 test('dir: API pages are made in the default language\'s folder', async () => {
