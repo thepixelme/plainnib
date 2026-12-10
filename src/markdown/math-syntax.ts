@@ -391,11 +391,34 @@ const exit: Record<string, Handle> = {
   },
   lgMathText(token) {
     const [node, reading] = current(this);
-    node.value = reading.line;
+    // In an image's description, which becomes its alt text, math stays as written, dollar signs and all.
+    node.value = inImageLabel(this.stack) ? this.sliceSerialize(token) : reading.line;
     readings.delete(node);
     this.exit(token);
   },
 };
+
+/**
+ * Whether a node being read is inside an image's description: remark reads the description as a
+ * `fragment` under the image, and makes the alt text from the fragment's text.
+ */
+function inImageLabel(stack: MdNode[]): boolean {
+  return stack.some((node, i) => node.type === 'fragment' && stack[i - 1]?.type === 'image');
+}
+
+/**
+ * In a table, `\|` is how a cell holds a `|`, and GFM takes the backslash away in code; inside
+ * math too, so `$\|x\|$` in a cell is `|x|`. `\\` stays as it is: `\\|` would end the cell.
+ */
+function pipesInTables(tree: MdNode): void {
+  const visit = (node: MdNode, inTable: boolean) => {
+    if (inTable && node.type === 'lgInlineMath' && node.value) {
+      node.value = node.value.replace(/\\[\\|]/g, (pair) => (pair === '\\|' ? '|' : pair));
+    }
+    for (const child of node.children ?? []) visit(child, inTable || node.type === 'tableCell');
+  };
+  visit(tree, false);
+}
 
 /** A paragraph holding only `$$…$$` becomes a block, written in the line. */
 function blocksFromParagraphs(tree: MdNode): void {
@@ -419,14 +442,18 @@ function blocksFromParagraphs(tree: MdNode): void {
 export function mathSyntax(this: unknown): void {
   const data = (this as { data(): Record<string, unknown[] | undefined> }).data();
   (data.micromarkExtensions ??= []).push({ text: { [DOLLAR]: mathText }, flow: { [DOLLAR]: mathFlow } });
-  (data.fromMarkdownExtensions ??= []).push({ enter, exit, transforms: [blocksFromParagraphs] });
+  (data.fromMarkdownExtensions ??= []).push({ enter, exit, transforms: [pipesInTables, blocksFromParagraphs] });
 }
 
-/** Writes math back as it was written, for an `.mdx` page's Markdown copy. */
-export const mathToMarkdown: Record<string, (node: MdNode) => string> = {
-  lgInlineMath(node) {
+/**
+ * Writes math back as it was written, for an `.mdx` page's Markdown copy. In a table, a `|` is
+ * written `\|`, as the cell is read.
+ */
+export const mathToMarkdown: Record<string, (node: MdNode, parent?: unknown, state?: { stack: string[] }) => string> = {
+  lgInlineMath(node, _parent, state) {
     const dollars = '$'.repeat(node.data?.math?.dollars || 1);
-    return `${dollars}${node.value ?? ''}${dollars}`;
+    const tex = state?.stack.includes('tableCell') ? (node.value ?? '').replaceAll('|', '\\|') : (node.value ?? '');
+    return `${dollars}${tex}${dollars}`;
   },
   lgMath(node) {
     const math = node.data?.math;

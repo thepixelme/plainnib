@@ -4,3 +4,8 @@
   overflow-x: auto;
   overflow-y: hidden;
 }
+
+/* Math fonts draw their letters smaller than the text fonts around them, so formulas are drawn a little larger. */
+math {
+  font-size: 1.15em;
+}

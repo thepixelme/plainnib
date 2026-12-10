@@ -15,7 +15,7 @@ import { buildFeed, feedPath } from './feed/rss.ts';
 import { llmsFiles, type LlmsPage } from './llms/index.ts';
 import { changelogEntries } from './markdown/changelog.ts';
 import { resolveLink, type LinkTargets } from './markdown/links.ts';
-import { loadMath, MATH_CSS } from './markdown/math.ts';
+import { drawTitles, loadMath, MATH_CSS } from './markdown/math.ts';
 import { loadMermaid } from './markdown/mermaid.ts';
 import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown/render.ts';
 import { addApiPages, OpenApiFiles } from './openapi/site.ts';
@@ -364,6 +364,9 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const pageWarnings = new Set<string>();
   let hasMath = false;
   let hasMermaid = false;
+  // Math in titles is drawn in the pages' headings, the sidebar, the breadcrumbs and the pager.
+  const titles = ordered.filter((page) => !page.untranslated).map((page) => ({ title: page.title, where: sourceOf(page) }));
+  const titleMath = math ? await drawTitles(titles, math, (message) => warnings.push(message)) : undefined;
   // Copies of untranslated pages come last, so a link in one can check the ids of the translations it goes to.
   const renderOrder = [...ordered.filter((page) => !page.untranslated), ...ordered.filter((page) => page.untranslated)];
   try {
@@ -426,6 +429,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         next: position !== -1 ? inSidebar[position + 1] : undefined,
         tryIt: rendered.tryIt,
         math: rendered.math,
+        titleHtml: titleMath && ((title) => titleMath.get(title)),
         mermaid: rendered.mermaid,
         feed: feed && urls.href(feed),
         dev: options.dev,
@@ -507,7 +511,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   generated('_plainnib/try-it.js', { source: join(ASSETS_DIR, 'try-it.js') });
   generated('_plainnib/minisearch.js', { source: MINISEARCH_FILE });
   // Math's stylesheet, once, when a page has math.
-  if (math && hasMath) generated(MATH_CSS, { data: math.css });
+  if (math && (hasMath || (titleMath?.size ?? 0) > 0)) generated(MATH_CSS, { data: math.css });
   // Our diagram script and Mermaid's files, once, when a page has a diagram.
   for (const file of mermaid && hasMermaid ? mermaid.files : []) generated(file.path, { source: file.source });
   if (social) {

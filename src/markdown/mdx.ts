@@ -862,7 +862,9 @@ export function componentsToHtml(tree: MdNode, strings: Text = ENGLISH): void {
       case 'InlineTOC': {
         const items = nestToc(node.data?.tocEntries ?? []);
         if (items.length === 0) return raw('');
-        const item = (entry: TocHeading, under: MdNode[] = []) => el('li', {}, [el('a', { href: `#${entry.id}` }, [text(entry.text)]), ...under]);
+        // A heading's drawn math is drawn here too.
+        const words = (entry: TocHeading): MdNode => (entry.html === undefined ? text(entry.text) : { type: 'html', value: entry.html });
+        const item = (entry: TocHeading, under: MdNode[] = []) => el('li', {}, [el('a', { href: `#${entry.id}` }, [words(entry)]), ...under]);
         // A <details> list, open to start with, that works without JavaScript.
         return el('details', { className: ['inline-toc'], open: true }, [
           el('summary', {}, [text(mdText(node) || strings['toc.title'])]),

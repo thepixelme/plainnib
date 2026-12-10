@@ -57,6 +57,11 @@ export interface PageView {
   tryIt?: boolean;
   /** The page has math, so it loads the math stylesheet. */
   math?: boolean;
+  /**
+   * With math, a title's HTML with its math drawn, for titles that have some, for the page's
+   * heading, the sidebar, the breadcrumbs and the pager. A page showing one loads the math stylesheet.
+   */
+  titleHtml?: (title: string) => string | undefined;
   /** The page has a Mermaid diagram, so it loads the script that draws it, and its stylesheet. */
   mermaid?: boolean;
   /** A changelog page's RSS feed, linked from its head. */
@@ -119,6 +124,17 @@ export function renderPage(view: PageView): string {
   const home = page?.layout === 'home';
   const logo = config.logo;
   const strings = scriptText(t);
+  // Titles with math drawn are shown in these, and the page then loads the math stylesheet.
+  let titleMath = false;
+  const show: ShowTitle = (text) => {
+    const html = view.titleHtml?.(text);
+    if (html === undefined) return esc(text);
+    titleMath = true;
+    return html;
+  };
+  const heading = home ? renderHero(view, title, show) : renderTitle(view, title, show);
+  const sidebar = renderSidebar(view, show);
+  const pager = home ? '' : renderPager(view, show);
   const head = [
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -137,7 +153,7 @@ export function renderPage(view: PageView): string {
         `<link rel="icon" href="${esc(assetHref(logo.dark, urls))}" media="(prefers-color-scheme: dark)">`,
     `<link rel="stylesheet" href="${esc(urls.href('_plainnib/style.css'))}">`,
     view.tryIt && `<link rel="stylesheet" href="${esc(urls.href('_plainnib/try-it.css'))}">`,
-    view.math && `<link rel="stylesheet" href="${esc(urls.href(MATH_CSS))}">`,
+    (view.math || titleMath) && `<link rel="stylesheet" href="${esc(urls.href(MATH_CSS))}">`,
     view.mermaid && `<link rel="stylesheet" href="${esc(urls.href(MERMAID_CSS))}">`,
     config.accent &&
       `<style>:root{--accent:light-dark(${config.accent.light},${config.accent.dark});--accent-soft:color-mix(in srgb,var(--accent) 14%,var(--bg))}</style>`,
@@ -166,20 +182,20 @@ export function renderPage(view: PageView): string {
     renderBanner(view),
     renderHeader(view, languageMenu),
     `<div class="layout${home ? ' home' : ''}">`,
-    `<aside class="sidebar" id="sidebar"><nav aria-label="${esc(t['sidebar.label'])}">${renderSidebar(view)}`,
+    `<aside class="sidebar" id="sidebar"><nav aria-label="${esc(t['sidebar.label'])}">${sidebar}`,
     extras ? `<ul class="sidebar-extra">${extras}</ul>` : '',
     '</nav></aside>',
     '<div class="backdrop" data-menu-close></div>',
     '<main id="content" class="content">',
     '<article>',
-    home ? renderHero(view, title) : renderTitle(view, title),
+    heading,
     tocList ? `<details class="toc-inline"><summary>${esc(t['toc.title'])}</summary>${tocList}</details>` : '',
     `<div class="prose"${contentLang(view)}>${renderUntranslated(view)}${view.html}</div>`,
     home ? '' : renderFeedback(view),
     editLink || lastUpdated ? `<div class="page-meta">${editLink}${lastUpdated}</div>` : '',
     home ? '' : renderHistory(view),
     '</article>',
-    home ? '' : renderPager(view),
+    pager,
     renderFooter(config, t),
     '</main>',
     `<aside class="toc" aria-label="${esc(t['toc.title'])}">${tocList ? `<p class="toc-title">${esc(t['toc.title'])}</p>${tocList}` : ''}</aside>`,
@@ -287,7 +303,10 @@ function renderPageActions({ config, urls, page, text: t = ENGLISH }: PageView):
   return `<div class="page-actions">${actions.join('')}</div>`;
 }
 
-function renderTitle(view: PageView, title: string): string {
+/** Writes a title as HTML: with its math drawn, when it has some, or as text. */
+type ShowTitle = (title: string) => string;
+
+function renderTitle(view: PageView, title: string, show: ShowTitle): string {
   const { tree, page, urls } = view;
   const crumbs = page ? breadcrumbsOf(tree, page) : [];
   const lang = contentLang(view);
@@ -295,20 +314,20 @@ function renderTitle(view: PageView, title: string): string {
     ? `<nav class="breadcrumbs" aria-label="${esc((view.text ?? ENGLISH)['breadcrumbs.label'])}"><ol>${crumbs
         .map((folder) =>
           folder.index
-            ? `<li><a href="${esc(urls.pageHref(folder.index.path))}">${esc(folder.title)}</a></li>`
-            : `<li><span>${esc(folder.title)}</span></li>`,
+            ? `<li><a href="${esc(urls.pageHref(folder.index.path))}">${show(folder.title)}</a></li>`
+            : `<li><span>${show(folder.title)}</span></li>`,
         )
         .join('')}</ol></nav>`
     : '';
   return [
     trail,
-    `<h1${lang}>${esc(title)}</h1>`,
+    `<h1${lang}>${show(title)}</h1>`,
     page?.description ? `<p class="lead"${lang}>${esc(page.description)}</p>` : '',
     renderPageActions(view),
   ].join('');
 }
 
-function renderHero(view: PageView, title: string): string {
+function renderHero(view: PageView, title: string, show: ShowTitle): string {
   const { page, actions } = view;
   const lang = contentLang(view);
   const buttons = (actions ?? []).map(
@@ -316,7 +335,7 @@ function renderHero(view: PageView, title: string): string {
   );
   return [
     '<header class="hero">',
-    `<h1${lang}>${esc(title)}</h1>`,
+    `<h1${lang}>${show(title)}</h1>`,
     page?.description ? `<p class="lead"${lang}>${esc(page.description)}</p>` : '',
     buttons.length ? `<p class="hero-actions">${buttons.join('')}</p>` : '',
     '</header>',
@@ -374,19 +393,19 @@ function starsAttribute(config: SiteConfig): string {
  * Inside a tab, the sidebar shows that tab's pages under a switcher. Elsewhere it shows the
  * top-level pages and folders, with one link for each tab.
  */
-function renderSidebar(view: PageView): string {
+function renderSidebar(view: PageView, show: ShowTitle): string {
   const { tree, page, urls } = view;
   const newTab = (view.text ?? ENGLISH)['link.newTab'];
   const tab = page ? tabOf(tree, page) : undefined;
   if (tab) {
     const items = [
-      tab.index ? `<li>${pageLink(tab.index, page, urls)}</li>` : '',
-      ...tab.children.map((node) => renderItem(node, page, urls, newTab)),
+      tab.index ? `<li>${pageLink(tab.index, page, urls, show)}</li>` : '',
+      ...tab.children.map((node) => renderItem(node, page, urls, newTab, show)),
     ];
     return `${renderTabSwitcher(view, tab)}<ul>${items.join('')}</ul>`;
   }
   const items = tree.children.map((node) =>
-    node.type === 'folder' && node.tab ? `<li>${tabLink(node, urls, 'tab-link')}</li>` : renderItem(node, page, urls, newTab),
+    node.type === 'folder' && node.tab ? `<li>${tabLink(node, urls, 'tab-link')}</li>` : renderItem(node, page, urls, newTab, show),
   );
   return `<ul>${items.join('')}</ul>`;
 }
@@ -418,10 +437,10 @@ function tabLabel(tab: TreeFolder, urls: SiteUrls): string {
 }
 
 /** A sidebar entry. `newTab` is read after a link that opens in a new tab. */
-function renderItem(node: TreeNode, current: Page | undefined, urls: SiteUrls, newTab: string): string {
+function renderItem(node: TreeNode, current: Page | undefined, urls: SiteUrls, newTab: string, show: ShowTitle): string {
   switch (node.type) {
     case 'page':
-      return `<li>${pageLink(node.page, current, urls, node.page.title, node.icon)}</li>`;
+      return `<li>${pageLink(node.page, current, urls, show, node.page.title, node.icon)}</li>`;
     case 'separator':
       return node.title
         ? `<li class="sidebar-sep">${esc(node.title)}</li>`
@@ -439,17 +458,17 @@ function renderItem(node: TreeNode, current: Page | undefined, urls: SiteUrls, n
         node.defaultOpen ||
         (current !== undefined && (current === node.index || current.baseFile.startsWith(`${node.path}/`)));
       const label = node.index
-        ? pageLink(node.index, current, urls, node.title, node.icon)
-        : `<span>${iconHtml(node.icon, urls)}${esc(node.title)}</span>`;
-      const items = node.children.map((child) => renderItem(child, current, urls, newTab));
+        ? pageLink(node.index, current, urls, show, node.title, node.icon)
+        : `<span>${iconHtml(node.icon, urls)}${show(node.title)}</span>`;
+      const items = node.children.map((child) => renderItem(child, current, urls, newTab, show));
       return `<li><details${open ? ' open' : ''}><summary>${label}</summary><ul>${items.join('')}</ul></details></li>`;
     }
   }
 }
 
-function pageLink(page: Page, current: Page | undefined, urls: SiteUrls, label = page.title, icon?: Icon): string {
+function pageLink(page: Page, current: Page | undefined, urls: SiteUrls, show: ShowTitle, label = page.title, icon?: Icon): string {
   const currentAttr = page === current ? ' aria-current="page"' : '';
-  return `<a href="${esc(urls.pageHref(page.path))}"${currentAttr}>${iconHtml(icon, urls)}${esc(label)}</a>`;
+  return `<a href="${esc(urls.pageHref(page.path))}"${currentAttr}>${iconHtml(icon, urls)}${show(label)}</a>`;
 }
 
 /** An icon: text as it is, an SVG drawn in the text colour, or any other image as it is. */
@@ -464,7 +483,7 @@ export function iconHtml(icon: Icon | undefined, urls: SiteUrls): string {
 function renderToc(toc: TocHeading[]): string {
   if (toc.length === 0) return '';
   const items = toc.map(
-    (heading) => `<li class="depth-${heading.depth}"><a href="#${esc(heading.id)}">${esc(heading.text)}</a></li>`,
+    (heading) => `<li class="depth-${heading.depth}"><a href="#${esc(heading.id)}">${heading.html ?? esc(heading.text)}</a></li>`,
   );
   return `<ul class="toc-list">${items.join('')}</ul>`;
 }
@@ -536,10 +555,10 @@ function renderFeedback({ config, urls, page, text: t = ENGLISH }: PageView): st
   ].join('');
 }
 
-function renderPager({ prev, next, urls, text: t = ENGLISH }: PageView): string {
+function renderPager({ prev, next, urls, text: t = ENGLISH }: PageView, show: ShowTitle): string {
   if (!prev && !next) return '';
   const link = (page: Page, rel: 'prev' | 'next', label: string) =>
-    `<a class="${rel}" rel="${rel}" href="${esc(urls.pageHref(page.path))}"><small>${esc(label)}</small>${esc(page.title)}</a>`;
+    `<a class="${rel}" rel="${rel}" href="${esc(urls.pageHref(page.path))}"><small>${esc(label)}</small>${show(page.title)}</a>`;
   const links = `${prev ? link(prev, 'prev', t['pager.previous']) : ''}${next ? link(next, 'next', t['pager.next']) : ''}`;
   return `<nav class="pager" aria-label="${esc(t['pager.label'])}">${links}</nav>`;
 }
