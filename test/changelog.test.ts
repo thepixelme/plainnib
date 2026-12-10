@@ -245,7 +245,7 @@ test('the feed escapes everything for XML, and makes the links and pictures in i
   assert.match(latest!, /<a href="https:\/\/example\.com\/docs\/guide\/#setup">guide<\/a>/);
   assert.match(latest!, /<a href="https:\/\/example\.com\/docs\/changelog\/#v200---2026-11-02">release before<\/a>/);
   assert.match(latest!, /<a href="https:\/\/github\.com\/thepixelme\/plainnib">GitHub<\/a>/);
-  assert.match(latest!, /<img src="https:\/\/example\.com\/docs\/shot\.svg" alt="The new search">/);
+  assert.match(latest!, /<img src="https:\/\/example\.com\/docs\/shot\.svg" alt="The new search" width="8" height="4"[^>]*>/);
   // Raw HTML too, with each picture of a srcset read from the page's address as a browser would.
   assert.match(before!, /<a href="https:\/\/example\.com\/docs\/guide\/">link<\/a>/);
   assert.match(before!, /srcset="https:\/\/example\.com\/docs\/changelog\/shot\.svg 1x, https:\/\/example\.com\/shot\.svg 2x"/);

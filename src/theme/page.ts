@@ -127,7 +127,7 @@ export function renderPage(view: PageView): string {
 
   return [
     '<!doctype html>',
-    `<html lang="en" data-base="${esc(urls.base)}">`,
+    `<html lang="en" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}>`,
     `<head>\n${head.filter(Boolean).join('\n')}\n</head>`,
     `<body>\n${body.filter(Boolean).join('\n')}\n</body>`,
     '</html>',

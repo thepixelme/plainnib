@@ -223,7 +223,6 @@ test('"imageZoom" is on unless the settings turn it off, and must be true or fal
 
 test(
   'with "imageZoom": false, each page tells the browser script so',
-  { todo: 'needs the page to carry the setting: in src/theme/page.ts, data-image-zoom="off" on <html> when config.imageZoom is false' },
   async () => {
     const off = await buildSite(await site({ 'plainnib.json': '{ "imageZoom": false }', 'index.md': '# Home\n' }));
     const html = (built: SiteBuild) => /<html [^>]*>/.exec(fileOf(built, 'index.html'))?.[0] ?? '';
