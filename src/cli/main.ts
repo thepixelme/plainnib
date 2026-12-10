@@ -141,6 +141,7 @@ async function main(argv: string[]): Promise<number> {
       const server = await startServe(target ?? 'dist', { port, host: values.host ? '0.0.0.0' : '127.0.0.1' });
       console.log(`Serving at ${server.url}${values.host ? ' (other machines can reach it)' : ''}`);
       console.log(`MCP endpoint: ${server.mcpUrl}`);
+      if (server.searchUrl) console.log(`Search endpoint: ${server.searchUrl}`);
       console.log('Ctrl+C to stop');
       await untilStopped();
       await server.close();

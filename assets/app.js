@@ -9,6 +9,13 @@ const THEME_KEY = 'plainnib-theme';
 const BANNER_KEY = 'plainnib-banner';
 const TABS_KEY = 'plainnib-tabs:';
 const STARS_KEY = 'plainnib-stars:';
+const SEARCH_SERVER_KEY = 'plainnib-search-server:';
+/** How many results search shows; it is also the search endpoint's default `limit`. */
+const SHOWN = 10;
+/** The longest query the search endpoint takes, in characters. */
+const MAX_QUERY = 200;
+/** How long to wait for the search endpoint before searching the downloaded index instead. */
+const ASK_TIMEOUT = 3000;
 const DAY = 24 * 60 * 60 * 1000;
 /** Shows a tab panel; set up by setupTabs. @type {(panel: HTMLElement) => void} */
 let revealTab = () => {};
@@ -253,8 +260,11 @@ function setupToc() {
 }
 
 /**
+ * A result from the downloaded index, and the index itself.
  * @typedef {{ title: string, heading: string, url: string, section?: string, text: string, terms: string[] }} Result
  * @typedef {{ search(query: string, options?: object): Result[] }} Index
+ * A result as search shows it, from the index or the search endpoint.
+ * @typedef {{ title: string, heading: string, url: string, snippet: string, terms: string[] }} Hit
  */
 
 /** "Copy Markdown" copies the page's Markdown copy. It is hidden until this script shows it. */
@@ -333,6 +343,24 @@ function setupSearch() {
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   for (const key of document.querySelectorAll('[data-search-key]')) key.textContent = isMac ? '⌘ K' : 'Ctrl K';
 
+  // With `"search": {"server": true}`, each search asks the site's search endpoint, so the index
+  // isn't downloaded. If the endpoint fails once, the rest of the visit searches the index instead.
+  const serverOff = SEARCH_SERVER_KEY + base;
+  let asking = root.hasAttribute('data-search-server');
+  try {
+    if (sessionStorage.getItem(serverOff)) asking = false;
+  } catch {
+    // Storage can be blocked; then each page tries the endpoint again.
+  }
+  const stopAsking = () => {
+    asking = false;
+    try {
+      sessionStorage.setItem(serverOff, 'failed');
+    } catch {
+      // Only this page stops asking, then.
+    }
+  };
+
   /** @type {Promise<Index> | undefined} */
   let loading;
   const load = () => {
@@ -364,27 +392,70 @@ function setupSearch() {
     } else input.removeAttribute('aria-activedescendant');
   };
 
+  /** The request to the search endpoint still waiting for its answer. @type {AbortController | undefined} */
+  let asked;
+  /**
+   * Asks the search endpoint. Gives nothing when a newer search took its place, and nothing when
+   * the endpoint fails (no answer in time, a status other than 200, or an answer that isn't a
+   * list of results), which also stops asking for the rest of the visit.
+   * @param {string} query
+   * @returns {Promise<Hit[] | undefined>}
+   */
+  const ask = async (query) => {
+    asked?.abort();
+    const controller = new AbortController();
+    asked = controller;
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      controller.abort();
+    }, ASK_TIMEOUT);
+    try {
+      // A longer query is searched by its start, as the endpoint takes no more.
+      const params = new URLSearchParams({ q: query.slice(0, MAX_QUERY), limit: String(SHOWN) });
+      if (section) params.set('section', section);
+      const response = await fetch(`${base}_plainnib/search?${params}`, {
+        signal: controller.signal,
+        headers: { accept: 'application/json' },
+      });
+      if (response.status !== 200) throw new Error(`search: ${response.status}`);
+      const answer = await response.json();
+      if (!isHitList(answer?.results)) throw new Error('search: not a list of results');
+      return answer.results;
+    } catch {
+      if (late || !controller.signal.aborted) stopAsking();
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+      if (asked === controller) asked = undefined;
+    }
+  };
+
   const search = async () => {
     const query = input.value.trim();
     const mine = ++run;
     if (!query) {
+      asked?.abort();
       list.replaceChildren();
       status.textContent = '';
       input.setAttribute('aria-expanded', 'false');
       return;
     }
+    /** @type {Hit[] | undefined} */
     let results;
     try {
-      const index = await load();
-      const filter = section ? (/** @type {Result} */ result) => result.section === section : undefined;
-      results = index.search(query, { combineWith: 'AND', filter });
-      if (results.length === 0) results = index.search(query, { filter });
+      if (asking) {
+        results = await ask(query);
+        // The latest query wins.
+        if (mine !== run) return;
+      }
+      results ??= searchHere(await load(), query, section, SHOWN);
     } catch {
       if (mine === run) status.textContent = 'Search is not available right now.';
       return;
     }
     if (mine !== run) return;
-    list.replaceChildren(...results.slice(0, 10).map(resultItem));
+    list.replaceChildren(...results.map(resultItem));
     const where = section ? filters.find((button) => button.dataset.searchSection === section)?.textContent : '';
     status.textContent = results.length === 0 ? `No results for “${query}”${where ? ` in ${where}` : ''}` : '';
     input.setAttribute('aria-expanded', String(results.length > 0));
@@ -395,7 +466,8 @@ function setupSearch() {
     if (dialog.open) return;
     dialog.showModal();
     input.select();
-    load().catch(() => {});
+    // Without the endpoint, the index starts downloading as the dialog opens.
+    if (!asking) load().catch(() => {});
   };
 
   input.addEventListener('input', search);
@@ -441,7 +513,69 @@ function setupSearch() {
 }
 
 /**
- * @param {Result} result
+ * The search rules, as `findResults` in src/search/index.ts has them: every word must match, and if
+ * nothing does, any word may. With a section, only results in it count. Keep the two the same.
+ * @param {Index} index
+ * @param {string} query
+ * @param {string} section `''` searches every section
+ * @returns {Result[]}
+ */
+function findResults(index, query, section) {
+  const filter = section ? (/** @type {Result} */ result) => result.section === section : undefined;
+  const results = index.search(query, { combineWith: 'AND', filter });
+  return results.length > 0 ? results : index.search(query, { filter });
+}
+
+/**
+ * Searches the downloaded index, giving what the search endpoint would: the best results, each
+ * with its snippet.
+ * @param {Index} index
+ * @param {string} query
+ * @param {string} section
+ * @param {number} limit
+ * @returns {Hit[]}
+ */
+function searchHere(index, query, section, limit) {
+  return findResults(index, query, section)
+    .slice(0, limit)
+    .map((result) => ({
+      title: result.title,
+      heading: result.heading,
+      url: result.url,
+      snippet: makeSnippet(result.text, result.terms),
+      terms: result.terms,
+    }));
+}
+
+/**
+ * Whether the search endpoint's answer is a list of results this script can show, each linking
+ * to a page of this site.
+ * @param {unknown} value
+ * @returns {value is Hit[]}
+ */
+function isHitList(value) {
+  /** @param {unknown} item */
+  const isText = (item) => typeof item === 'string';
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (hit) =>
+        typeof hit === 'object' &&
+        hit !== null &&
+        isText(hit.title) &&
+        isText(hit.heading) &&
+        isText(hit.snippet) &&
+        // A path on this host: a slash, then not another slash or a backslash, which lead elsewhere.
+        typeof hit.url === 'string' &&
+        /^\/(?![\\/])/.test(hit.url) &&
+        Array.isArray(hit.terms) &&
+        hit.terms.every(isText),
+    )
+  );
+}
+
+/**
+ * @param {Hit} result
  * @param {number} i
  */
 function resultItem(result, i) {
@@ -461,7 +595,7 @@ function resultItem(result, i) {
   }
   const snippet = document.createElement('div');
   snippet.className = 'r-snippet';
-  snippet.append(...highlight(makeSnippet(result.text, result.terms), result.terms));
+  snippet.append(...highlight(result.snippet, result.terms));
   link.append(title, snippet);
   item.append(link);
   return item;

@@ -1,6 +1,7 @@
 /**
- * plainnib as a library: build a site in code, or serve its MCP endpoint from any host
- * that speaks `Request`/`Response`. Most people use the `plainnib` command instead.
+ * plainnib as a library: build a site in code, or serve its MCP endpoint and its search
+ * endpoint from any host that speaks `Request`/`Response`. Most people use the `plainnib`
+ * command instead.
  */
 export { buildSite, writeSite } from './build.ts';
 export type { BuildOptions, OutputFile, PageInfo, PagesFile, SiteBuild } from './build.ts';
@@ -10,3 +11,6 @@ export type { DocsMcpHandler, DocsMcpHandlerOptions } from './mcp/http.ts';
 export { createDocsMcpServer, docsMcpServerFactory } from './mcp/server.ts';
 export { folderSource, openSource, urlSource } from './mcp/source.ts';
 export type { DocsSource, LoadedDocs } from './mcp/source.ts';
+export { createDocsSearchHandler } from './search/server.ts';
+export type { DocsSearchHandler, DocsSearchHandlerOptions, SearchAnswer } from './search/server.ts';
+export type { SearchHit } from './search/index.ts';

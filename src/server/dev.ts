@@ -4,6 +4,9 @@ import { createServer, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { buildSite, type SiteBuild } from '../build.ts';
 import { MarkdownRenderer } from '../markdown/render.ts';
+import { handleNodeRequest } from '../mcp/http.ts';
+import { buildSource, type DocsSource } from '../mcp/source.ts';
+import { createDocsSearchHandler } from '../search/server.ts';
 import { ASSETS_DIR, esc, withoutControls } from '../util.ts';
 import { listen, serveStatic, type FileSource } from './static.ts';
 
@@ -49,6 +52,18 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
     },
   };
   const base = () => build?.urls.base ?? '/';
+  // With `"search": {"server": true}`, the search endpoint answers from the latest build that worked.
+  let searched: { build: SiteBuild; source: DocsSource } | undefined;
+  const search = createDocsSearchHandler({
+    site: {
+      label: root,
+      async load() {
+        if (!build) throw new Error("The site hasn't built yet.");
+        if (searched?.build !== build) searched = { build, source: buildSource(build) };
+        return searched.source.load();
+      },
+    },
+  });
 
   const server = createServer((req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
@@ -57,6 +72,14 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
       res.write(': connected\n\n');
       clients.add(res);
       req.on('close', () => clients.delete(res));
+      return;
+    }
+    if (build?.config.search.server && pathname === `${base()}_plainnib/search`) {
+      handleNodeRequest(search, req, res).catch((caught: Error) => {
+        log(`error: ${caught.message}`);
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      });
       return;
     }
     if (error && (pathname.endsWith('/') || pathname.endsWith('.html'))) {
