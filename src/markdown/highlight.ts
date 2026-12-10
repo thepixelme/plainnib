@@ -7,8 +7,9 @@ import {
   type ShikiTransformer,
   type ThemedToken,
 } from 'shiki';
+import type { Element, ElementContent } from 'hast';
 import { esc } from '../util.ts';
-import type { CodeBlock } from './nodes.ts';
+import type { CodeBlock, HoverFacts } from './nodes.ts';
 
 const PLAIN = new Set(['', 'text', 'plaintext', 'txt', 'plain']);
 
@@ -22,6 +23,8 @@ export interface CodeHtmlOptions {
 /** Highlights code at build time with Shiki, in a light and a dark theme at once. */
 export class CodeHighlighter {
   #highlighter: Promise<Highlighter> | undefined;
+  /** Hover info's types, highlighted, as the same ones come up in many blocks. */
+  #types = new Map<string, ElementContent[]>();
 
   #get(): Promise<Highlighter> {
     this.#highlighter ??= createHighlighter({ themes: ['github-light', 'github-dark'], langs: [] });
@@ -45,23 +48,43 @@ export class CodeHighlighter {
   async toHtml(block: CodeBlock, options: CodeHtmlOptions = {}): Promise<string> {
     const name = block.lang.toLowerCase();
     const highlighter = await this.#get();
+    const transformers = [marks(block)];
+    if (block.hover) {
+      // Types in popups and boxes are highlighted as TypeScript, which a tsx block hasn't loaded.
+      if (!highlighter.getLoadedLanguages().includes('typescript')) await highlighter.loadLanguage('typescript');
+      const types = this.#types;
+      // Kept for the next blocks, up to a limit, so a large site doesn't keep every one.
+      if (types.size > 5000) types.clear();
+      for (const text of [...block.hover.names.map((hover) => hover.type), ...block.hover.queries.map((query) => query.text)]) {
+        if (types.has(text)) continue;
+        // A kind in brackets, such as `(property) `, isn't code, so only what follows it is highlighted.
+        const kind = /^(?:\([a-z ]+\) )+/.exec(text)?.[0] ?? '';
+        const root = highlighter.codeToHast(text.slice(kind.length), { lang: 'typescript', themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false, structure: 'inline' });
+        types.set(text, [...(kind ? [span('twoslash-kind', [{ type: 'text', value: kind }])] : []), ...(root.children as ElementContent[])]);
+      }
+      // Hover info splits tokens before the marks do, as the marks know their own pieces of a token.
+      transformers.unshift(hovers(block.hover, types));
+    }
     const pre = highlighter.codeToHtml(block.code, {
       lang: isKnown(name) ? name : 'text',
       themes: { light: 'github-light', dark: 'github-dark' },
       defaultColor: false,
-      transformers: [marks(block)],
+      transformers,
     });
     const title = block.title ? `<figcaption class="code-title">${esc(block.title)}</figcaption>` : '';
     // The icon is drawn by the stylesheet, so pages with many blocks stay small.
     const copy = options.copy
       ? `<button type="button" class="code-copy" data-code-copy hidden><span class="sr-only" aria-live="polite">${esc(options.copyLabel ?? 'Copy code')}</span></button>`
       : '';
-    return `<figure class="code-block">${title}${pre}${copy}</figure>`;
+    const figure = `<figure class="code-block">${title}${pre}${copy}</figure>`;
+    // Popups are placed against this wrapper, so the block's sideways scroll doesn't cut them off.
+    return block.hover ? `<div class="twoslash">${figure}</div>` : figure;
   }
 
   async dispose(): Promise<void> {
     if (this.#highlighter) (await this.#highlighter).dispose();
     this.#highlighter = undefined;
+    this.#types.clear();
   }
 }
 
@@ -112,6 +135,133 @@ function marks(block: CodeBlock): ShikiTransformer {
       node.properties.style = node.properties.style ? `${String(node.properties.style)};${style}` : style;
     },
   };
+}
+
+/**
+ * Shiki's hooks, used to draw a `twoslash` block's hover info (see `src/markdown/hover.ts`): each
+ * name that has some becomes a name the keyboard can reach, with its popup, an error's code is
+ * underlined, and the boxes for `// ^?` and errors are put under their lines. A popup is in the
+ * page, hidden until the name is pointed at or reached, and is the name's description for screen
+ * readers, so it needs no script. `types` holds each type's text highlighted.
+ */
+function hovers(facts: HoverFacts, types: ReadonlyMap<string, ElementContent[]>): ShikiTransformer {
+  const namesOn = byLine(facts.names);
+  const errorsOn = byLine(facts.errors);
+  /** Which name a token's span is part of, by the span, until its line puts the name's spans together. */
+  const nameOf = new WeakMap<Element, number>();
+  return {
+    name: 'plainnib:hover',
+    tokens(lines) {
+      return lines.map((tokens, i) => {
+        const cuts = new Set<number>();
+        for (const range of [...(namesOn.get(i) ?? []), ...(errorsOn.get(i) ?? [])]) cuts.add(range.start).add(range.end);
+        return cuts.size > 0 ? splitAt(tokens, cuts) : tokens;
+      });
+    },
+    span(node, line, col) {
+      const index = facts.names.findIndex((hover) => hover.line === line - 1 && hover.start <= col && col < hover.end);
+      if (index !== -1) nameOf.set(node, index);
+      if (errorsOn.get(line - 1)?.some((error) => error.start <= col && col < error.end)) addClass(node, 'twoslash-error');
+    },
+    line(node) {
+      // A name's tokens, in a row, go into one element with its popup.
+      const children: ElementContent[] = [];
+      let open: { index: number; name: Element } | undefined;
+      for (const child of node.children) {
+        const index = child.type === 'element' ? nameOf.get(child) : undefined;
+        const hover = index === undefined ? undefined : facts.names[index];
+        if (index === undefined || !hover) {
+          open = undefined;
+          children.push(child);
+        } else if (open?.index === index) {
+          open.name.children.push(child);
+        } else {
+          const made = nameElement(hover, types);
+          made.name.children.push(child);
+          open = { index, name: made.name };
+          children.push(made.element);
+        }
+      }
+      node.children = children;
+    },
+    code(node) {
+      const children: ElementContent[] = [];
+      let line = 0;
+      for (const child of node.children) {
+        children.push(child);
+        if (child.type !== 'element') continue;
+        for (const query of facts.queries) if (query.line === line) children.push(queryNote(query, facts.labels.type, types));
+        for (const error of facts.errors) if (error.line === line) children.push(errorNote(error, facts.labels.error));
+        line++;
+      }
+      node.children = children;
+    },
+  };
+}
+
+/** Things with a line, by their line. */
+function byLine<T extends { line: number }>(items: readonly T[]): Map<number, T[]> {
+  const out = new Map<number, T[]>();
+  for (const item of items) out.set(item.line, [...(out.get(item.line) ?? []), item]);
+  return out;
+}
+
+/** A plain-text element: `<span class="…">text</span>`. */
+function span(className: string, children: ElementContent[], properties: Element['properties'] = {}): Element {
+  return { type: 'element', tagName: 'span', properties: { class: className, ...properties }, children };
+}
+
+const text = (value: string): ElementContent => ({ type: 'text', value });
+
+/** The type's text, highlighted, or as plain text when it wasn't. */
+function typeOf(value: string, types: ReadonlyMap<string, ElementContent[]>): ElementContent[] {
+  return structuredClone(types.get(value)) ?? [text(value)];
+}
+
+/**
+ * A name with hover info, and its popup:
+ * `<span class="twoslash-hover"><span class="twoslash-name" tabindex="0" aria-describedby="…">…</span><span class="twoslash-popup" role="tooltip" id="…">…</span></span>`.
+ * The popup comes after the name, so that without anchor positioning, where it would be in the
+ * flow is under the name's line.
+ */
+function nameElement(hover: HoverFacts['names'][number], types: ReadonlyMap<string, ElementContent[]>): { element: Element; name: Element } {
+  const popup: ElementContent[] = [span('twoslash-type', typeOf(hover.type, types))];
+  if (hover.doc) popup.push(span('twoslash-doc', [text(hover.doc)]));
+  const name = span('twoslash-name', [], { tabindex: '0', 'aria-describedby': hover.id });
+  return { element: span('twoslash-hover', [name, span('twoslash-popup', popup, { role: 'tooltip', id: hover.id, 'data-no-copy': '' })]), name };
+}
+
+/** The box under a line with a `// ^?`: what TypeScript says the name above its caret is. */
+function queryNote(query: HoverFacts['queries'][number], label: string, types: ReadonlyMap<string, ElementContent[]>): Element {
+  return span('twoslash-note twoslash-query', [span('sr-only', [text(`${label}: `)]), ...typeOf(query.text, types)], {
+    style: `--column:${query.column}`,
+    'data-no-copy': '',
+  });
+}
+
+/** The box under a line with an error the block expects: its message, and its number. */
+function errorNote(error: HoverFacts['errors'][number], label: string): Element {
+  return span('twoslash-note twoslash-error-note', [span('sr-only', [text(`${label}: `)]), text(error.text), text(' '), span('twoslash-error-code', [text(`TS${error.code}`)])], {
+    'data-no-copy': '',
+  });
+}
+
+/** Splits a line's tokens at the given columns. */
+function splitAt(tokens: ThemedToken[], cuts: ReadonlySet<number>): ThemedToken[] {
+  const out: ThemedToken[] = [];
+  let at = 0;
+  for (const token of tokens) {
+    const end = at + token.content.length;
+    let from = at;
+    for (let position = at + 1; position < end; position++) {
+      if (!cuts.has(position)) continue;
+      out.push({ ...token, content: token.content.slice(from - at, position - at), offset: token.offset + from - at });
+      from = position;
+    }
+    out.push(from === at ? token : { ...token, content: token.content.slice(from - at), offset: token.offset + from - at });
+    at = end;
+  }
+  return out;
 }
 
 /** Splits a line's tokens where the words start and end, and notes the pieces inside a word. */

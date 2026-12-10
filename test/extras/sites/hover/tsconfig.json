@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "esnext",
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "noUnusedLocals": true,
+    "paths": {
+      "#lib/*": ["./_lib/*"]
+    }
+  }
+}

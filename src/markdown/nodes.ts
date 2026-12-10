@@ -50,6 +50,8 @@ export interface NodeData {
   code?: CodeBlock;
   /** A `ts2js` code block, which becomes TypeScript and JavaScript tabs once TypeScript has started (see `src/markdown/ts2js.ts`). */
   ts2js?: Ts2jsBlock;
+  /** A `twoslash` code block, which TypeScript checks for its hover info once it has started (see `src/markdown/hover.ts`). */
+  twoslash?: Ts2jsBlock;
   /** A tab set made from code blocks rather than written as `<Tabs>`. */
   codeTabs?: boolean;
   /**
@@ -172,9 +174,55 @@ export interface CodeBlock {
   lineNumbers?: number;
   /** The marks on each line; the first line is 0. Lines without marks may be missing. */
   lines: LineMarks[];
+  /** For a `twoslash` block, what TypeScript says about its code. */
+  hover?: HoverFacts;
 }
 
-/** Where a `ts2js` code block is written, for messages about it. */
+/**
+ * What TypeScript says about a `twoslash` code block's code as shown (see `src/markdown/hover.ts`).
+ * Lines count from 0, and columns count UTF-16 code units from the start of the line.
+ */
+export interface HoverFacts {
+  /** The names that have hover info: where each is, and what its popup says. */
+  names: HoverName[];
+  /** The errors the block expects: where each is underlined, and its message, shown under its line. */
+  errors: HoverError[];
+  /** What each `// ^?` asks: the line, its caret's column, and TypeScript's answer, shown under the line. */
+  queries: HoverQuery[];
+  /** The page's words for screen readers, said before a box under a line: "Type" and "Error". */
+  labels: { type: string; error: string };
+}
+
+export interface HoverName {
+  line: number;
+  start: number;
+  end: number;
+  /** Its popup's id, unique in the page. */
+  id: string;
+  /** What it is, as TypeScript writes types: `const greeting: "hi"`. */
+  type: string;
+  /** Its doc comment, and its tags as `@name text` lines, if it has any. */
+  doc?: string;
+}
+
+export interface HoverError {
+  line: number;
+  /** Where it is underlined in the line. */
+  start: number;
+  end: number;
+  /** Its number, as in `TS2322`. */
+  code: number;
+  text: string;
+}
+
+export interface HoverQuery {
+  line: number;
+  /** Where the caret points in the line. */
+  column: number;
+  text: string;
+}
+
+/** Where a `ts2js` or `twoslash` code block is written, for messages about it. */
 export interface Ts2jsBlock {
   /** Where its words are written, as `file:line`: its fence, or for an included file, the `<include>` tag. */
   where: string;

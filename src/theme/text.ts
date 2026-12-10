@@ -70,6 +70,8 @@ export const ENGLISH = {
   'code.copy': 'Copy code',
   'code.typescript': 'TypeScript',
   'code.javascript': 'JavaScript',
+  'code.type': 'Type',
+  'code.error': 'Error',
   'diagram.failed': "This diagram couldn't be drawn, so its source is shown.",
   'copy.done': 'Copied',
   'copy.failed': "Couldn't copy",
@@ -100,7 +102,8 @@ export type Text = Readonly<Record<TextKey, string>>;
 
 /**
  * The strings only an optional feature shows, by the setting that turns it on, or for a feature no
- * setting turns on, by the word a page uses it with: `ts2js` code blocks' tab labels. A language
+ * setting turns on, by the word a page uses it with: `ts2js` code blocks' tab labels, and the
+ * words screen readers hear before the boxes under a `twoslash` block's lines. A language
  * that lacks one is warned about only when its feature is on, or once a page uses it, so a
  * translated site that doesn't use a feature needn't translate its strings, and a feature added
  * later doesn't stop such a site's `--strict` build.
@@ -108,7 +111,8 @@ export type Text = Readonly<Record<TextKey, string>>;
 export const FEATURE_TEXT = {
   mermaid: ['diagram.failed'],
   ts2js: ['code.typescript', 'code.javascript'],
-} as const satisfies { [Feature in keyof SiteConfig | 'ts2js']?: readonly TextKey[] };
+  twoslash: ['code.type', 'code.error'],
+} as const satisfies { [Feature in keyof SiteConfig | 'ts2js' | 'twoslash']?: readonly TextKey[] };
 
 /** An optional feature with strings of its own. */
 export type TextFeature = keyof typeof FEATURE_TEXT;
@@ -121,7 +125,7 @@ export interface SiteText {
   /** A language's strings, by its code. A language the site doesn't have gets English. */
   (language: string): Text;
   /**
-   * Says that a page uses a feature no setting turns on, such as `ts2js` code blocks. The first
+   * Says that a page uses a feature no setting turns on, such as `ts2js` or `twoslash` code blocks. The first
    * time, each language that lacks the feature's strings is warned about, as for a feature a setting
    * turns on.
    */

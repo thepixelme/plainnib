@@ -1,10 +1,12 @@
-import { statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { findExtra, importExtraPath, projectFolder, TYPESCRIPT, type FoundExtra } from '../extras.ts';
 
 /*
  * TypeScript 7.1's own reader, for the features built on it: JavaScript tabs (`ts2js` code
- * blocks, see src/markdown/ts2js.ts), and in time hover info and generated type tables. No setting
+ * blocks, see src/markdown/ts2js.ts), hover info (`twoslash` code blocks, see
+ * src/markdown/hover.ts), and in time generated type tables. No setting
  * turns these on: a page asks for TypeScript by using one, so a site that uses none never looks for
  * the package, and builds as it did before.
  *
@@ -191,6 +193,8 @@ export class TypeScriptService {
   readonly folder: string;
   #starting: Promise<TypeScript> | undefined;
   #running: TypeScript | undefined;
+  /** The folder made for code from pages, removed by `close`. */
+  #codeFolder: string | undefined;
   /** Counts the closes, so a process that finishes starting after one is closed at once. */
   #closes = 0;
 
@@ -220,13 +224,41 @@ export class TypeScriptService {
     }
   }
 
-  /** Ends the process, if one is running. A page that needs TypeScript later starts it again. */
+  /**
+   * A folder for code from pages that TypeScript reads as files, such as hover info's code blocks,
+   * made when first asked for and removed by `close`. It is in the site's project's
+   * `node_modules/.cache/plainnib/`, so code in it imports the project's packages as the project's
+   * own files do. A site without a project, run through `npx`, gets a temporary folder, where only
+   * TypeScript's own types are found. Each start gets a folder of its own, so a build and `dev`
+   * running in one project at once don't write over each other's files.
+   */
+  codeFolder(typescript: TypeScript): string {
+    if (this.#codeFolder !== undefined) return this.#codeFolder;
+    const { project } = typescript;
+    let parent = join(tmpdir(), 'plainnib-');
+    if (project !== undefined) {
+      const cache = join(project, 'node_modules', '.cache', 'plainnib');
+      mkdirSync(cache, { recursive: true });
+      parent = join(cache, 'code-');
+    }
+    this.#codeFolder = mkdtempSync(parent);
+    return this.#codeFolder;
+  }
+
+  /** Ends the process, if one is running, and removes the folder of code. A page that needs TypeScript later starts it again. */
   close(): void {
     this.#closes++;
     const running = this.#running;
     this.#running = undefined;
     this.#starting = undefined;
     if (running) stop(running.api);
+    const folder = this.#codeFolder;
+    this.#codeFolder = undefined;
+    try {
+      if (folder !== undefined) rmSync(folder, { recursive: true, force: true });
+    } catch {
+      // Left for the system to clear, as a temporary folder is, or for the next install to replace.
+    }
   }
 
   async #start(need: TypeScriptNeed): Promise<TypeScript> {
