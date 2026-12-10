@@ -1,6 +1,6 @@
 # plainnib: plan for phase 3
 
-Status: approved 2026-12-09. Phase 3a is done (2026-12-09): built, reviewed, fixed and checked in a browser. Phase 3b is done (2026-12-10): built, reviewed, fixed and checked in Chrome; Safari and Firefox weren't available, so search in them is unchecked. Phase 3c is done (2026-12-10) without the TypeScript features: math, Mermaid diagrams and preview images are built, reviewed, fixed and checked in Chrome. TypeScript 7.1 was still a release candidate (7.1.1-rc), so hover info, JavaScript tabs and generated type tables follow as their own step once it is stable. Answered on 2026-12-09: 3b next, then 3c; yes to the four 3c packages; yes to type tables reading folders named in the settings. Still open: the docs site's address.
+Status: approved 2026-12-09. Phase 3a is done (2026-12-09): built, reviewed, fixed and checked in a browser. Phase 3b is done (2026-12-10): built, reviewed, fixed and checked in Chrome; Safari and Firefox weren't available, so search in them is unchecked. Phase 3c is done (2026-12-10) without the TypeScript features: math, Mermaid diagrams and preview images are built, reviewed, fixed and checked in Chrome. TypeScript 7.1 was still a release candidate (7.1.1-rc), so hover info, JavaScript tabs and generated type tables follow as their own step. On 2026-12-10 the maintainer approved building them on the release candidate; that step is being built. Answered on 2026-12-09: 3b next, then 3c; yes to the four 3c packages; yes to type tables reading folders named in the settings. Still open: the docs site's address.
 
 Phase 3 is writing and site extras (see the feature list in [PLAN.md](PLAN.md)). Phases 1, 2a and 2b are done. The rules don't change: no framework, and every line is our own. Fumadocs is the reference for what a feature does, never for code. Each section says which ideas are borrowed and which are ours. Fumadocs' behaviour was read from its documentation at fumadocs.dev on 2026-12-09.
 
@@ -381,12 +381,14 @@ $$
 
 ## TypeScript: hover info, JavaScript tabs and generated type tables
 
-These wait for TypeScript 7.1 to be stable; its release candidate came out on 2026-12-04. Then one package, `typescript` 7.1 or newer, from the site's own project, gives three features. Fumadocs' own Twoslash package already depends on the 7.1 beta.
+One package, `typescript` 7.1, from the site's own project, gives three features. On 2026-12-10, with 7.1 still a release candidate (7.1.1-rc, 2026-12-04), the maintainer approved building on the release candidate instead of waiting, as Fumadocs does: its own Twoslash package already depends on the 7.1 beta. So for `typescript` only, the version rule also accepts 7.1's release candidates (a pre-release tagged `rc`, such as `7.1.1-rc`), and the install command is `npm i -D typescript@^7.1.1-rc`, which takes the release once there is one. Betas and nightly builds are still refused.
+
+- **Nothing in the settings turns these on**: a block or a table that uses one asks for TypeScript. The package is looked for at the first one, and if it's missing or of another version, the build stops, naming that page and line, and the install command.
 
 - **Hover info**: ```` ```ts twoslash ```` blocks are checked by TypeScript at build time. Each block is written to `node_modules/.cache/plainnib/` in the site's project (the nearest folder above the content folder with a `package.json`) and checked with its `tsconfig.json` settings, so imports of the site's own packages work. A site without a `package.json`, run through `npx`, uses a temporary folder instead, where only imports of TypeScript's own types work. Pointing at a name shows its type. `// ^?` writes a type under the line above it, `// @errors: 2322` shows an error the block expects, and `// ---cut---` hides the setup lines above it. An unexpected error is a warning naming the file and line. The popups are HTML and CSS, so they work without JavaScript and with the keyboard. Markdown copies show the code without the marks, with `^?` results as comments.
 - **JavaScript tabs**: ```` ```ts ts2js ```` becomes two tabs, the TypeScript and the JavaScript that TypeScript writes from it, with JSX kept. The chosen tab is remembered across the site, as the 2b tab groups are.
 - **Generated type tables**: `<AutoTypeTable path="./types.ts" name="Options" />` reads a type's fields, their types, `@default` values and doc comments into the 2b type table. This is the item carried over from 2b. The file may be inside the content folder, or in a folder named in the settings, such as `"typeSources": ["../src"]`, since the types usually live in a package's own source. Those paths are relative to the settings file, and the include rules apply inside them: no names starting with `.`, no `node_modules`, and no links out of the folder. That loosens the 2b rule that pages show only files inside the content folder: see [question 4](#questions).
-- How TypeScript 7.1's reader is called is checked against the stable release before building; if it changes from the release candidate, this section is updated first.
+- **How 7.1's reader is called**, checked against 7.1.1-rc on 2026-12-10: `typescript/sync` starts one TypeScript process, which answers in order without `await`. A build starts it at the first block or table that needs it and closes it when the build ends; `dev` keeps it between rebuilds. `createProgram` takes the files and settings, and settings such as `target` are given as numbers (its `ScriptTarget` and `ModuleKind`), not words. `getSemanticDiagnostics` gives each error's code, position and text. `checker.getSymbolAtPosition`, `getTypeOfSymbol` and `typeToString` give hover info; 7.1's reader has no hover text of its own, so the popup is written from the name's kind, name and type. `transpileModule` with `jsx` kept writes the JavaScript tab. `getPropertiesOfType`, `getDocumentationCommentOfSymbol` and `getJsDocTagsOfSymbol` give a type table's fields, doc comments and `@default`s. If a later release candidate or the release changes these, this section is updated first.
 - Borrowed: the `^?`, `@errors` and `---cut---` marks (from Twoslash), `ts2js`, and `AutoTypeTable`. Ours: built on TypeScript 7.1's own reader instead of the Twoslash package, and popups without JavaScript.
 
 ## Generated social preview images
@@ -404,7 +406,7 @@ Size: about 2,000 lines: math about 450, Mermaid about 250, the TypeScript featu
 2. Math.
 3. Mermaid.
 4. Generated preview images.
-5. The TypeScript features, once TypeScript 7.1 is stable.
+5. The TypeScript features, once TypeScript 7.1 is stable. (On 2026-12-10 the maintainer approved building them on the release candidate.)
 6. Docs pages, tests and the browser check.
 
 Steps 2, 3 and 4 touch different files and can go two at a time. If 7.1 isn't stable by step 5, 3c finishes without it, and the TypeScript features follow as their own step later.
@@ -416,7 +418,7 @@ Phase 3c is done when:
 - a test page with inline and block math, prices in dollars that stay text, and a planted bad formula that warns;
 - a page with flowchart, sequence, class and state diagrams, checked in light and dark, with the source shown without JavaScript; a page without diagrams loads no Mermaid file;
 - preview images for pages in English, and in Vietnamese and Japanese with a font file, opened in a browser and checked by eye, and the time for 1,000 pages reported;
-- once TypeScript 7.1 is stable: hover info with `^?`, `@errors`, `---cut---` and an import from the site's packages, a `ts2js` block with JSX, and an `AutoTypeTable` from a named source folder;
+- with TypeScript 7.1 (its release candidate until the release): hover info with `^?`, `@errors`, `---cut---` and an import from the site's packages, a `ts2js` block with JSX, and an `AutoTypeTable` from a named source folder;
 - the browser check as in 3a, and the project's own docs cover each feature.
 
 ## Stack change
@@ -428,7 +430,7 @@ Phase 3c is done when:
 | | `temml` | `mermaid` | `takumi-js` | `typescript` |
 |---|---|---|---|---|
 | For | math | diagrams | preview images | hover info, JavaScript tabs, type tables |
-| Version | 0.14.1, released 2026-12-09 | 12.4.1, 2026-12-01 | 2.22.1, 2026-11-20 | 7.1 once stable; the release candidate is 7.1.1-rc, 2026-12-04 |
+| Version | 0.14.1, released 2026-12-09 | 12.4.1, 2026-12-01 | 2.22.1, 2026-11-20 | 7.1 once stable; the release candidate is 7.1.1-rc, 2026-12-04, and on 2026-12-10 the maintainer approved using it |
 | Licence | MIT | MIT | MIT or Apache-2.0 | Apache-2.0 |
 | Deprecated | no | no | no | no |
 | Repo | ronkok/Temml, not archived | mermaid-js/mermaid, not archived | kane50613/takumi, not archived | microsoft/TypeScript, not archived (the native compiler's old repo, typescript-go, is archived, last pushed 2026-08-31, and the package now points here) |
