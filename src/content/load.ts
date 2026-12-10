@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { CONFIG_FILE, readLinks, type NavLink } from '../config.ts';
+import { CONFIG_FILE, isPictureForm, readLinks, type NavLink } from '../config.ts';
 import type { ExpandContext } from '../markdown/expand.ts';
 import type { MdNode } from '../markdown/nodes.ts';
 import { humanize } from '../util.ts';
@@ -19,6 +19,8 @@ export interface Page {
   description: string;
   /** `icon` from the frontmatter: a path to an image, or short text such as an emoji. */
   icon?: string;
+  /** `image` from the frontmatter: the picture link previews show, a file written relative to the page or a full `https://` address. */
+  image?: string;
   /** `layout: home` makes a landing page, without the sidebar or the table of contents. */
   layout: 'docs' | 'home';
   /** Buttons under the title of a home page, as written in the frontmatter. */
@@ -191,10 +193,14 @@ export function parsePage(file: string, source: string): Page | undefined {
     text = text.slice(fm[0].length);
   }
   if (data.draft === true) return undefined;
-  for (const key of ['title', 'description', 'icon'] as const) {
+  for (const key of ['title', 'description', 'icon', 'image'] as const) {
     if (data[key] !== undefined && typeof data[key] !== 'string') {
       throw new Error(`${file}: "${key}" in the frontmatter must be text.`);
     }
+  }
+  const image = ((data.image as string | undefined) ?? '').trim();
+  if (image && !isPictureForm(image)) {
+    throw new Error(`${file}: "image" in the frontmatter must be a file in the content folder, written relative to the page, or a full https:// address, not ${JSON.stringify(data.image)}.`);
   }
 
   if (data.layout !== undefined && data.layout !== 'home' && data.layout !== 'docs') {
@@ -222,6 +228,7 @@ export function parsePage(file: string, source: string): Page | undefined {
     title: title ?? fallbackTitle,
     description: (data.description as string | undefined) ?? '',
     icon: data.icon as string | undefined,
+    ...(image ? { image } : {}),
     layout: data.layout === 'home' ? 'home' : 'docs',
     actions,
     format: /\.mdx$/i.test(file) ? 'mdx' : 'md',

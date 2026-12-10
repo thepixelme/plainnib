@@ -59,6 +59,9 @@ img, svg { max-width: 100%; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 14px; text-decoration: none; cursor: pointer; }
 .icon-btn:hover { background: var(--bg-soft); color: var(--fg); }
 .menu-btn { margin-left: -8px; }
+/* The star count the browser script adds to the GitHub links, with "stars": true */
+.github-stars { margin-left: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.github-stars::before { content: "★" / ""; margin-right: 3px; }
 .search-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 210px; height: 34px; padding: 0 6px 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-soft); color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
 .search-btn:hover { color: var(--fg); }
 .search-btn kbd { margin-left: auto; }
@@ -188,7 +191,12 @@ h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.25; letter-spacing: -0.015
 .prose th { background: var(--bg-soft); font-weight: 600; }
 .prose .contains-task-list { padding-left: 0.25em; list-style: none; }
 .prose .task-list-item input { margin: 0 0.5em 0 0; vertical-align: -0.1em; }
-.last-updated { margin: 2.5em 0 0; color: var(--muted); font-size: 14px; }
+/* Under the page: "Edit this page on GitHub" and the day it last changed, side by side when they fit */
+.page-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; margin: 2.5em 0 0; color: var(--muted); font-size: 14px; }
+.last-updated { margin: 0; }
+.edit-link { display: inline-flex; align-items: center; gap: 6px; color: inherit; text-decoration: none; }
+.edit-link:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
+.edit-link svg { width: 15px; height: 15px; flex: none; }
 .prose .footnotes { margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
 
 /* Built-in components. Each works without JavaScript; tabs then show every panel under its label. */

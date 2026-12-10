@@ -14,6 +14,7 @@ import type { TocHeading } from '../markdown/render.ts';
 import { formatDay } from '../content/git.ts';
 import { esc } from '../util.ts';
 import { icons } from './icons.ts';
+import { socialTags } from './social.ts';
 
 export interface PageView {
   config: SiteConfig;
@@ -30,6 +31,10 @@ export interface PageView {
   actions?: NavLink[];
   /** The day the page was last committed, such as `2026-12-08`. */
   lastUpdated?: string;
+  /** The page's preview picture, from `previewPictures`. */
+  image?: string;
+  /** Where "Edit this page on GitHub" goes, with `"edit": true` in `github`. Home pages don't show it. */
+  editUrl?: string;
   /** The page has a "Try it" panel, so it loads the panel's styles and script. */
   tryIt?: boolean;
   /** Adds the live-reload script used by `plainnib dev`. */
@@ -64,6 +69,7 @@ export function renderPage(view: PageView): string {
     description && `<meta name="description" content="${esc(description)}">`,
     config.credit && '<meta name="generator" content="plainnib">',
     page && config.url && `<link rel="canonical" href="${esc(urls.absolutePage(page.path))}">`,
+    ...(page ? socialTags({ config, urls, page, title, description, image: view.image }) : []),
     page && `<link rel="alternate" type="text/markdown" href="${esc(urls.href(urls.markdownPath(page.path)))}">`,
     logo && logo.light === logo.dark && `<link rel="icon" href="${esc(assetHref(logo.light, urls))}">`,
     logo &&
@@ -82,8 +88,12 @@ export function renderPage(view: PageView): string {
   const tocList = home ? '' : renderToc(view.toc);
   const extras = [
     ...config.links.map((link) => `<li><a href="${esc(urls.link(link.href))}">${esc(link.text)}</a></li>`),
-    config.github ? `<li><a href="${esc(config.github)}">GitHub</a></li>` : '',
+    config.github ? `<li><a href="${esc(config.github.href)}"${starsAttribute(config)}>GitHub</a></li>` : '',
   ].join('');
+  const editLink = !home && view.editUrl ? `<a class="edit-link" href="${esc(view.editUrl)}">${icons.edit}<span>Edit this page on GitHub</span></a>` : '';
+  const lastUpdated = view.lastUpdated
+    ? `<p class="last-updated">Last updated <time datetime="${esc(view.lastUpdated)}">${esc(formatDay(view.lastUpdated))}</time></p>`
+    : '';
   const body = [
     '<a class="skip" href="#content">Skip to content</a>',
     renderBanner(view),
@@ -98,9 +108,7 @@ export function renderPage(view: PageView): string {
     home ? renderHero(view, title) : renderTitle(view, title),
     tocList ? `<details class="toc-inline"><summary>On this page</summary>${tocList}</details>` : '',
     `<div class="prose">${view.html}</div>`,
-    view.lastUpdated
-      ? `<p class="last-updated">Last updated <time datetime="${esc(view.lastUpdated)}">${esc(formatDay(view.lastUpdated))}</time></p>`
-      : '',
+    editLink || lastUpdated ? `<div class="page-meta">${editLink}${lastUpdated}</div>` : '',
     '</article>',
     home ? '' : renderPager(view),
     renderFooter(config),
@@ -219,7 +227,7 @@ function renderHeader({ config, urls }: PageView): string {
       ? `<nav class="nav-links" aria-label="Links">${config.links.map((link) => `<a href="${esc(urls.link(link.href))}">${esc(link.text)}</a>`).join('')}</nav>`
       : '',
     `<button class="search-btn" type="button" data-search-open aria-label="Search">${icons.search}<span>Search</span><kbd data-search-key>Ctrl K</kbd></button>`,
-    config.github ? `<a class="icon-btn github-link" href="${esc(config.github)}">GitHub</a>` : '',
+    config.github ? `<a class="icon-btn github-link" href="${esc(config.github.href)}"${starsAttribute(config)}>GitHub</a>` : '',
     '<div class="theme-switch" role="group" aria-label="Colour theme">',
     themeButton('light', 'Light', icons.sun),
     themeButton('system', 'Same as the system', icons.monitor),
@@ -228,6 +236,11 @@ function renderHeader({ config, urls }: PageView): string {
     '</div>',
     '</header>',
   ].join('');
+}
+
+/** With `"stars": true` in `github`, the GitHub links name the repository, and the browser script adds its star count to them. */
+function starsAttribute(config: SiteConfig): string {
+  return config.github?.stars && config.github.repo ? ` data-github-stars="${esc(config.github.repo)}"` : '';
 }
 
 /**

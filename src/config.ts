@@ -31,8 +31,13 @@ export interface SiteConfig {
   url?: string;
   /** Path or URL of a logo image, shown before the title; it can differ in dark mode. */
   logo?: LightDark;
-  /** Link to the project's GitHub repository, shown in the header. */
-  github?: string;
+  /** The project's GitHub repository: a link in the header and, in the object form, edit links and stars. */
+  github?: GitHubSetting;
+  /**
+   * The picture link previews show for pages without an `image` of their own: a file in the
+   * content folder, written relative to it, or a full `https://` address.
+   */
+  image?: string;
   /** Links shown in the header, and in the menu on phones. */
   links: NavLink[];
   /** A message shown above the header on every page. */
@@ -51,6 +56,25 @@ export interface SiteConfig {
   openapi: OpenApiSetting[];
 }
 
+/**
+ * The `github` setting. Written as a string, it is only the header link. Written as an object,
+ * `{"repo": "owner/name", …}`, it can also add edit links and the star count.
+ */
+export interface GitHubSetting {
+  /** The header link: the address written in the string form, or the repository's page. */
+  href: string;
+  /** The repository as `owner/name`. Only the object form has one. */
+  repo?: string;
+  /** The branch edit links open. Unset, it is the branch checked out, read from git. */
+  branch?: string;
+  /** The content folder's path in the repository, without slashes at either end; `''` is its top. Unset, it is read from git. */
+  folder?: string;
+  /** Show "Edit this page on GitHub" on each page. Default: false. */
+  edit: boolean;
+  /** Show the repository's star count by the header link, fetched by the reader's browser. Default: false. */
+  stars: boolean;
+}
+
 /** One entry of `openapi`: an OpenAPI file, and the folder its pages are made in. */
 export interface OpenApiSetting {
   /** The OpenAPI file, relative to the content folder and inside it, such as `api/openapi.yaml`. */
@@ -63,7 +87,7 @@ export interface OpenApiSetting {
   tryIt: boolean;
 }
 
-const STRING_FIELDS = ['title', 'description', 'url', 'github'] as const;
+const STRING_FIELDS = ['title', 'description', 'url', 'image'] as const;
 const HEX_COLOUR = /^#(?:[\da-f]{3}|[\da-f]{6})$/i;
 
 export async function loadConfig(folder: string): Promise<SiteConfig> {
@@ -102,7 +126,6 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     title: (input.title as string | undefined) ?? 'Documentation',
     description: (input.description as string | undefined) ?? '',
     url: input.url as string | undefined,
-    github: input.github as string | undefined,
     links: readLinks(input.links, 'links'),
     credit: (input.credit as boolean | undefined) ?? true,
     lastUpdated: (input.lastUpdated as boolean | undefined) ?? false,
@@ -112,8 +135,17 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
   };
   if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');
   if (input.banner !== undefined) config.banner = readBanner(input.banner);
+  const github = readGitHub(input.github);
+  if (github) config.github = github;
+  const image = typeof input.image === 'string' ? input.image.trim() : '';
+  if (image) {
+    if (!isPictureForm(image)) {
+      throw new Error(`${CONFIG_FILE}: "image" must be a file in the content folder, written relative to it, such as "images/preview.png", or a full https:// address, not ${JSON.stringify(input.image)}.`);
+    }
+    config.image = image;
+  }
   // These links are on every page, so one that would run code stops the build.
-  const links = [...config.links.map((link) => link.href), config.banner?.href, config.github];
+  const links = [...config.links.map((link) => link.href), config.banner?.href, config.github?.href];
   if (links.some((href) => href !== undefined && isScriptUrl(href))) {
     throw new Error(`${CONFIG_FILE}: a link in the settings is a javascript: link, which would run code. Use a web address or a path.`);
   }
@@ -197,6 +229,66 @@ function readOpenApi(value: unknown): OpenApiSetting[] {
     }
     return { file, folder, per: item.per === 'operation' ? 'operation' : 'tag', tryIt: item.tryIt !== false };
   });
+}
+
+const GITHUB_KEYS = ['repo', 'branch', 'folder', 'edit', 'stars'];
+/** A GitHub owner (letters, digits and single hyphens), then a repository name. */
+const GITHUB_REPO = /^[a-z\d][a-z\d-]{0,38}\/(?!\.\.?$)[\w.-]{1,100}$/i;
+
+/** Reads `github`: the repository's address, or `{"repo": "owner/name", …}` with its optional settings. */
+function readGitHub(value: unknown): GitHubSetting | undefined {
+  if (value === undefined || value === '') return undefined;
+  if (typeof value === 'string') return { href: value, edit: false, stars: false };
+  if (!isObject(value)) {
+    throw new Error(`${CONFIG_FILE}: "github" must be the repository's address, or an object such as {"repo": "owner/name", "edit": true}.`);
+  }
+  for (const key of Object.keys(value)) {
+    if (!GITHUB_KEYS.includes(key)) {
+      throw new Error(`${CONFIG_FILE}: "github" has "${key}", which isn't one of its settings: ${GITHUB_KEYS.map((k) => `"${k}"`).join(', ')}.`);
+    }
+  }
+  const repo = value.repo;
+  if (typeof repo !== 'string' || !GITHUB_REPO.test(repo)) {
+    const not = repo === undefined ? '' : `, not ${JSON.stringify(repo)}`;
+    throw new Error(`${CONFIG_FILE}: "github.repo" must be the repository's owner and name, such as "thepixelme/plainnib"${not}.`);
+  }
+  for (const key of ['edit', 'stars'] as const) {
+    if (value[key] !== undefined && typeof value[key] !== 'boolean') throw new Error(`${CONFIG_FILE}: "github.${key}" must be true or false.`);
+  }
+  const setting: GitHubSetting = { href: `https://github.com/${repo}`, repo, edit: value.edit === true, stars: value.stars === true };
+  if (value.branch !== undefined) {
+    if (typeof value.branch !== 'string' || value.branch.trim() === '') {
+      throw new Error(`${CONFIG_FILE}: "github.branch" must be the name of a branch, such as "main".`);
+    }
+    setting.branch = value.branch.trim();
+  }
+  if (value.folder !== undefined) {
+    const folder = typeof value.folder === 'string' ? repoFolder(value.folder) : undefined;
+    if (folder === undefined) {
+      const not = typeof value.folder === 'string' ? `, not ${JSON.stringify(value.folder)}` : '';
+      throw new Error(`${CONFIG_FILE}: "github.folder" must be the content folder's path in the repository, such as "docs", or "" for its top${not}.`);
+    }
+    setting.folder = folder;
+  }
+  return setting;
+}
+
+/** A folder's path in a repository, tidied: `/docs/` and `./docs` are `docs`, and `.` is `''`. Nothing for a path that leaves the repository. */
+function repoFolder(written: string): string | undefined {
+  const path = written.trim().replaceAll('\\', '/').replace(/^\/+/, '');
+  if (/^[a-z][a-z\d+.-]*:/i.test(path)) return undefined;
+  const normal = posix.normalize(path === '' ? '.' : path).replace(/\/+$/, '');
+  if (normal === '..' || normal.startsWith('../')) return undefined;
+  return normal === '.' ? '' : normal;
+}
+
+/**
+ * Whether a preview picture is written in a form that can work: a full `https://` address, or a
+ * path, which is then looked for in the content folder. Other kinds of address can't.
+ */
+export function isPictureForm(value: string): boolean {
+  if (/^https:\/\//i.test(value)) return URL.canParse(value);
+  return !value.startsWith('//') && !/^[a-z][a-z\d+.-]*:/i.test(value);
 }
 
 function readBanner(value: unknown): Banner {

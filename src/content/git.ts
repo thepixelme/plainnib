@@ -62,6 +62,31 @@ export async function gitDates(root: string): Promise<GitDates> {
     : { dates };
 }
 
+/**
+ * The branch checked out where `dir` is, or `main` when git can't tell: without git, outside a
+ * repository, before the first commit, or with no branch checked out (a "detached HEAD").
+ */
+export async function gitBranch(dir: string): Promise<string> {
+  try {
+    const branch = (await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).replace(/\r?\n$/, '');
+    return branch && branch !== 'HEAD' ? branch : 'main';
+  } catch {
+    return 'main';
+  }
+}
+
+/**
+ * Where `dir` is in its git repository, such as `site` or `docs/content`, without slashes at
+ * either end; `''` at the repository's top. Nothing without git or outside a repository.
+ */
+export async function gitFolder(dir: string): Promise<string | undefined> {
+  try {
+    return (await git(dir, ['rev-parse', '--show-prefix'])).replace(/\r?\n$/, '').replace(/\/+$/, '');
+  } catch {
+    return undefined;
+  }
+}
+
 const MONTHS = [
   'January',
   'February',

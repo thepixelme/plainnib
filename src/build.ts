@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
 import { loadContent, sourceOf, type Page } from './content/load.ts';
 import { gitDates } from './content/git.ts';
+import { editLinks } from './content/github.ts';
 import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, type TreeFolder } from './content/tree.ts';
 import { accentWarnings } from './theme/colour.ts';
 import { buildLlmsFull, buildLlmsTxt, llmsSections, type LlmsPage } from './llms/index.ts';
@@ -13,6 +14,7 @@ import { addApiPages, OpenApiFiles } from './openapi/site.ts';
 import { DataFiles } from './schema/files.ts';
 import { buildSearchFile, type SearchDoc } from './search/index.ts';
 import { notFoundHtml, renderPage } from './theme/page.ts';
+import { previewPictures } from './theme/social.ts';
 import { ASSETS_DIR } from './util.ts';
 
 /** A file of the built site: either its contents, or the path of a file to copy. */
@@ -110,6 +112,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     assets: new Set(content.assets),
     urls,
   };
+  const pictureOf = previewPictures(config, urls, targets.assets, (message) => warnings.push(message));
+  const editLink = await editLinks(root, config.github, (message) => warnings.push(message));
 
   const files = new Map<string, OutputFile>();
   for (const asset of content.assets) files.set(asset, { source: join(root, ...asset.split('/')) });
@@ -159,6 +163,9 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         toc: rendered.toc,
         actions,
         lastUpdated,
+        image: pictureOf(page),
+        // A page made from an OpenAPI file links to that file.
+        editUrl: editLink?.(page.generated?.from ?? page.file),
         prev: position > 0 ? inSidebar[position - 1] : undefined,
         next: position !== -1 ? inSidebar[position + 1] : undefined,
         tryIt: rendered.tryIt,
@@ -258,7 +265,7 @@ const isWeb = (url: string) => /^https?:\/\//i.test(url);
 
 /** Links in the settings: header links, the banner and GitHub. */
 function settingsLinks(config: SiteConfig): ExternalLink[] {
-  const hrefs = [...config.links.map((link) => link.href), config.banner?.href, config.github];
+  const hrefs = [...config.links.map((link) => link.href), config.banner?.href, config.github?.href];
   return hrefs.filter((href): href is string => !!href).map((url) => ({ url, where: CONFIG_FILE }));
 }
 

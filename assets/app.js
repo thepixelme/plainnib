@@ -1,13 +1,15 @@
 // @ts-check
 // plainnib browser script: the theme switch, the banner, the menu drawer, tabs, the table of
-// contents that follows the reader, "Copy Markdown", the code blocks' copy buttons, and search.
-// Every part is optional: without it, pages still read fine.
+// contents that follows the reader, "Copy Markdown", the code blocks' copy buttons, search, and
+// the GitHub star count. Every part is optional: without it, pages still read fine.
 
 const root = document.documentElement;
 const base = root.dataset.base || '/';
 const THEME_KEY = 'plainnib-theme';
 const BANNER_KEY = 'plainnib-banner';
 const TABS_KEY = 'plainnib-tabs:';
+const STARS_KEY = 'plainnib-stars:';
+const DAY = 24 * 60 * 60 * 1000;
 /** Shows a tab panel; set up by setupTabs. @type {(panel: HTMLElement) => void} */
 let revealTab = () => {};
 
@@ -20,6 +22,7 @@ setupToc();
 setupCopyMarkdown();
 setupCodeCopy();
 setupSearch();
+setupStars();
 
 function setupTheme() {
   const buttons = document.querySelectorAll('[data-theme-choice]');
@@ -505,4 +508,62 @@ function highlight(text, terms) {
     mark.textContent = part;
     return mark;
   });
+}
+
+/**
+ * With `"stars": true`, the GitHub links name the repository, and this asks GitHub's public API
+ * for its star count, then shows it by each link. The count is remembered for a day, so a reader
+ * asks GitHub at most once a day. If anything fails, nothing is shown.
+ */
+function setupStars() {
+  const links = /** @type {HTMLElement[]} */ ([...document.querySelectorAll('[data-github-stars]')]);
+  const repo = links[0]?.dataset.githubStars ?? '';
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return;
+  const key = STARS_KEY + repo;
+  /** @param {number} count */
+  const show = (count) => {
+    for (const link of links) {
+      const stars = document.createElement('span');
+      stars.className = 'github-stars';
+      stars.title = `${count.toLocaleString('en')} stars`;
+      const words = document.createElement('span');
+      words.className = 'sr-only';
+      words.textContent = ' stars';
+      stars.append(shortCount(count), words);
+      link.append(stars);
+    }
+  };
+  /** @param {unknown} count */
+  const isCount = (count) => Number.isSafeInteger(count) && /** @type {number} */ (count) >= 0;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? 'null');
+    const age = Date.now() - Number(saved?.time);
+    if (isCount(saved?.count) && age >= 0 && age < DAY) return show(saved.count);
+  } catch {
+    // Nothing saved can be read; ask GitHub.
+  }
+  fetch(`https://api.github.com/repos/${repo}`, { referrerPolicy: 'no-referrer' })
+    .then((response) => {
+      if (!response.ok) throw new Error(`GitHub: ${response.status}`);
+      return response.json();
+    })
+    .then((data) => {
+      const count = data?.stargazers_count;
+      if (!isCount(count)) return;
+      try {
+        localStorage.setItem(key, JSON.stringify({ count, time: Date.now() }));
+      } catch {
+        // Storage can be blocked; GitHub is then asked again on the next page.
+      }
+      show(count);
+    })
+    .catch(() => {});
+}
+
+/**
+ * A count in short form: `999`, `1.2k`, `12.3k`, `1.5m`.
+ * @param {number} count
+ */
+function shortCount(count) {
+  return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(count).toLowerCase();
 }
