@@ -12,7 +12,7 @@ When the site has [tabs](sidebar.md#tabs), the search dialog has a button for ea
 
 ## How it works
 
-When the site is built, each page is split into sections, one per heading, and indexed with [MiniSearch](https://github.com/lucaong/minisearch). The index is written once, to `/_plainnib/search.json`. The browser loads it the first time someone searches, and searches without a server. Searches match the starts of words and allow small typos. A query's first 20 words are searched, and the rest left out.
+When the site is built, each page is split into sections, one per heading, and indexed with [MiniSearch](https://github.com/lucaong/minisearch). The index is written once, to `/_plainnib/search.json`. The browser loads it the first time someone searches, and searches without a server. Searches match the starts of words and allow small typos. A single letter matches the starts of words only as the last word, the one being typed; earlier in a query it must be a whole word. A query's first 20 words are searched, and the rest left out.
 
 The [MCP server](ai-agents.md) reads the same index, so agents and people get the same results, and agents can limit a search to one tab too.
 
