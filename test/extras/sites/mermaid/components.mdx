@@ -1,0 +1,40 @@
+---
+title: Components
+description: Mermaid diagrams in an MDX page.
+---
+
+<Callout type="info">
+A diagram in a callout:
+
+```mermaid
+flowchart LR
+  Callout --> Diagram
+```
+</Callout>
+
+<Tabs items={['Text', 'Diagram']}>
+<Tab value="Text">
+
+The diagram is in the other tab, drawn while it is hidden.
+
+</Tab>
+<Tab value="Diagram">
+
+```mermaid
+flowchart TD
+  Hidden[Drawn in a hidden tab] --> Shown[Shown when the tab opens]
+```
+
+</Tab>
+</Tabs>
+
+```mermaid tab="Diagram"
+sequenceDiagram
+  Tab->>Code: switch
+```
+
+```text tab="Text"
+A code tab beside a diagram tab.
+```
+
+<include>./_parts/flow.mdx</include>

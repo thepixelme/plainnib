@@ -68,6 +68,7 @@ export const ENGLISH = {
   // In the page's content.
   'heading.link': 'Link to this section',
   'code.copy': 'Copy code',
+  'diagram.failed': "This diagram couldn't be drawn, so its source is shown.",
   'copy.done': 'Copied',
   'copy.failed': "Couldn't copy",
   'zoom.close': 'Close',

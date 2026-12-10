@@ -243,6 +243,7 @@ These are the keys, with their English. Some are read only by screen readers, su
 |---|---|
 | `heading.link` | Link to this section |
 | `code.copy` | Copy code |
+| `diagram.failed` | This diagram couldn't be drawn, so its source is shown. |
 | `copy.done` | Copied |
 | `copy.failed` | Couldn't copy |
 | `zoom.close` | Close |

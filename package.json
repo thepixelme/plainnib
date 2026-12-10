@@ -34,6 +34,8 @@
     "assets/try-it.js",
     "assets/try-it.css",
     "assets/math.css",
+    "assets/mermaid.js",
+    "assets/mermaid.css",
     "starter",
     "README.md",
     "LICENSE"

@@ -1,0 +1,6 @@
+{
+  "title": "Diagrams test",
+  "url": "https://example.com/docs/",
+  "mermaid": true,
+  "i18n": { "defaultLanguage": "en", "languages": ["en", "vi"] }
+}
