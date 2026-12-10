@@ -1,6 +1,6 @@
 ---
 title: Components
-description: Callouts, cards, steps, tabs, accordions and file trees, in .mdx pages.
+description: Callouts, cards, steps, tabs, accordions, file trees, type tables and JSON Schemas, in .mdx pages.
 ---
 
 A page whose file ends in `.mdx` can use the components on this page as well as everything Markdown does. `.md` pages stay plain Markdown, so a `<` or `{` in them is just text.
@@ -14,7 +14,8 @@ plainnib reads MDX without running it. Each component is drawn by plainnib when 
 ## The rules
 
 - Each component starts on a line of its own.
-- Attribute values can be text (`title="Install"`), numbers (`defaultIndex={1}`), `true` or `false`, a bare name meaning true (`persist`), or a list of text (`items={['npm', 'pnpm']}`).
+- Attribute values can be text (`title="Install"`), numbers (`defaultIndex={1}`), `true` or `false`, a bare name meaning true (`persist`), lists (`items={['npm', 'pnpm']}`) and objects (`type={{ port: { type: 'number' } }}`).
+- Inside `{…}`, only plain data is read: text in quotes or backticks, numbers (negative ones too), `true`, `false`, `null`, lists and objects. Anything that would need running, such as a variable, a calculation, a function, `${…}` in backticks, a spread (`...rest`) or a shorthand key (`{ port }`), stops the build.
 - Lowercase HTML tags such as `<kbd>` and `<img>` are kept, as in `.md` pages.
 - `{/* … */}` is a comment, and is left out of the page. MDX doesn't allow `<!-- … -->`.
 - Links in `href` and `src` are checked and rewritten like Markdown links.
@@ -200,6 +201,83 @@ Opening one accordion closes the others. Add `type="multiple"` to `Accordions` t
 <File name="package.json" />
 </Files>
 
+## Type tables
+
+A type table lists the fields of an object, such as a function's options, with each one's type and default:
+
+```mdx
+<TypeTable
+  type={{
+    file: { type: 'string', required: true, description: 'The OpenAPI file, relative to the content folder.' },
+    folder: { type: 'string', required: true, description: 'The folder the pages go in, such as `reference/api`.' },
+    per: { type: "'tag' | 'operation'", default: "'tag'", description: 'One page per tag, or one per operation.' },
+    tryIt: { type: 'boolean', default: 'true', description: 'Show the **Try it** panel under each operation.' },
+  }}
+/>
+```
+
+<TypeTable
+  type={{
+    file: { type: 'string', required: true, description: 'The OpenAPI file, relative to the content folder.' },
+    folder: { type: 'string', required: true, description: 'The folder the pages go in, such as `reference/api`.' },
+    per: { type: "'tag' | 'operation'", default: "'tag'", description: 'One page per tag, or one per operation.' },
+    tryIt: { type: 'boolean', default: 'true', description: 'Show the **Try it** panel under each operation.' },
+  }}
+/>
+
+Each field can have:
+
+| Key | What it holds |
+|---|---|
+| `type` | The type, as text. Every field needs one |
+| `description` | Markdown, shown under the field's row so the table fits a phone |
+| `default` | The default. Text is shown as it is; anything else as JSON |
+| `required` | `true` adds a "required" tag |
+| `deprecated` | `true` strikes the name through and adds a "deprecated" tag |
+
+A long description can go in backticks over several lines; the indent the lines share is taken away. Links in it are checked like the page's own. A key that isn't one of these is a warning.
+
+Tables are written by hand: plainnib doesn't yet make them from TypeScript types, as Fumadocs' `AutoTypeTable` does.
+
+## JSON Schema
+
+`Schema` shows a JSON Schema as a tree of fields: each one's name, type, whether it's required, description, allowed values, default, examples and limits. Objects and lists inside it open and close.
+
+```mdx
+<Schema src="../examples/order.schema.json" />
+```
+
+<Schema src="../examples/order.schema.json" />
+
+`src` is a JSON or YAML file, written relative to the page. A `#` part picks one schema inside it, and `title` labels the top:
+
+```mdx
+<Schema src="../examples/order.schema.json#/$defs/Line" title="A line of an order" />
+```
+
+<Schema src="../examples/order.schema.json#/$defs/Line" title="A line of an order" />
+
+What it reads, from drafts 2020-12 and 07:
+
+- `properties`, `required`, `items` and `prefixItems`, and `additionalProperties`;
+- `enum`, `const`, `default`, `examples` (and OpenAPI 3.0's `example`), and `format`;
+- `type: ["string", "null"]` and OpenAPI 3.0's `nullable`, `readOnly`, `writeOnly` and `deprecated`;
+- limits such as `minimum`, `maxLength`, `pattern`, `minItems` and `uniqueItems`;
+- `allOf`, merged into one, and `oneOf` and `anyOf`, both shown as "one of".
+
+A `$ref` can point inside the same file (`#/$defs/Line`, any other JSON pointer, or an `$anchor`) or to another file, by a path relative to the file it's in. A schema that refers back to itself shows "see above", linking to the field it repeats.
+
+The file, and every file a `$ref` leads to, must be inside the content folder: plainnib won't read a path that leaves it, an absolute path, a web address, or a link (symlink) to a file outside it. A file it can't read, and a `$ref` that leads nowhere, is a warning, and the view shows "Couldn't read" in its place.
+
+Text from the schema is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, and only links to web pages, to pages of the site and to `#` anchors are kept.
+
+## API operations and MCP tools
+
+Two more components show reference docs made from files:
+
+- `APIOperation` shows one operation of an OpenAPI file. See [API reference pages](api-reference.md#one-operation-in-any-page).
+- `McpTools` shows the tools an MCP server lists. See [MCP tool pages](mcp-tools.mdx).
+
 ## In the Markdown copy
 
 AI tools, search and the MCP server read each page as Markdown, so every component has a plain form:
@@ -212,3 +290,7 @@ AI tools, search and the MCP server read each page as Markdown, so every compone
 | Tabs | each tab's label in bold, then its content |
 | Accordion | its title in bold, then its content |
 | Files | a tree drawn in a code block |
+| TypeTable | a table with a column for each field's description |
+| Schema | its title or type in bold, then a nested list of its fields |
+| APIOperation | headings, tables and lists, with the curl sample |
+| McpTools | a heading for each tool, its description and hints, and its input and output as nested lists |

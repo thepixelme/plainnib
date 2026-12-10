@@ -11,9 +11,12 @@ plainnib build [folder]   Write the static site to dist/
 plainnib check [folder]   Check the links to other sites, as well as the build's own checks
 plainnib serve [dist]     Serve a built site, with the MCP endpoint at /mcp
 plainnib mcp [source]     MCP server over stdio
+plainnib tools <address>  Save the tools an MCP server lists, as JSON
+plainnib tools -- <command> [args...]
+                          The same, from a server that the command starts
 ```
 
-The folder defaults to the current folder.
+The folder defaults to the current folder, except for `tools`, which needs a server.
 
 ## init
 
@@ -60,3 +63,19 @@ Runs the [MCP server](../guides/ai-agents.md) over stdio, for agents that start 
 - a site's address, such as `https://docs.example.com`;
 - a built site folder, such as `dist`;
 - a content folder, which is built in memory first.
+
+## tools
+
+Connects to an MCP server, asks for its tools (`tools/list`), and saves the list as JSON, for an [`McpTools`](../guides/mcp-tools.mdx) page. Give the server's address, or the command that starts it after `--`:
+
+```bash
+npx plainnib tools https://mcp.example.com/mcp -o docs/tools.json
+npx plainnib tools -o docs/tools.json -- node server.js
+```
+
+| Option | Meaning |
+|---|---|
+| `-o`, `--out <file>` | The file to write (default: standard output) |
+| `--header-env <Name=VAR>` | Sends the header `Name` with the value of the environment variable `VAR`, so a token stays out of the command. Repeatable; only for an address |
+
+Everything after `--` is the server's command, so options go before it. Redirects aren't followed, and an address with a user name or password in it is refused. See [MCP tool pages](../guides/mcp-tools.mdx#save-the-tool-list) for the details.

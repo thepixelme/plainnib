@@ -1,0 +1,195 @@
+openapi: 3.1.0
+info:
+  title: Example Shop API
+  version: 1.0.0
+  summary: A made-up API, to show the pages plainnib makes from an OpenAPI file.
+  description: |
+    Nothing answers at this API's address: the shop doesn't exist. These pages are made from
+    [`examples/shop-api.yaml`](../../examples/shop-api.yaml) each time the site is built.
+    [API reference pages](../../guides/api-reference.md) explains how.
+servers:
+  - url: https://{region}.shop.example.com/v1
+    description: Made up, so nothing answers
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+        description: Where the shop keeps your data.
+tags:
+  - name: Orders
+    description: Make, read and cancel orders.
+  - name: Webhooks
+    description: What the shop sends to your server when something happens.
+security:
+  - bearer: []
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      summary: List orders
+      description: The newest orders first, a page at a time.
+      tags: [Orders]
+      parameters:
+        - name: status
+          in: query
+          description: Only orders with one of these statuses.
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [open, paid, sent, cancelled]
+          example: [open, paid]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: The `next` value from the page before.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of orders.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [orders]
+                properties:
+                  orders:
+                    type: array
+                    items:
+                      $ref: 'order.schema.json'
+                  next:
+                    type: [string, 'null']
+                    description: Pass this as `cursor` to get the next page. `null` on the last page.
+    post:
+      operationId: createOrder
+      summary: Create an order
+      tags: [Orders]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'order.schema.json'
+            examples:
+              mug:
+                summary: Two mugs
+                value:
+                  lines:
+                    - sku: MUG-0042
+                      quantity: 2
+                  note: Gift wrap, please.
+      responses:
+        '201':
+          description: The order was made.
+          headers:
+            Location:
+              description: The new order's address.
+              schema:
+                type: string
+                format: uri
+          content:
+            application/json:
+              schema:
+                $ref: 'order.schema.json'
+        '400':
+          $ref: '#/components/responses/Problem'
+  /orders/{orderId}:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      operationId: getOrder
+      summary: Get an order
+      tags: [Orders]
+      responses:
+        '200':
+          description: The order.
+          content:
+            application/json:
+              schema:
+                $ref: 'order.schema.json'
+              example:
+                id: ord_8f2k
+                status: paid
+                lines:
+                  - sku: MUG-0042
+                    quantity: 2
+                note: null
+                payment:
+                  last4: '4242'
+        '404':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: cancelOrder
+      summary: Cancel an order
+      description: Only an order that hasn't been sent can be cancelled.
+      tags: [Orders]
+      security:
+        - apiKey: []
+      responses:
+        '204':
+          description: The order was cancelled.
+        '409':
+          $ref: '#/components/responses/Problem'
+webhooks:
+  orderPaid:
+    post:
+      operationId: orderPaid
+      summary: An order was paid
+      description: Sent to the address you gave the shop, once the payment has cleared.
+      tags: [Webhooks]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event, order]
+              properties:
+                event:
+                  const: order.paid
+                order:
+                  $ref: 'order.schema.json'
+      responses:
+        '200':
+          description: Answer with any 2xx status to say you got it.
+components:
+  parameters:
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: The order's `id`.
+      schema:
+        type: string
+      example: ord_8f2k
+  responses:
+    Problem:
+      description: Something is wrong with the request.
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            properties:
+              title:
+                type: string
+                examples: [The order has already been sent.]
+              status:
+                type: integer
+                examples: [409]
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: A token from the shop's settings page.
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: An admin key. Only some operations take it.

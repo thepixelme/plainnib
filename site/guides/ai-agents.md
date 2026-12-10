@@ -14,7 +14,7 @@ Every build writes:
 - an `llms-full.txt` for each top-level folder, such as `/guides/llms-full.txt`, with only that folder's pages, linked from `llms.txt`;
 - a Markdown copy of each page at its path plus `.md`: `/guides/setup/` has `/guides/setup.md`, and the home page has `/index.md`.
 
-Each HTML page points to its copy with `<link rel="alternate" type="text/markdown">`. With `url` set in [the settings](../reference/settings.md), these files use full URLs. [Components](components.mdx) in `.mdx` pages become plain Markdown in the copies.
+Each HTML page points to its copy with `<link rel="alternate" type="text/markdown">`. With `url` set in [the settings](../reference/settings.md), these files use full URLs. [Components](components.mdx) in `.mdx` pages become plain Markdown in the copies, and so do [API reference pages](api-reference.md) and [MCP tool pages](mcp-tools.mdx): each operation and each tool becomes a heading with its tables and lists, and an operation keeps its curl sample. Code blocks appear as readers see them, without their [marks](writing-pages.md#marking-lines-and-words).
 
 `plainnib dev` and `plainnib serve` also answer a page's own address with its Markdown copy when the request asks for Markdown first: when its `Accept` header ranks `text/markdown` above `text/html`, or lists Markdown without HTML. Static hosts can't do this, so agents should use the `.md` address there.
 
@@ -37,9 +37,11 @@ The [Model Context Protocol](https://modelcontextprotocol.io) lets an agent use 
 | `read_page` | `url`: a page's URL or path | the page as Markdown, or close matches if there's no such page |
 | `search_docs` | `query`; `limit` (1 to 20, default 8); `section`, a top-level folder name | the best sections: title, heading, URL and a snippet |
 
+[MCP tool pages](mcp-tools.mdx#example-plainnibs-own-tools) shows the three as a reference page, saved with `plainnib tools`.
+
 With `section`, the search only looks in that folder, and `limit` counts only results from it. The tool's description lists the folder names, so an agent knows what it can pass, and an unknown name gets an answer listing them. A site built with an older version of plainnib has no sections in its search index; searching it by section asks you to rebuild it.
 
-The server only reads what the build wrote: the page list, the search index and the Markdown copies.
+The server only reads what the build wrote: the page list, the search index and the Markdown copies. API and tool pages are among them, so an agent can search for an operation and read its parameters, responses and curl sample, or look up a tool's input.
 
 ### Run it on your computer
 

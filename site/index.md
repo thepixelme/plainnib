@@ -12,9 +12,10 @@ actions:
 plainnib turns a folder of Markdown files into a documentation website. Point it at a folder and you get:
 
 - a sidebar built from your folders, with tabs for docs that have separate parts, and a table of contents on every page;
-- [components](guides/components.mdx) such as tabs, cards and steps in `.mdx` pages, and GitHub's notes in any page;
+- [components](guides/components.mdx) such as tabs, cards, steps and type tables in `.mdx` pages, and GitHub's notes in any page;
 - search that works on any static host, with no server and no account;
-- code highlighting in light and dark, and a layout that works on a phone;
+- [code blocks](guides/writing-pages.md#code-blocks) highlighted in light and dark, with titles, marked lines, tabs and a copy button, and a layout that works on a phone;
+- [API reference pages](guides/api-reference.md) made from an OpenAPI file, with a panel to try each request, and [pages for an MCP server's tools](guides/mcp-tools.mdx);
 - broken links and missing headings reported on every build;
 - `llms.txt`, `llms-full.txt` and a Markdown copy of every page, for AI tools, with buttons to copy a page or open it in ChatGPT or Claude;
 - an [MCP server](guides/ai-agents.md), so AI agents such as Claude, ChatGPT and Cursor can list, read and search your docs.

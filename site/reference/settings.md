@@ -18,6 +18,8 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
   "theme": { "accent": { "light": "#0b6bcb", "dark": "#58a6ff" } },
   "lastUpdated": true,
   "pageActions": true,
+  "codeCopy": true,
+  "openapi": [{ "file": "api/openapi.yaml", "folder": "reference/api" }],
   "credit": true
 }
 ```
@@ -34,9 +36,11 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `theme.accent` | `#2350c8`, and `#86a8ff` in dark mode | The colour of links, the current page and buttons: `"#0b6bcb"`, or `{"light": …, "dark": …}` |
 | `lastUpdated` | `false` | Shows the day each page was last committed to git |
 | `pageActions` | `true` | Shows "Copy Markdown", "Open in ChatGPT" and "Open in Claude" under each page's title |
+| `codeCopy` | `true` | Gives every code block a button that copies its code. Set it to `false` to remove the buttons |
+| `openapi` | none | Makes API reference pages from OpenAPI files: a list of entries, described [below](#openapi) |
 | `credit` | `true` | Shows "Built with plainnib" in the footer and a `generator` tag in each page. Set it to `false` to remove both |
 
-Without `url`, links in `llms.txt` and the Markdown copies are paths, and `build` prints a note saying so. [Home page and look](../guides/home-and-look.md) shows the logo, links, banner and accent in use.
+Without `url`, links in `llms.txt` and the Markdown copies are paths, and `build` prints a note saying so. A `javascript:` link in `links`, `banner` or `github` stops the build, since it would be on every page. [Home page and look](../guides/home-and-look.md) shows the logo, links, banner and accent in use.
 
 ## Dates from git
 
@@ -46,3 +50,25 @@ With `"lastUpdated": true`, the build runs one `git log` over the content folder
 - The day is counted in UTC, so every computer builds the same page.
 - Without git, or outside a repository, the build warns and leaves the dates out.
 - In a shallow clone, which holds only the latest commits, dates can be wrong, and the build warns. In GitHub Actions, set `fetch-depth: 0` on `actions/checkout`.
+
+## openapi
+
+Each entry of `openapi` makes the pages for one OpenAPI file. [API reference pages](../guides/api-reference.md) shows what they hold.
+
+```json
+{
+  "openapi": [
+    { "file": "api/openapi.yaml", "folder": "reference/api" },
+    { "file": "api/admin.json", "folder": "reference/admin-api", "per": "operation", "tryIt": false }
+  ]
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `file` | none, required | The OpenAPI 3.0 or 3.1 file, in JSON or YAML, written relative to the content folder |
+| `folder` | none, required | The folder the pages go in, relative to the content folder |
+| `per` | `"tag"` | `"tag"` makes one page per tag; `"operation"` makes one page per operation |
+| `tryIt` | `true` | `false` leaves out the "Try it" panel |
+
+`file` and `folder` must be inside the content folder. An entry with another key, or a path that leaves the content folder, stops the build.

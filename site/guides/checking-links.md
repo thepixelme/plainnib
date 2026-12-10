@@ -14,7 +14,9 @@ warning: guides/setup.md:37 links to missing.md, but there is no such page (or i
 warning: index.md:12 links to #instal, but this page has no heading or element with that id.
 ```
 
-A `#` link can point to a heading, a tab or accordion `id`, or any `id` in the page's HTML. `#top` always works.
+A `#` link can point to a heading, a tab or accordion `id`, or any `id` in the page's HTML. `#top` always works. Links to [API pages](api-reference.md#linking-to-an-operation) and their operations are checked the same way.
+
+A link whose address starts with `javascript:` would run code, so it is never linked: the page keeps its words, and the build warns. In the settings, such a link stops the build.
 
 ## Links to other sites
 

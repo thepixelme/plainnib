@@ -25,7 +25,12 @@ plainnib is released under the [MIT licence](https://github.com/thepixelme/plain
 - theming through CSS variables;
 - `llms-full.txt` for each section, the copy and open buttons, and answering requests for Markdown;
 - a search filter with one tag per section;
-- a command that starts a new site.
+- a command that starts a new site;
+- code block titles, line numbers and tabs written after the language, the `[!code …]` marks (which Fumadocs takes from Shiki's transformers), and `package-install` blocks;
+- the `TypeTable` component and its fields;
+- API reference pages made from an OpenAPI file, what each operation shows, a JSON Schema view inside them, and a panel to send a request.
+
+Ours, not Fumadocs': tab groups that are always remembered, marks taken out of the Markdown copies and search, the `Schema` and `McpTools` components and the `tools` command, API pages made in memory with one page per tag, and a "Try it" panel with no proxy that saves nothing.
 
 GitHub's alert syntax (`> [!NOTE]`) comes from GitHub, not Fumadocs.
 
@@ -35,4 +40,4 @@ GitHub's alert syntax (`> [!NOTE]`) comes from GitHub, not Fumadocs.
 - [Shiki](https://shiki.style) for code highlighting;
 - [MiniSearch](https://github.com/lucaong/minisearch) for search;
 - the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) and [Zod](https://zod.dev) for the MCP server;
-- [yaml](https://eemeli.org/yaml/) for frontmatter.
+- [yaml](https://eemeli.org/yaml/) for frontmatter, and for schemas and OpenAPI files written in YAML.

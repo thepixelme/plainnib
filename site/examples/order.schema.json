@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Order",
+  "description": "An order in a made-up shop.",
+  "type": "object",
+  "required": ["lines"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "readOnly": true,
+      "description": "Set by the shop when the order is made.",
+      "examples": ["ord_8f2k"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["open", "paid", "sent", "cancelled"],
+      "default": "open",
+      "readOnly": true
+    },
+    "lines": {
+      "type": "array",
+      "minItems": 1,
+      "description": "What was ordered.",
+      "items": { "$ref": "#/$defs/Line" }
+    },
+    "note": {
+      "type": ["string", "null"],
+      "maxLength": 200,
+      "description": "Printed on the packing slip."
+    },
+    "payment": {
+      "oneOf": [{ "$ref": "#/$defs/Card" }, { "$ref": "#/$defs/BankTransfer" }]
+    }
+  },
+  "$defs": {
+    "Line": {
+      "type": "object",
+      "required": ["sku", "quantity"],
+      "properties": {
+        "sku": { "type": "string", "pattern": "^[A-Z]{3}-\\d{4}$", "examples": ["MUG-0042"] },
+        "quantity": { "type": "integer", "minimum": 1, "maximum": 99, "default": 1 }
+      }
+    },
+    "Card": {
+      "title": "Card",
+      "type": "object",
+      "required": ["last4"],
+      "properties": {
+        "last4": { "type": "string", "description": "The card number's last four digits.", "readOnly": true }
+      }
+    },
+    "BankTransfer": {
+      "title": "Bank transfer",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "description": "Quote this when you pay." }
+      }
+    }
+  }
+}

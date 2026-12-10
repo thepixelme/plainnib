@@ -1,0 +1,83 @@
+---
+title: MCP tool pages
+description: Reference pages for an MCP server's tools, from the list the server gives.
+---
+
+If you make an MCP server, plainnib can document its tools. Save the list of tools the server gives with `plainnib tools`, then show it in a page with `McpTools`. When the tools change, save the list again.
+
+## Save the tool list
+
+`plainnib tools` connects to an MCP server, asks it for its tools, and saves the answer as JSON. Give it the server's address:
+
+```bash
+npx plainnib tools https://mcp.example.com/mcp -o docs/reference/tools.json
+```
+
+For a server that runs as a program on your computer (over stdio), put the command that starts it after `--`:
+
+```bash
+npx plainnib tools -o docs/reference/tools.json -- node server.js
+```
+
+Everything after `--` belongs to the server's command, so put `-o` before it. Without `-o`, the list is written to the terminal.
+
+### Signing in
+
+A server that needs a token gets it in a header. `--header-env` names the header and an environment variable that holds its value, so the token is never typed in the command and never lands in your shell's history:
+
+```bash
+npx plainnib tools https://mcp.example.com/mcp --header-env Authorization=MCP_TOKEN -o docs/reference/tools.json
+```
+
+The variable holds the header's whole value, such as `Bearer` and the token for `Authorization`. Repeat `--header-env` for more headers. It works only with an address: a server started by a command reads its own environment.
+
+### What it does
+
+- It does the MCP handshake, asking for protocol version 2025-11-25, then sends the session id and protocol version the server answers with on every later request.
+- It reads answers sent as plain JSON or as a stream.
+- It keeps asking until it has every page of tools, when the server sends them a page at a time.
+- It answers the server's `ping`, and declines anything else the server asks of it.
+- It doesn't follow redirects, so headers only ever go to the address you gave. A redirect stops it, with the new address in the message.
+- It refuses an address with a user name or password in it. Use `--header-env` instead.
+- It waits up to 30 seconds for each answer.
+- When it is done with a program, it closes the program's input, and stops it if it doesn't exit by itself.
+
+No message shows a header's value.
+
+## Show the tools
+
+In an `.mdx` page:
+
+```mdx
+<McpTools src="./tools.json" />
+```
+
+`src` is written relative to the page, and must be inside the content folder. Each tool gets:
+
+- a heading with its name, so it is in the table of contents and search, and has an anchor such as `#search_docs`;
+- its title, when it has one other than its name;
+- its description;
+- what its hints say, in words: read-only or makes changes, destructive, safe to repeat, and reaches outside systems. Only the hints the server sets are shown, and destructive and safe to repeat only for a tool not marked read-only;
+- its input and output, in the [JSON Schema view](components.mdx#json-schema). A tool without arguments says "Takes no input".
+
+`depth={3}` makes the tool headings `###`, to put them under a heading of your own; the default is `2`. A tool's heading never takes an id that the page already uses: it moves on to the next free one, such as `#search_docs-1`.
+
+Text from the file is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, and only links to web pages, to pages of the site and to `#` anchors are kept. A file that can't be read, a file that isn't a list of tools, and a tool without a name are warnings.
+
+In the Markdown copy, each tool is a heading with its description and hints, and its input and output as nested lists. So agents reading your docs through `llms-full.txt` or the [MCP server](ai-agents.md) get the whole reference.
+
+## Example: plainnib's own tools
+
+These are the tools of plainnib's own [MCP server](ai-agents.md#the-mcp-server), saved from these docs with:
+
+```bash
+npx plainnib tools -o site/examples/tools.json -- npx plainnib mcp site
+```
+
+and shown with:
+
+```mdx
+<McpTools src="../examples/tools.json" depth={3} />
+```
+
+<McpTools src="../examples/tools.json" depth={3} />
