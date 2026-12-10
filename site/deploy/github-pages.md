@@ -80,7 +80,7 @@ jobs:
 ```
 
 - It runs on every push to `main`, and from the repository's **Actions** tab (`workflow_dispatch`).
-- `fetch-depth: 0` fetches the whole git history, which [`lastUpdated`](../reference/settings.md#dates-from-git) needs for its dates. Without `lastUpdated`, you can remove those two lines.
+- `fetch-depth: 0` fetches the whole git history, which [`lastUpdated`](../reference/settings.md#dates-from-git) needs for its dates, and [`pageHistory`](../guides/github.md#page-history) for each page's history. Without either, you can remove those two lines.
 - `--strict` stops the workflow, and publishes nothing, when a link is broken.
 - The permissions let the workflow publish to GitHub Pages, and nothing more.
 - `concurrency` lets one publish finish before the next starts.

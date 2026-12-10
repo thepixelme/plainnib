@@ -28,9 +28,17 @@ plainnib is released under the [MIT licence](https://github.com/thepixelme/plain
 - a command that starts a new site;
 - code block titles, line numbers and tabs written after the language, the `[!code …]` marks (which Fumadocs takes from Shiki's transformers), and `package-install` blocks;
 - the `TypeTable` component and its fields;
-- API reference pages made from an OpenAPI file, what each operation shows, a JSON Schema view inside them, and a panel to send a request.
+- API reference pages made from an OpenAPI file, what each operation shows, a JSON Schema view inside them, and a panel to send a request;
+- the `[#id]`, `[!toc]` and `[toc]` heading marks, and the `InlineTOC` name;
+- `<include>`, with its `#section` and `#region` parts, `lang`, `meta` and `<section id>`;
+- image sizes read at build time, and zoom with the image's title as its caption;
+- custom page addresses, and a schema for a site's own frontmatter fields;
+- a preview picture for each page;
+- GitHub stars, edit links, and page history (from a community Fumadocs package);
+- a changelog page with GitHub releases as its source (from Fumadocs' changelog package);
+- a search endpoint for sites too large for one index file.
 
-Ours, not Fumadocs': tab groups that are always remembered, marks taken out of the Markdown copies and search, the `Schema` and `McpTools` components and the `tools` command, API pages made in memory with one page per tag, and a "Try it" panel with no proxy that saves nothing.
+Ours, not Fumadocs': tab groups that are always remembered, marks taken out of the Markdown copies and search, the `Schema` and `McpTools` components and the `tools` command, API pages made in memory with one page per tag, a "Try it" panel with no proxy that saves nothing, the checks on heading ids, `_` files and the limits on what `<include>` reads, `@2x` images and zoom in a plain `<dialog>`, `slug` in the frontmatter, a JSON Schema in the settings whose fields reach agents, star counts read by the browser and off by default, history without email addresses, the changelog layout for any page with its RSS feed, saving releases to a file instead of fetching them at each build, and one search index shared by the browser, the MCP server and the endpoint, with the browser falling back to it.
 
 GitHub's alert syntax (`> [!NOTE]`) comes from GitHub, not Fumadocs.
 

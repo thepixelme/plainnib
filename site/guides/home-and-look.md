@@ -1,6 +1,6 @@
 ---
 title: Home page and look
-description: A landing page, header links, a banner, a logo and an accent colour.
+description: A landing page, header links, a banner, a logo, an accent colour and link previews.
 ---
 
 ## A landing page
@@ -71,4 +71,28 @@ The build warns when an accent is hard to read on the page's background: below 4
 
 Pages inside folders show the folders above them over the title, each linking to its folder's page when it has one.
 
-With `"lastUpdated": true` in the settings, each page ends with the day it was last committed to git, such as "Last updated 8 December 2026". See [Settings](../reference/settings.md) for how the dates are read.
+With `"lastUpdated": true` in the settings, each page ends with the day it was last committed to git, such as "Last updated 8 December 2026". See [Settings](../reference/settings.md) for how the dates are read. [GitHub and page history](github.md) adds edit links and each page's history.
+
+## Link previews
+
+When a link to a page is shared in a chat app or on a social site, it is shown with the page's title, description and a picture. These come from tags in the page's head, which plainnib writes for every page but the 404 page: [Open Graph](https://ogp.me) tags, and Twitter's.
+
+Give the site a picture in the settings, and a page its own in its frontmatter:
+
+```json
+{ "url": "https://docs.example.com/", "image": "images/preview.png" }
+```
+
+```yaml
+---
+title: Install
+image: ./install-preview.png
+---
+```
+
+- The site's `image` is a file in the content folder, written relative to it, or a full `https://` address.
+- A page's `image` is a file written relative to the page, or from the content folder's top when it starts with `/`, or a full `https://` address. A page without one uses the site's.
+- A file that isn't there is a warning, and the page uses the site's picture. Any other kind of address, such as `http://` or `data:`, stops the build.
+- API reference pages use the site's picture.
+
+The page's address, the site's name and the picture need full addresses, so they are only written when `url` is set. Without it, pages get their title and description tags only. A page with a picture is shown as a large card, and one without as a small one. The description is the page's, or else the site's.

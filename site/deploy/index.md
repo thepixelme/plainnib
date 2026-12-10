@@ -19,7 +19,7 @@ description: Put the built site on any static host, and what AI agents get there
 
 To look at the built site before uploading it, run `npx plainnib serve`. It serves `dist` the way a static host would, at http://localhost:4180.
 
-If you turned on [`lastUpdated`](../reference/settings.md#dates-from-git), build from a full copy of the git history. A build service that fetches only the latest commits gets the dates wrong, and plainnib warns when it sees this.
+If you turned on [`lastUpdated`](../reference/settings.md#dates-from-git) or [`pageHistory`](../guides/github.md#page-history), build from a full copy of the git history. A build service that fetches only the latest commits gets the dates and history wrong, and plainnib warns when it sees this.
 
 ## What the host must do
 
@@ -28,6 +28,8 @@ Most hosts do all of this with no setup:
 - Serve `index.html` for a folder's address. The page `/guides/setup/` is the file `guides/setup/index.html`.
 - Serve `404.html` for an address that doesn't exist.
 - Serve folders whose names start with `_`. The search index is in `_plainnib/`. The build writes a `.nojekyll` file, so GitHub Pages serves it too.
+
+A [search endpoint](../guides/search.md#a-search-endpoint) needs a host that runs functions, such as [Vercel](vercel.md#add-the-search-endpoint). On a static host, a site built with it still searches: the browser finds no endpoint, and downloads the index instead.
 - Serve `.md` and `.txt` files as UTF-8 text.
 
 ## What AI agents get

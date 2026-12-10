@@ -1,5 +1,5 @@
 ---
-description: Search that works on any static host.
+description: Search that works on any static host, and a search endpoint for large sites.
 ---
 
 # Search
@@ -12,6 +12,63 @@ When the site has [tabs](sidebar.md#tabs), the search dialog has a button for ea
 
 ## How it works
 
-When the site is built, each page is split into sections, one per heading, and indexed with [MiniSearch](https://github.com/lucaong/minisearch). The index is written once, to `/_plainnib/search.json`. The browser loads it the first time someone searches, and searches without a server. Searches match the starts of words and allow small typos.
+When the site is built, each page is split into sections, one per heading, and indexed with [MiniSearch](https://github.com/lucaong/minisearch). The index is written once, to `/_plainnib/search.json`. The browser loads it the first time someone searches, and searches without a server. Searches match the starts of words and allow small typos. A query's first 20 words are searched, and the rest left out.
 
 The [MCP server](ai-agents.md) reads the same index, so agents and people get the same results, and agents can limit a search to one tab too.
+
+## A search endpoint
+
+On a large site, the index is large too, and a reader downloads all of it before their first result. With a search endpoint, each search asks a server instead, and the index isn't downloaded:
+
+```json
+{ "search": { "server": true } }
+```
+
+With this setting, the browser sends each search to `/_plainnib/search`. If the endpoint fails, by not answering within 3 seconds or answering with an error, the browser stops asking it for the rest of the visit, and downloads the index and searches it as before. The index is built either way, so a site built with the setting still searches on a host with no endpoint, after one failed request.
+
+These answer the endpoint:
+
+- `plainnib serve`, for a site built with the setting. It prints the endpoint's address when it starts.
+- `plainnib dev`, from the latest build, while the setting is on.
+- `createDocsSearchHandler`, on hosts that run functions. [Vercel](../deploy/vercel.md) has a complete setup.
+
+```js
+import { createDocsSearchHandler } from 'plainnib';
+
+export default createDocsSearchHandler({ site: 'dist' });
+```
+
+`site` is a built folder shipped with the function, or your site's address. The handler takes a web `Request` and returns a `Response`. It reads only the query, so you can send any path to it, but the browser asks `_plainnib/search` under the site's address.
+
+### What it answers
+
+`GET /_plainnib/search?q=copy+button&limit=1` answers with JSON, best results first:
+
+```json
+{
+  "results": [
+    {
+      "path": "guides/writing-pages",
+      "anchor": "the-copy-button",
+      "section": "guides",
+      "title": "Writing pages",
+      "heading": "The copy button",
+      "url": "/guides/writing-pages/#the-copy-button",
+      "snippet": "Each code block has a button that copies its code as shown…",
+      "terms": ["copy", "button"]
+    }
+  ]
+}
+```
+
+`section` is the page's top-level folder, and `terms` are the words of the page that matched.
+
+| Parameter | What it does |
+|---|---|
+| `q` | The words to search for, up to 200 characters. Required |
+| `limit` | How many results to give, from 1 to 20. The default is 10, as many as the search dialog shows |
+| `section` | A top-level folder's name, such as `guides`, to search only that folder |
+
+- Each parameter can be given once. A bad parameter gets status 400, and an index that can't be read status 500, each with an `error` in plain words.
+- It answers `GET` and `HEAD` requests only.
+- Answers are marked not to be cached, and have no CORS headers, so other sites' pages can't read them. A request that a browser marks as coming from another site's page is refused.

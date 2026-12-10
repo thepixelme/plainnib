@@ -14,9 +14,11 @@ plainnib mcp [source]     MCP server over stdio
 plainnib tools <address>  Save the tools an MCP server lists, as JSON
 plainnib tools -- <command> [args...]
                           The same, from a server that the command starts
+plainnib releases <owner/repo>
+                          Save a GitHub repository's releases as a changelog page
 ```
 
-The folder defaults to the current folder, except for `tools`, which needs a server.
+The folder defaults to the current folder, except for `tools`, which needs a server, and `releases`, which needs a repository.
 
 ## init
 
@@ -51,6 +53,8 @@ Runs the build's checks without writing anything, then checks every link to anot
 
 Serves a built site, the way a static host would, with the MCP endpoint at `/mcp`. It listens on 127.0.0.1, so only this computer can reach it. Like `dev`, it answers a page's address with its Markdown copy when the request asks for Markdown first.
 
+When the site was built with `"search": {"server": true}`, it also answers the [search endpoint](../guides/search.md#a-search-endpoint) at `/_plainnib/search`, and prints its address. It learns the setting from the built site, so the content folder needn't be there.
+
 | Option | Meaning |
 |---|---|
 | `-p`, `--port <n>` | The first port to try (default 4180) |
@@ -79,3 +83,23 @@ npx plainnib tools -o docs/tools.json -- node server.js
 | `--header-env <Name=VAR>` | Sends the header `Name` with the value of the environment variable `VAR`, so a token stays out of the command. Repeatable; only for an address |
 
 Everything after `--` is the server's command, so options go before it. Redirects aren't followed, and an address with a user name or password in it is refused. See [MCP tool pages](../guides/mcp-tools.mdx#save-the-tool-list) for the details.
+
+## releases
+
+Saves a repository's GitHub releases as a [changelog page](../guides/changelog.md), newest first. Give the repository as `owner/name`, or its address on github.com:
+
+```bash
+npx plainnib releases example/my-project -o docs/changelog.md
+npx plainnib releases example/private-project -o docs/changelog.md --token-env GITHUB_TOKEN
+```
+
+| Option | Meaning |
+|---|---|
+| `-o`, `--out <file>` | The page to write, ending in `.md` (default: standard output) |
+| `--token-env <VAR>` | Sends GitHub the token in the environment variable `VAR`, for a private repository or a higher rate limit. Give the variable's name, not the token |
+
+- It won't overwrite a file that `releases` didn't write, and checks this before it asks GitHub.
+- Draft releases are left out, and it says how many. It saves up to the newest 1,000.
+- Without a token, GitHub allows 60 requests an hour, and with one 5,000. Each request reads 100 releases. When the limit is used up, it says when to try again.
+- A variable named with `--token-env` that isn't set is a note, and GitHub is asked without a token.
+- It waits up to 30 seconds for each answer from GitHub.
