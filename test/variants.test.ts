@@ -118,8 +118,34 @@ test('{props.name} in the frontmatter title and description, and in a heading, t
   assert.match(astro, /<title>Install for astro \| Variants test site<\/title>/);
   assert.match(astro, /<h2 id="steps-for-astro">Steps for astro<a class="anchor"/);
   assert.match(text(site, 'guides/astro/install.md'), /^# Install for astro\n\n> Set up astro with plainnib\.\n\nHow to add plainnib to a astro project\.\n/);
-  // An index page with no title of its own is named by its value, as its folder is.
+  // An index page with no title of its own is named as its folder is: by its value, or its written folder's _meta.json.
   assert.match(text(site, 'guides/next.md'), /^# Next\n\nThese guides are for next\./);
+});
+
+test("an index page without a title takes its value's folder title, from a written folder's _meta.json too", async () => {
+  assert.match(text(site, 'guides/astro.md'), /^# Astro 5\n\nThese guides are for astro\./);
+  assert.match(text(site, 'guides/astro/index.html'), /<title>Astro 5 \| Variants test site<\/title>/);
+  // The pager names it as the sidebar does.
+  assert.match(text(site, 'guides/astro/install/index.html'), /<a class="prev" rel="prev" href="\/guides\/astro\/"><small>Previous<\/small>Astro 5<\/a>/);
+  // In another language, as that language's sidebar names the folder.
+  const build = await buildSite(
+    await writeSite(
+      {
+        'index.md': '# Home\n',
+        'guides/[framework]/_meta.json': FRAMEWORKS,
+        'guides/[framework]/index.mdx': 'For {props.framework}.\n',
+        'guides/[framework]/index.vi.mdx': 'Cho {props.framework}.\n',
+        'guides/astro/_meta.json': '{ "title": "Astro 5" }',
+        'guides/astro/_meta.vi.json': '{ "title": "Astro bản 5" }',
+      },
+      { i18n: { defaultLanguage: 'en', languages: ['en', 'vi'] } },
+    ),
+    { renderer },
+  );
+  assert.deepEqual(
+    pagesOf(build).map((page) => `${page.language} /${page.path} ${page.title}`),
+    ['en / Home', 'en /guides/next Next', 'en /guides/astro Astro 5', 'vi /vi/guides/next Next', 'vi /vi/guides/astro Astro bản 5'],
+  );
 });
 
 test('<show> around a step and around a code block in a tab group shows it for one value only', () => {
@@ -206,6 +232,33 @@ test("without a list, the values' folders keep the values' order among the folde
   ]);
 });
 
+test("the values' folders follow the folder's _meta.json, then values only frontmatter lists, in the order first met", async () => {
+  const folder = await writeSite({
+    'index.md': '# Home\n',
+    'guides/[framework]/_meta.json': FRAMEWORKS,
+    // Pages earlier by name that list a later value, or values the folder lacks, don't change the folder's order.
+    'guides/[framework]/aaa.mdx': '---\ntitle: Extras\nstaticParams: [{ framework: remix }, { framework: astro }]\n---\n',
+    'guides/[framework]/bbb.mdx': '---\ntitle: More\nstaticParams: [{ framework: solid }, { framework: remix }]\n---\n',
+    'guides/[framework]/install.mdx': '# Install\n',
+  });
+  const content = await loadContent(folder);
+  addVariantPages(content);
+  assert.deepEqual(outline(buildTree(content)), [
+    'Home /',
+    '[Guides]',
+    '  [Next]',
+    '    Install /guides/next/install',
+    '  [Astro]',
+    '    Extras /guides/astro/aaa',
+    '    Install /guides/astro/install',
+    '  [Remix]',
+    '    Extras /guides/remix/aaa',
+    '    More /guides/remix/bbb',
+    '  [Solid]',
+    '    More /guides/solid/bbb',
+  ]);
+});
+
 // ---- Links --------------------------------------------------------------------------------------
 
 test('a link between pages in the same [name] folder stays with the same values', () => {
@@ -250,6 +303,26 @@ test('a link from outside to a file in a [name] folder goes to the first value, 
   ]);
 });
 
+test("a link to a page not made for the linking page's value warns, even when the file makes only one page", async () => {
+  const build = await buildSite(
+    await writeSite({
+      'index.md': '# Home\n\nSee [only](guides/[framework]/only.mdx).\n',
+      'guides/[framework]/_meta.json': FRAMEWORKS,
+      'guides/[framework]/only.mdx': '---\nstaticParams: [{ framework: next }]\n---\n\n# Only\n',
+      'guides/[framework]/other.mdx': '# Other\n\n[Only](./only.mdx).\n',
+    }),
+    { renderer },
+  );
+  assert.deepEqual(links(text(build, 'index.html')), ['/guides/next/only/']);
+  assert.deepEqual(links(text(build, 'guides/next/other/index.html')), ['/guides/next/only/']);
+  assert.deepEqual(links(text(build, 'guides/astro/other/index.html')), ['/guides/next/only/']);
+  // A link from a page without values to the only page made has nothing to choose, so only the Astro page warns.
+  assert.deepEqual(build.warnings, [
+    'guides/[framework]/other.mdx:3 links to ./only.mdx, which has no page for framework "astro", so it goes to the first, /guides/next/only/. ' +
+      'To choose one, link its address instead, such as /guides/next/only/',
+  ]);
+});
+
 // ---- Search, pages.json, llms files and MCP -----------------------------------------------------
 
 test("search entries name the values of a page made for each, unless its title does", () => {
@@ -264,7 +337,7 @@ test("search entries name the values of a page made for each, unless its title d
     'Deploy (Next) /guides/next/deploy/',
     'Run with npm (Next) /guides/next/npm/run/',
     'Run with pnpm (Next) /guides/next/pnpm/run/',
-    'Astro /guides/astro/',
+    'Astro 5 /guides/astro/',
     'Install for astro /guides/astro/install/',
     'Deploy (Astro 5) /guides/astro/deploy/',
     'Run with npm (Astro 5) /guides/astro/npm/run/',
@@ -345,7 +418,90 @@ for (const parser of ['dot', 'dir'] as const) {
     assert.deepEqual(links(text(build, 'vi/guides/astro/install/index.html')), ['/vi/guides/astro/setup/']);
     assert.deepEqual(links(text(build, 'guides/astro/install/index.html')), ['/guides/astro/setup/']);
   });
+
+  test(`${parser}: a page written for one value wins in every language, through its translation or a copy of it`, async () => {
+    const file = (language: string, path: string) =>
+      parser === 'dir' ? `${language}/${path}` : language === 'en' ? path : path.replace(/(\.mdx?)$/, `.${language}$1`);
+    const folder = await writeSite(
+      {
+        [file('en', 'index.md')]: '# Home\n',
+        [parser === 'dir' ? 'en/guides/[framework]/_meta.json' : 'guides/[framework]/_meta.json']:
+          '{ "staticParams": [{ "framework": "next" }, { "framework": "astro" }, { "framework": "remix" }] }',
+        [file('en', 'guides/[framework]/deploy.mdx')]: '---\ntitle: Deploy\n---\n\nDeploy with {props.framework}.\n',
+        [file('vi', 'guides/[framework]/deploy.mdx')]: '---\ntitle: Triển khai\n---\n\nTriển khai với {props.framework}.\n',
+        [file('en', 'guides/astro/deploy.mdx')]: '---\ntitle: Deploy Astro\n---\n\nWritten for {props.framework}.\n',
+        [file('vi', 'guides/astro/deploy.mdx')]: '---\ntitle: Triển khai Astro\n---\n\nViết cho {props.framework}.\n',
+        // Not translated: shown in Vietnamese as it is, rather than the Vietnamese page made from [framework].
+        [file('en', 'guides/remix/deploy.mdx')]: '---\ntitle: Deploy Remix\n---\n\nWritten for {props.framework} too.\n',
+      },
+      { i18n: { defaultLanguage: 'en', languages: ['en', 'vi'], parser } },
+    );
+    const build = await buildSite(folder, { renderer });
+    assert.deepEqual(withoutTextWarning(build.warnings), []);
+    assert.deepEqual(
+      pagesOf(build).map((page) => `${page.language} /${page.path} ${page.title} ${JSON.stringify(page.props ?? {})}`),
+      [
+        'en / Home {}',
+        'en /guides/next/deploy Deploy {"framework":"next"}',
+        'en /guides/astro/deploy Deploy Astro {"framework":"astro"}',
+        'en /guides/remix/deploy Deploy Remix {"framework":"remix"}',
+        'vi /vi/guides/next/deploy Triển khai {"framework":"next"}',
+        'vi /vi/guides/astro/deploy Triển khai Astro {"framework":"astro"}',
+      ],
+    );
+    // The written page's translation has its values; the template's translation is used only for the value with no written page.
+    assert.match(text(build, 'vi/guides/astro/deploy.md'), /^# Triển khai Astro\n\nViết cho astro\.\n/);
+    assert.match(text(build, 'vi/guides/next/deploy.md'), /^# Triển khai\n\nTriển khai với next\.\n/);
+    const copy = text(build, 'vi/guides/remix/deploy/index.html');
+    assert.match(copy, /<p>Written for remix too\.<\/p>/);
+    assert.doesNotMatch(copy, /Triển khai với/);
+    assert.match(copy, /class="callout callout-info untranslated"/);
+    // The language menu, which the header and the phone menu both hold, and the links for search engines pair each page with its own translation.
+    const menu = (html: string) => [...new Set([...html.matchAll(/<li><a href="([^"]*)" hreflang="([^"]*)"/g)].map((match) => `${match[2]} ${match[1]}`))];
+    assert.deepEqual(menu(text(build, 'guides/astro/deploy/index.html')), ['en /guides/astro/deploy/', 'vi /vi/guides/astro/deploy/']);
+    assert.deepEqual(menu(text(build, 'guides/remix/deploy/index.html')), ['en /guides/remix/deploy/', 'vi /vi/guides/remix/deploy/']);
+    assert.match(text(build, 'guides/astro/deploy/index.html'), /<link rel="alternate" hreflang="vi" href="\/vi\/guides\/astro\/deploy\/">/);
+  });
 }
+
+test("a translation of a page written for one value has its values, with the [name] folder's page not translated", async () => {
+  const build = await buildSite(
+    await writeSite(
+      {
+        'index.md': '# Home\n',
+        'guides/[framework]/_meta.json': FRAMEWORKS,
+        'guides/[framework]/deploy.mdx': '---\ntitle: Deploy\n---\n\nDeploy with {props.framework}.\n',
+        'guides/astro/deploy.mdx': '---\ntitle: Deploy\ndescription: For {props.framework}.\n---\n\nWritten for {props.framework}.\n',
+        'guides/astro/deploy.vi.mdx': '---\ntitle: Triển khai\ndescription: Cho {props.framework}.\n---\n\nViết cho {props.framework}.\n',
+      },
+      { i18n: { defaultLanguage: 'en', languages: ['en', 'vi'] } },
+    ),
+    { renderer },
+  );
+  assert.deepEqual(withoutTextWarning(build.warnings), []);
+  assert.match(text(build, 'vi/guides/astro/deploy.md'), /^# Triển khai\n\n> Cho astro\.\n\nViết cho astro\.\n/);
+  assert.equal(pagesOf(build).find((page) => page.path === 'vi/guides/astro/deploy')?.props?.framework, 'astro');
+  // The Next page isn't translated, so Vietnamese readers see it as it is.
+  assert.match(text(build, 'vi/guides/next/deploy/index.html'), /<p>Deploy with next\.<\/p>/);
+});
+
+test('a page written for one value in another language only replaces the page made for it there, with its values', async () => {
+  const build = await buildSite(
+    await writeSite(
+      {
+        'index.md': '# Home\n',
+        'guides/[framework]/_meta.json': FRAMEWORKS,
+        'guides/[framework]/deploy.mdx': '---\ntitle: Deploy\n---\n\nDeploy with {props.framework}.\n',
+        'guides/astro/deploy.vi.mdx': '---\ntitle: Triển khai\n---\n\nViết riêng cho {props.framework}.\n',
+      },
+      { i18n: { defaultLanguage: 'en', languages: ['en', 'vi'] } },
+    ),
+    { renderer },
+  );
+  assert.deepEqual(withoutTextWarning(build.warnings), []);
+  assert.match(text(build, 'vi/guides/astro/deploy.md'), /^# Triển khai\n\nViết riêng cho astro\.\n/);
+  assert.match(text(build, 'guides/astro/deploy.md'), /^# Deploy\n\nDeploy with astro\.\n/);
+});
 
 // ---- Warnings and errors ------------------------------------------------------------------------
 
@@ -494,6 +650,57 @@ test('{props.name} with a name the page lacks, and a bad when, stop the build as
     await failure(site({ 'guides/[framework]/a.mdx': "# A\n\n<show when={props.framework == 'astro'}>\nHi.\n</show>\n" })),
     "guides/[framework]/a.mdx:3:13: \"when\" on <show> can't use == in props.framework == 'astro'; write === instead. " +
       'It may use only props.name, text in quotes, ===, !==, &&, ||, ! and brackets, because pages run no code.',
+  );
+});
+
+test('{props.name} in the title or description of a page outside [name] folders stops the build; other braces stay text', async () => {
+  const outside = (name: string) =>
+    `{props.${name}} asks for the value "${name}", but this page isn't inside a [name] folder, so it has no values. Values come from the folders a page sits in, such as [${name}]/.`;
+  assert.equal(await failure({ 'index.md': '---\ntitle: Hi {props.framework}\n---\n' }), `index.md: ${outside('framework').replace('asks', 'in the title asks')}`);
+  assert.equal(await failure({ 'index.md': '# Install {props.pm}\n' }), `index.md: ${outside('pm').replace('asks', 'in the title asks')}`);
+  // In a site with [name] folders too, and in .mdx pages, as in their bodies.
+  assert.equal(
+    await failure({ 'index.md': '# Home\n', 'guides/[framework]/_meta.json': FRAMEWORKS, 'guides/[framework]/a.md': '# A\n', 'guides/b.mdx': '---\ndescription: For {props.framework}\n---\n' }),
+    `guides/b.mdx: ${outside('framework').replace('asks', 'in the description asks')}`,
+  );
+  const build = await buildSite(await writeSite({ 'index.md': '---\ntitle: Use {props} or {props.a.b} or {x}\ndescription: "{props.framework.name}"\n---\n' }), { renderer });
+  assert.match(text(build, 'index.html'), /<title>Use \{props\} or \{props\.a\.b\} or \{x\} \| Docs<\/title>/);
+  assert.match(text(build, 'index.html'), /<meta name="description" content="\{props\.framework\.name\}">/);
+});
+
+test('a file that would make more than 1,000 pages, or a site more than 20,000, stops the build before they are made', async () => {
+  const values = (name: string, count: number) => JSON.stringify({ staticParams: Array.from({ length: count }, (_, i) => ({ [name]: `${name}${i}` })) });
+  // Six folders of ten values, one inside another, would make a million pages from one file.
+  const nested: Record<string, string> = { 'index.md': '# Home\n' };
+  const folders: string[] = [];
+  for (const name of ['a', 'b', 'c', 'd', 'e', 'f']) {
+    folders.push([...folders.slice(-1), `[${name}]`].join('/'));
+    nested[`${folders.at(-1)}/_meta.json`] = values(name, 10);
+  }
+  nested[`${folders.at(-1)}/page.md`] = '# Page\n';
+  assert.equal(
+    await failure(nested),
+    `[a]/[b]/[c]/[d]/[e]/[f]/page.md would be made 1,000,000 times, once for each set of values, one from each of the folders ` +
+      `${folders.slice(0, -1).map((folder) => `${folder} (10 values)`).join(', ')} and ${folders.at(-1)} (10 values). ` +
+      'One file can make at most 1,000 pages. Give the folders fewer values, or list the values this page needs in "staticParams" in its frontmatter.',
+  );
+  const fix = 'Give the folders fewer values, or list the values this page needs in "staticParams" in its frontmatter.';
+  assert.equal(
+    await failure({ 'index.md': '# Home\n', 'g/[v]/_meta.json': values('v', 1001), 'g/[v]/a.md': '# A\n' }),
+    `g/[v]/a.md would be made 1,001 times, once for each value of the folder g/[v] (1,001 values). One file can make at most 1,000 pages. ${fix}`,
+  );
+  const list = `[${Array.from({ length: 1001 }, (_, i) => `{ v: v${i} }`).join(', ')}]`;
+  assert.equal(
+    await failure({ 'index.md': '# Home\n', 'g/[v]/a.md': `---\nstaticParams: ${list}\n---\n` }),
+    'g/[v]/a.md would be made 1,001 times, once for each item of "staticParams" in its frontmatter, for the folder g/[v]. One file can make at most 1,000 pages. List fewer values.',
+  );
+  // 1,000 pages from each of 21 files.
+  const many: Record<string, string> = { 'index.md': '# Home\n', 'g/[v]/_meta.json': values('v', 1000) };
+  for (let i = 0; i < 21; i++) many[`g/[v]/p${String(i).padStart(2, '0')}.md`] = '# P\n';
+  assert.equal(
+    await failure(many),
+    'g/[v]/p20.md would be made 1,000 times, once for each value of the folder g/[v] (1,000 values), which would bring the pages made in [name] folders to 21,000. ' +
+      `A site can make at most 20,000 pages in them, in all its languages. ${fix}`,
   );
 });
 

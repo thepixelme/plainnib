@@ -56,6 +56,8 @@ staticParams:
 
 This page is made only for `next`, at `/guides/next/migrate/`. Outside a `[name]` folder, `staticParams` in the frontmatter is ignored, with a warning.
 
+A value that only some pages' frontmatter lists, such as `remix` in a folder whose `_meta.json` lists `next` and `astro`, makes a folder of its own too. It comes after the `_meta.json`'s values, which keep their order.
+
 ### Folders inside folders
 
 `[name]` folders inside each other make a page for every pair of values:
@@ -72,6 +74,8 @@ guides/
 
 `run.mdx` has `props.framework` and `props.pm`. In its frontmatter, each item of `staticParams` gives both: `- { framework: next, pm: npm }`. Two folders with the same name in one path, such as `[v]/guide/[v]/`, stop the build.
 
+The pages add up quickly: three folders of ten values make a thousand pages from each file. One file can make at most 1,000 pages, and all the files in `[name]` folders 20,000, in every language together. Past either, the build stops before making them, naming the file, its folders and how many pages they would make.
+
 ## A page written for one value
 
 A page written for one value replaces the page made for it. With `guides/astro/deploy.mdx` beside `guides/[framework]/`, `/guides/astro/deploy/` shows that page, and `/guides/next/deploy/` the one made from `[framework]/deploy.mdx`.
@@ -84,7 +88,7 @@ guides/
     deploy.mdx        at /guides/astro/deploy/
 ```
 
-The written page has the values of its place, so `{props.framework}` is `astro` in it. Its edit link opens its own file, and the edit links of the pages made from `[framework]/deploy.mdx` open that one.
+The written page has the values of its place, so `{props.framework}` is `astro` in it. Its edit link opens its own file, and the edit links of the pages made from `[framework]/deploy.mdx` open that one. With [translations](#with-translations), it replaces the page made for its value in every language.
 
 ## In the sidebar
 
@@ -100,9 +104,9 @@ In the `pages` list of the folder around them, the `[name]` folder's name stands
 { "pages": ["overview", "[framework]", "..."] }
 ```
 
-Without a list, they are sorted with the folder's other items, and keep the values' order among themselves.
+Without a list, they are sorted with the folder's other items, and keep the values' order among themselves: the order of the `[name]` folder's `_meta.json`, then any values only pages' frontmatter lists, in the order the build meets them.
 
-An `index.mdx` in a `[name]` folder is the page of each value's folder. Without a title of its own, it is titled by its value, with a capital first letter: "Next".
+An `index.mdx` in a `[name]` folder is the page of each value's folder. Without a title of its own, it takes its folder's title, so the page, the pager and the sidebar agree: "Next", or "Astro 5" with the `_meta.json` above.
 
 ## Writing the value
 
@@ -120,7 +124,7 @@ A name the page doesn't have, such as `{props.fw}` in a page inside `[framework]
 guides/[framework]/a.mdx:5:8: {props.fw} asks for the value "fw", but this page has only "framework". Each is named after its folder, without the brackets: [framework]/ gives props.framework.
 ```
 
-So does `{props.…}` in a page outside `[name]` folders. In the body of an `.md` page, `{props.…}` and `<show>` aren't read: they stay as written.
+So does `{props.…}` in a page outside `[name]` folders, in an `.mdx` page's body and in any page's title or description. In a title or description, only `{props.name}` is read: other braces, such as `{props}` or `{props.framework.name}`, stay as written. In the body of an `.md` page, `{props.…}` and `<show>` aren't read: they stay as written.
 
 ## Showing a part for some values
 
@@ -198,7 +202,7 @@ It is still checked: a name the page doesn't have, or a `when` that isn't allowe
 
 A link between files in a `[name]` folder stays with the page's values: in `/guides/astro/install/`, `[deploy it](./deploy.mdx)` goes to `/guides/astro/deploy/`.
 
-When a link can't stay with them, it goes to the first page made from the file. That happens with a link from outside the folder, which has no values, and with a link to a page that isn't made for the linking page's value: from an Astro page, `./migrate.mdx` above goes to `/guides/next/migrate/`. When there was more than one page to choose from, the build warns:
+When a link can't stay with them, it goes to the first page made from the file. That happens with a link from outside the folder, which has no values, and with a link to a page that isn't made for the linking page's value: from an Astro page, `./migrate.mdx` above goes to `/guides/next/migrate/`. The build warns when the page it goes to isn't made for the linking page's value, as there, and when there was more than one page to choose from:
 
 ```text
 warning: index.md:3 links to guides/[framework]/install.md, which is a page for each framework, so it goes to the first, /guides/next/install/. To choose one, link its address instead, such as /guides/astro/install/
@@ -218,5 +222,7 @@ A [translation](translations.md) in a `[name]` folder, such as `guides/[framewor
 
 - The values come from the default language's `_meta.json` only, since every language has the same addresses. `staticParams` in `_meta.vi.json` is ignored, with a warning.
 - A translation is made for the values its original is made for, unless its own frontmatter lists others.
-- A page written for one value replaces the page made for it in its own language only. With `guides/astro/deploy.mdx` and `guides/[framework]/deploy.vi.mdx`, `/vi/guides/astro/deploy/` is made from `deploy.vi.mdx`. To replace it too, translate the written page: `guides/astro/deploy.vi.mdx`.
+- A page written for one value replaces the page made for it in every language, so each language shows that page at its address. With `guides/astro/deploy.mdx` and `guides/[framework]/deploy.vi.mdx`, `/vi/guides/astro/deploy/` shows the written page's translation, `guides/astro/deploy.vi.mdx`. Until there is one, it shows `guides/astro/deploy.mdx` untranslated, with the notice other untranslated pages have. `deploy.vi.mdx` in `[framework]` makes the Vietnamese pages for the other values, such as `/vi/guides/next/deploy/`.
+- The written page's translation has its values, so `{props.framework}` is `astro` in `guides/astro/deploy.vi.mdx` too.
+- A page written in another language only, such as `guides/astro/deploy.vi.mdx` with no `guides/astro/deploy.mdx`, replaces the page made for its value in its own language.
 - Links in a translation stay with its language and its values.

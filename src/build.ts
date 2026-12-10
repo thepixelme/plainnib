@@ -281,12 +281,14 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         const choices = agree.length > 0 ? agree : made;
         const shown = (each: Page) => base.localize?.(each, fragment) ?? each;
         const chosen = shown(choices[0] ?? found);
-        if (choices.length < 2 || (agree.length > 0 && missing.length === 0)) return { page: chosen };
+        // Without a warning: the page for the linking page's values, or the only page that fits.
+        if (agree.length > 0 && (choices.length < 2 || missing.length === 0)) return { page: chosen };
         const why =
           agree.length === 0
             ? `which has no page for ${names.filter(has).map((name) => `${name} "${own[name]}"`).join(' and ')}`
             : `which is a page for each ${missing.join(' and ')}`;
-        const other = shown(choices[1] ?? found);
+        // When the file makes only one page, its address is the one to name.
+        const other = shown(choices[1] ?? choices[0] ?? found);
         return { page: chosen, note: `${why}, so it goes to the first, ${slashed(chosen.path)}. To choose one, link its address instead, such as ${slashed(other.path)}` };
       },
     };
