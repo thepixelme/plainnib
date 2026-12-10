@@ -1,6 +1,6 @@
 # plainnib: plan for phase 3
 
-Status: approved 2026-12-09. Phase 3a is done (2026-12-09): built, reviewed, fixed and checked in a browser. Answered on 2026-12-09: 3b next, then 3c; yes to the four 3c packages; yes to type tables reading folders named in the settings. Still open: the docs site's address.
+Status: approved 2026-12-09. Phase 3a is done (2026-12-09): built, reviewed, fixed and checked in a browser. Phase 3b is done (2026-12-10): built, reviewed, fixed and checked in Chrome; Safari and Firefox weren't available, so search in them is unchecked. Answered on 2026-12-09: 3b next, then 3c; yes to the four 3c packages; yes to type tables reading folders named in the settings. Still open: the docs site's address.
 
 Phase 3 is writing and site extras (see the feature list in [PLAN.md](PLAN.md)). Phases 1, 2a and 2b are done. The rules don't change: no framework, and every line is our own. Fumadocs is the reference for what a feature does, never for code. Each section says which ideas are borrowed and which are ours. Fumadocs' behaviour was read from its documentation at fumadocs.dev on 2026-12-09.
 
