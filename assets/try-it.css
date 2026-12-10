@@ -1,0 +1,107 @@
+/* plainnib "Try it" panels. Loaded after style.css on pages that have one, and built from its
+   colours, so light and dark come for free. Rules start with .try-it so they win over .prose's. */
+
+.try-it {
+  --try-ok: light-dark(#15803d, #4ade80);
+  --try-redirect: light-dark(#2350c8, #86a8ff);
+  --try-warn: light-dark(#b45309, #fbbf24);
+  --try-error: light-dark(#b91c1c, #f87171);
+  margin: 1.25em 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.try-it[hidden], .try-it [hidden] { display: none !important; }
+
+/* The toggle: one compact row until it is opened. */
+.try-it .try-it-panel > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 9px 14px; border-radius: 9px; list-style: none; cursor: pointer; }
+.try-it .try-it-panel > summary::-webkit-details-marker { display: none; }
+.try-it .try-it-panel > summary:hover { background: var(--bg-soft); }
+.try-it .try-it-panel > summary:focus-visible { outline-offset: -2px; }
+.try-it .try-it-panel[open] > summary { border-bottom: 1px solid var(--border); border-radius: 9px 9px 0 0; }
+.try-it .try-it-toggle { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); font-weight: 650; }
+.try-it .try-it-toggle::before { content: ""; flex: none; width: 0; height: 0; border-block: 5px solid transparent; border-left: 8px solid currentColor; transition: transform 0.15s; }
+.try-it .try-it-panel[open] .try-it-toggle::before { transform: rotate(90deg); }
+.try-it .try-it-sub { color: var(--muted); font-size: 13.5px; }
+
+/* The form: groups of fields, one column on a phone and more as the column widens. */
+.try-it .try-it-form { display: grid; gap: 18px; padding: 14px 14px 16px; }
+.try-it .try-it-group { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.try-it .try-it-group > legend { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 0; color: var(--fg); font-size: 13px; font-weight: 650; letter-spacing: 0.03em; text-transform: uppercase; }
+.try-it .try-it-group > legend .type-tag { letter-spacing: 0; text-transform: none; }
+.try-it .try-it-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 12px 14px; }
+.try-it .try-it-field { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.try-it .try-it-wide { grid-column: 1 / -1; }
+.try-it .try-it-field > label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; font-size: 14px; font-weight: 550; }
+.try-it .try-it-name { font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+.try-it .try-it-type { color: var(--muted); font: 400 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+
+.try-it .try-it-input { width: 100%; min-width: 0; min-height: 36px; margin: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); font: 14px/1.4 var(--font); }
+.try-it .try-it-input::placeholder { color: var(--muted); opacity: 0.8; }
+.try-it .try-it-input:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.try-it .try-it-input:focus-visible { border-color: var(--accent); outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 0; }
+.try-it .try-it-input:disabled { background: var(--bg-soft); color: var(--muted); cursor: not-allowed; }
+.try-it input[type="text"].try-it-input, .try-it input[type="url"].try-it-input, .try-it textarea.try-it-input { font-family: var(--mono); font-size: 13.5px; }
+.try-it input[type="password"].try-it-input { font-family: var(--mono); letter-spacing: 0.05em; }
+.try-it input[type="file"].try-it-input { padding: 5px 6px; font-size: 13.5px; }
+.try-it input[type="file"].try-it-input::file-selector-button { margin-right: 10px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-soft); color: var(--fg); font: inherit; cursor: pointer; }
+.try-it .try-it-text { min-height: 7em; resize: vertical; line-height: 1.55; white-space: pre; overflow-wrap: normal; overflow-x: auto; tab-size: 2; }
+
+.try-it .try-it-hint { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.try-it .try-it-note { margin: 0; padding: 8px 12px; border-left: 3px solid var(--try-warn); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--try-warn) 7%, var(--bg)); color: var(--fg); font-size: 13.5px; }
+.try-it .try-it-scheme { display: grid; gap: 10px; }
+.try-it :is(.try-it-hint, .try-it-note, .try-it-status) a { color: var(--accent); text-underline-offset: 2px; }
+
+/* Rows added to a form or multipart body. */
+.try-it .try-it-extras { display: grid; gap: 10px; }
+.try-it .try-it-extras:empty { display: none; }
+.try-it .try-it-extra { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+@media (max-width: 479.98px) {
+  .try-it .try-it-extra { grid-template-columns: minmax(0, 1fr); }
+  .try-it .try-it-extra > .try-it-button { justify-self: start; }
+}
+
+/* Where it goes, and the buttons. */
+.try-it .try-it-preview { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--code-bg); font: 13px/1.5 var(--mono); overflow-wrap: anywhere; }
+.try-it .try-it-method { margin-right: 4px; font-weight: 700; }
+.try-it .try-it-wait { color: var(--muted); font-family: var(--font); }
+.try-it .try-it-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.try-it .try-it-button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); font: 600 14px/1 var(--font); cursor: pointer; }
+.try-it .try-it-button:hover { background: var(--bg-soft); }
+.try-it .try-it-small { min-height: 30px; padding: 0 12px; font-size: 13px; font-weight: 550; }
+.try-it .try-it-send { min-width: 88px; border-color: var(--accent); background: var(--accent); color: var(--bg); }
+.try-it .try-it-send:hover { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
+.try-it .try-it-send[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
+
+/* The answer. The status line is the live region; the rest is read when wanted. */
+.try-it .try-it-result { display: grid; gap: 10px; min-width: 0; }
+.try-it .try-it-status { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.try-it .try-it-status:empty { display: none; }
+.try-it .try-it-status[data-kind="busy"] { color: var(--muted); }
+.try-it .try-it-status[data-kind="problem"] { padding: 8px 12px; border-left: 3px solid var(--try-error); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--try-error) 7%, var(--bg)); }
+.try-it .try-it-code { --c: var(--muted); display: inline-block; padding: 1px 9px; border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border)); border-radius: 999px; background: color-mix(in srgb, var(--c) 9%, var(--bg)); color: var(--c); font: 600 13.5px/1.5 var(--mono); }
+.try-it .try-it-code[data-range="2"] { --c: var(--try-ok); }
+.try-it .try-it-code[data-range="3"] { --c: var(--try-redirect); }
+.try-it .try-it-code[data-range="4"] { --c: var(--try-warn); }
+.try-it .try-it-code[data-range="5"] { --c: var(--try-error); }
+.try-it .try-it-time { color: var(--muted); }
+.try-it .try-it-answer { display: grid; gap: 10px; min-width: 0; }
+.try-it .try-it-body { display: grid; gap: 6px; min-width: 0; }
+.try-it .try-it-label { margin: 0; font-size: 13px; font-weight: 650; letter-spacing: 0.03em; text-transform: uppercase; }
+.try-it .try-it-headers { min-width: 0; border: 1px solid var(--border); border-radius: 8px; }
+.try-it .try-it-headers > summary { padding: 6px 12px; border-radius: 7px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.try-it .try-it-headers > summary:hover { background: var(--bg-soft); }
+.try-it .try-it-headers > summary:focus-visible { outline-offset: -2px; }
+.try-it .try-it-headers > :not(summary) { margin: 0 12px 10px; }
+.try-it .try-it-code-block { max-height: 28rem; margin: 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--code-bg); font: 13px/1.55 var(--mono); white-space: pre; }
+.try-it .try-it-code-block:focus-visible { outline-offset: -2px; }
+.try-it .try-it-code-block code { padding: 0; border: 0; background: none; font: inherit; }
+
+@media (max-width: 639.98px) {
+  .try-it .try-it-form { padding: 12px; }
+  .try-it .try-it-code-block { max-height: 20rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .try-it .try-it-toggle::before { transition: none; }
+}
