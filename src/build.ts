@@ -2,6 +2,7 @@ import { copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
+import { readFrontmatterSchema } from './content/frontmatter.ts';
 import { loadContent, sourceOf, type Page } from './content/load.ts';
 import { gitDates, gitHistory, type FileHistory } from './content/git.ts';
 import { editLinks } from './content/github.ts';
@@ -41,6 +42,11 @@ export interface PageInfo {
   markdown: string;
   /** The day the page was last committed (`2026-12-08`), when `lastUpdated` is on and git knows it. */
   lastUpdated?: string;
+  /**
+   * With a `frontmatter` schema set, the keys in its `properties` that the page's frontmatter sets,
+   * with their values as plain JSON. Left out for pages that set none.
+   */
+  fields?: Record<string, unknown>;
 }
 
 /** `/_plainnib/pages.json`: the list the MCP server reads. */
@@ -83,15 +89,21 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const root = resolve(folder);
   const config = await loadConfig(root);
   const urls = siteUrls(config);
-  const content = await loadContent(root, { ignore: options.ignore });
-  const warnings = content.warnings;
   // Read afresh on every build, so the dev server shows a schema or API file's changes.
   const dataFiles = new DataFiles(root);
+  const notes: string[] = [];
+  const frontmatter = config.frontmatter === undefined ? undefined : readFrontmatterSchema(config.frontmatter, dataFiles);
+  if (frontmatter && frontmatter.unchecked.length > 0) {
+    const keywords = frontmatter.unchecked.map((keyword) => `"${keyword}"`);
+    const list = keywords.length > 1 ? `${keywords.slice(0, -1).join(', ')} and ${keywords.at(-1)}` : keywords[0];
+    notes.push(`The frontmatter schema in ${frontmatter.file} uses ${list}, which plainnib doesn't check, so pages aren't held to ${keywords.length > 1 ? 'them' : 'it'}.`);
+  }
+  const content = await loadContent(root, { ignore: options.ignore, frontmatter });
+  const warnings = content.warnings;
   const apis = new OpenApiFiles(dataFiles, config.openapi, (message) => warnings.push(message));
   // API pages are made before the sidebar, so they take their place in it like written pages.
   addApiPages(content, config.openapi, apis);
   const tree = buildTree(content);
-  const notes: string[] = [];
   warnings.push(...accentWarnings(config.accent));
   let dates = new Map<string, string>();
   let history = new Map<string, FileHistory>();
@@ -208,6 +220,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         url: urls.absolutePage(page.path),
         markdown: markdownPath,
         ...(lastUpdated ? { lastUpdated } : {}),
+        ...(page.fields ? { fields: page.fields } : {}),
       };
       pages.push(info);
       llmsPages.push({ ...info, markdownUrl: urls.absolute(markdownPath), markdown: rendered.markdown });

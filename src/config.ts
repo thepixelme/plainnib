@@ -63,6 +63,11 @@ export interface SiteConfig {
   search: SearchSetting;
   /** API reference pages made from OpenAPI files. Default: none. */
   openapi: OpenApiSetting[];
+  /**
+   * A JSON Schema for the keys pages add to their frontmatter: the path of a JSON or YAML file in
+   * the content folder, written relative to it, or the schema itself. Default: none.
+   */
+  frontmatter?: string | Record<string, unknown>;
 }
 
 /** The `search` setting. */
@@ -154,6 +159,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     imageZoom: (input.imageZoom as boolean | undefined) ?? true,
     search: readSearch(input.search),
     openapi: readOpenApi(input.openapi),
+    ...readFrontmatter(input.frontmatter),
   };
   if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');
   if (input.banner !== undefined) config.banner = readBanner(input.banner);
@@ -251,6 +257,14 @@ function readOpenApi(value: unknown): OpenApiSetting[] {
     }
     return { file, folder, per: item.per === 'operation' ? 'operation' : 'tag', tryIt: item.tryIt !== false };
   });
+}
+
+/** Reads `frontmatter`: a path, or a schema written as an object. The schema itself is read at build time. */
+function readFrontmatter(value: unknown): Pick<SiteConfig, 'frontmatter'> {
+  if (value === undefined) return {};
+  if (typeof value === 'string' && value.trim() !== '') return { frontmatter: value.trim() };
+  if (isObject(value)) return { frontmatter: value };
+  throw new Error(`${CONFIG_FILE}: "frontmatter" must be the path of a JSON Schema file in the content folder, such as "frontmatter.schema.json", or a schema written as an object.`);
 }
 
 const GITHUB_KEYS = ['repo', 'branch', 'folder', 'edit', 'stars'];

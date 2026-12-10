@@ -75,7 +75,9 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
     'list_pages',
     {
       title: 'List pages',
-      description: "Lists every page of the docs, in the sidebar's order, with its URL and a short description.",
+      description:
+        "Lists every page of the docs, in the sidebar's order, with its URL, a short description " +
+        'and any fields the site gives its pages (such as an audience or a product), as JSON.',
       annotations: READ_ONLY,
     },
     async () => {
@@ -89,6 +91,8 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
           lines.push('', `## ${section && name ? sectionLabel({ name, title: section }) : section || 'Docs'}`);
         }
         lines.push(`- ${oneLine(page.title)}: ${page.url}${page.description ? `\n  ${oneLine(page.description)}` : ''}`);
+        // The site's own frontmatter keys, as JSON on one line, so agents can tell pages apart by them.
+        if (page.fields && Object.keys(page.fields).length > 0) lines.push(`  Fields: ${JSON.stringify(page.fields)}`);
       }
       return text(lines.join('\n'));
     },

@@ -1,10 +1,11 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
-import { parse as parseYaml } from 'yaml';
+import { isMap, isScalar, isSeq, parse as parseYaml, parseDocument, type Node } from 'yaml';
 import { CONFIG_FILE, isPictureForm, readLinks, type NavLink } from '../config.ts';
 import type { ExpandContext } from '../markdown/expand.ts';
 import type { MdNode } from '../markdown/nodes.ts';
 import { humanize } from '../util.ts';
+import { checkFrontmatter, type FrontmatterSchema } from './frontmatter.ts';
 
 export const META_FILE = '_meta.json';
 /** Files that become pages. */
@@ -28,6 +29,11 @@ export interface Page {
   layout: 'docs' | 'home' | 'changelog';
   /** Buttons under the title of a home page, as written in the frontmatter. */
   actions: NavLink[];
+  /**
+   * With a frontmatter schema set, the keys its `properties` list that the page sets, with their
+   * values as plain JSON. Unset when there are none.
+   */
+  fields?: Record<string, unknown>;
   /** `mdx` for `.mdx` files, which can use the built-in components. */
   format: 'md' | 'mdx';
   /** Markdown after the frontmatter, and without a leading `#` title taken as the page title. */
@@ -83,6 +89,8 @@ export interface Content {
 export interface LoadOptions {
   /** Absolute paths to skip, such as an output folder inside the content folder. */
   ignore?: string[];
+  /** The `frontmatter` setting's schema, which every page's frontmatter is checked against. */
+  frontmatter?: FrontmatterSchema;
 }
 
 /**
@@ -93,7 +101,8 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
   const root = resolve(folder);
   const ignore = new Set((options.ignore ?? []).map((path) => resolve(path)));
   const content: Content = { root, pages: [], assets: [], metas: new Map(), warnings: [] };
-  const byPath = new Map<string, string>();
+  const byPath = new Map<string, Page>();
+  const pageOptions: PageOptions = { frontmatter: options.frontmatter, warn: (message) => content.warnings.push(message) };
 
   async function walk(dir: string): Promise<void> {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -114,13 +123,15 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
           // A snippet for pages to include: neither a page nor a file of the site.
           continue;
         } else if (PAGE_FILE.test(entry.name)) {
-          const page = parsePage(rel, await readFile(full, 'utf8'));
+          const page = parsePage(rel, await readFile(full, 'utf8'), pageOptions);
           if (!page) continue;
           const clash = byPath.get(page.path);
           if (clash !== undefined) {
-            throw new Error(`${clash} and ${rel} would both be the page at /${page.path}. Rename one of them.`);
+            // A page whose address isn't its file's has a `slug`, which may be the thing to change.
+            const slugged = [clash, page].some((each) => each.path !== pathOfFile(each.file));
+            throw new Error(`${clash.file} and ${rel} would both be the page at /${page.path}. Rename one of them${slugged ? ', or change its "slug"' : ''}.`);
           }
-          byPath.set(page.path, rel);
+          byPath.set(page.path, page);
           content.pages.push(page);
         } else {
           content.assets.push(rel);
@@ -202,8 +213,18 @@ export function isPartFile(file: string): boolean {
   return PAGE_FILE.test(file) && file.split('/').some((part) => part.startsWith('_'));
 }
 
+/** What `parsePage` checks a page's frontmatter against, and where it sends warnings. */
+export interface PageOptions {
+  /** The `frontmatter` setting's schema. Without one, keys plainnib doesn't read are let be. */
+  frontmatter?: FrontmatterSchema;
+  warn?: (message: string) => void;
+}
+
+/** One part of a page's address, as `slug` sets it: letters of any language, digits, `-`, `_` and `.`. */
+const SLUG = /^[\p{L}\p{M}\p{Nd}_.-]+$/u;
+
 /** Splits frontmatter from Markdown and works out the page's URL path and title. Returns nothing for drafts. */
-export function parsePage(file: string, source: string): Page | undefined {
+export function parsePage(file: string, source: string, options: PageOptions = {}): Page | undefined {
   let text = source.replace(/^﻿/, '');
   let data: Record<string, unknown> = {};
   const fm = FRONTMATTER.exec(text);
@@ -252,8 +273,34 @@ export function parsePage(file: string, source: string): Page | undefined {
   const name = file.replace(PAGE_FILE, '').split('/').at(-1) ?? '';
   const isIndex = name.toLowerCase() === 'index';
   const fallbackTitle = isIndex ? (segments.length > 0 ? humanize(segments.at(-1) ?? '') : 'Home') : humanize(name);
+  const lineOf = frontmatterLines(source);
 
-  return {
+  if (data.slug !== undefined) {
+    const at = `${file}${lineAt(lineOf(['slug']))}`;
+    if (isIndex) {
+      throw new Error(`${at}: "slug" can't be set on an index page, because its address is its folder's. Rename the folder instead.`);
+    }
+    const slug = data.slug;
+    if (typeof slug !== 'string') {
+      const quote = typeof slug === 'number' ? `; write a number in quotes, such as slug: "${slug}"` : '';
+      throw new Error(`${at}: "slug" in the frontmatter must be text${quote}.`);
+    }
+    const allowed = 'Use letters, digits, "-", "_" and ".", such as "intro"';
+    if (slug === '.' || slug === '..') {
+      throw new Error(`${at}: "slug" in the frontmatter can't be "${slug}", which names a folder rather than a page. ${allowed}.`);
+    }
+    // `index` would give the page an address like a folder's own page, whose Markdown copy is the folder's.
+    if (slug.toLowerCase() === 'index') {
+      throw new Error(`${at}: "slug" in the frontmatter can't be "${slug}", the name of a folder's own page. ${allowed}.`);
+    }
+    if (!SLUG.test(slug)) {
+      throw new Error(`${at}: "slug" in the frontmatter must be one part of an address, not ${JSON.stringify(slug)}. ${allowed}.`);
+    }
+    // Only the last part changes: the page stays in its folder, as its file does.
+    segments[segments.length - 1] = slug;
+  }
+
+  const page: Page = {
     file,
     path: segments.join('/'),
     title: title ?? fallbackTitle,
@@ -265,5 +312,49 @@ export function parsePage(file: string, source: string): Page | undefined {
     format: /\.mdx$/i.test(file) ? 'mdx' : 'md',
     body: text,
     bodyLine: source.slice(0, source.length - text.length).split('\n').length,
+  };
+  if (options.frontmatter) {
+    const checked = checkFrontmatter(options.frontmatter, data);
+    for (const problem of checked.problems) options.warn?.(`${file}${lineAt(lineOf(problem.path))}: ${problem.message}`);
+    if (checked.fields) page.fields = checked.fields;
+  }
+  return page;
+}
+
+const lineAt = (line: number | undefined) => (line === undefined ? '' : `:${line}`);
+
+/**
+ * Finds where things are written in a file's frontmatter, for messages: the line of the file
+ * where the key or list item at `path` is, such as `['slug']` or `['tags', 2]`. When the path goes
+ * deeper than what is written, the line of the deepest part that is. The frontmatter is read
+ * again, keeping positions, only when a line is asked for.
+ */
+function frontmatterLines(source: string): (path: (string | number)[]) => number | undefined {
+  let yaml: { text: string; document: ReturnType<typeof parseDocument> } | null | undefined;
+  return (path) => {
+    if (yaml === undefined) {
+      const fm = FRONTMATTER.exec(source.replace(/^﻿/, ''));
+      yaml = fm ? { text: fm[1] ?? '', document: parseDocument(fm[1] ?? '', { uniqueKeys: false }) } : null;
+    }
+    if (!yaml) return undefined;
+    let node: unknown = yaml.document.contents;
+    let offset: number | undefined;
+    for (const step of path) {
+      let at: Node | undefined;
+      let next: unknown;
+      if (isMap(node)) {
+        const pair = node.items.find((item) => isScalar(item.key) && String(item.key.value) === String(step));
+        at = pair?.key as Node | undefined;
+        next = pair?.value;
+      } else if (isSeq(node) && typeof step === 'number') {
+        at = node.items[step] as Node | undefined;
+        next = at;
+      }
+      if (!at?.range) break;
+      offset = at.range[0];
+      node = next;
+    }
+    // The frontmatter starts on the file's second line, after `---`.
+    return offset === undefined ? undefined : yaml.text.slice(0, offset).split('\n').length + 1;
   };
 }
