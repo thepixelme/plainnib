@@ -1,0 +1,10 @@
+{
+  "title": "Phase 3a test site",
+  "description": "Every phase 3a feature on one small site.",
+  "url": "https://docs.example.com/",
+  "image": "img/photo.png",
+  "github": { "repo": "thepixelme/plainnib", "edit": true, "stars": true },
+  "pageHistory": true,
+  "feedback": { "url": "http://localhost:4181/feedback" },
+  "frontmatter": "frontmatter.schema.json"
+}
