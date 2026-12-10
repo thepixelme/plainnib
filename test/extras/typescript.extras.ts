@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -112,6 +112,25 @@ test('MDX pages and included files get the tabs too, all in the one group', () =
   assert.doesNotMatch(article('components/index.html'), /data-group-id="(?!ts2js)/);
 });
 
+test('"use strict" stays only where the block starts with it, and export {} only where the block has its own', async () => {
+  const dir = await mkdtemp(join(tmp, 'strict-'));
+  await writeFile(join(dir, 'package.json'), '{}');
+  await mkdir(join(dir, 'node_modules'));
+  await symlink(new URL('./node_modules/typescript', import.meta.url).pathname, join(dir, 'node_modules', 'typescript'));
+  const blocks = [
+    '// We never write "use strict" ourselves.\nconst a: number = 1;',
+    '// A script of its own.\n"use strict";\nconst b: number = 2;',
+    "import type { Shape } from './shape';\nconst c: Shape | number = 3;",
+    'const d: number = 4;\nexport {};',
+  ];
+  await writeFile(join(dir, 'index.md'), `# Home\n\n${blocks.map((code) => `\`\`\`ts ts2js\n${code}\n\`\`\``).join('\n\n')}\n`);
+  const built = await buildSite(dir);
+  assert.deepEqual(built.warnings, []);
+  const copy = String(built.files.get('index.md')?.data);
+  const javascript = [...copy.matchAll(/\*\*JavaScript\*\*\n\n```js\n([\s\S]*?)\n```/g)].map((match) => match[1]);
+  assert.deepEqual(javascript, ['// We never write "use strict" ourselves.\nconst a = 1;', '// A script of its own.\n"use strict";\nconst b = 2;', 'const c = 3;', 'const d = 4;\nexport {};']);
+});
+
 test('the Markdown copy labels each tab, and search reads both', () => {
   const copy = String(site.files.get('index.md')?.data);
   assert.match(copy, /\*\*TypeScript\*\*\n\n\*\*src\/greeting\.tsx\*\*\n\n```tsx\nimport type \{ ReactNode \}/);
@@ -143,9 +162,11 @@ test('no TypeScript process is left running after a build, or after one that sto
 test("the reader answers what hover info will ask: a block's errors, and the type of a name", async () => {
   const service = new TypeScriptService(SITE);
   try {
-    const { api, ts } = await service.start({ feature: 'Testing', reason: 'a test asks' });
-    // Hover info will write each block to a file in the project's cache folder, so its imports resolve as the project's do.
-    const file = join(tmp, 'block.ts');
+    const typescript = await service.start({ feature: 'Testing', reason: 'a test asks' });
+    const { api, ts } = typescript;
+    // Hover info writes each block to a file in the project's cache folder, so its imports resolve
+    // as the project's do. TypeScript reads no file outside the folders pages may lead it to.
+    const file = join(service.codeFolder(typescript), 'block.ts');
     const code = 'const greeting = "hi" as const;\nconst count: number = "one";\n';
     await writeFile(file, code);
     const program = api.createProgram([file], { strict: true, target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, noEmit: true });

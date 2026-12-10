@@ -19,7 +19,7 @@ No setting turns these on: a page that uses one asks for TypeScript. Install Typ
 npm i -D typescript@^7.1.1-rc
 ```
 
-On 10 December 2026, TypeScript 7.1 is still a release candidate, 7.1.1-rc. plainnib works with it, and the command installs the release once there is one. Older versions, such as 5.x and 7.0, don't work.
+On 10 December 2026, TypeScript 7.1 is still a release candidate, 7.1.1-rc. plainnib works with it, and with later release candidates, whose versions end in `-rc` or `-rc.` and a number, such as 7.1.2-rc.1. The command installs the release once there is one. Older versions, such as 5.x and 7.0, don't work, and neither do betas or nightly builds.
 
 plainnib doesn't install TypeScript itself, so sites that don't use these features download nothing for them, and their builds never look for it. It uses the project's own `typescript` package, so installing 7.1 changes the version the rest of the project uses too.
 
@@ -31,13 +31,40 @@ error: Writing JavaScript from TypeScript needs the package typescript 7.1.0 or 
 
 Every command that reads the pages needs it: `build`, `dev`, `check`, and `mcp` given a content folder. TypeScript runs as a program of its own, started at the first page that needs it. A build stops it when it ends, and `dev` keeps it running until you stop `dev`. See [Optional packages](../reference/settings.md#optional-packages) for where packages are looked for.
 
+Stopped with Ctrl+C, or by a signal to end, such as a cancelled CI job's, `build`, `check` and `mcp` stop TypeScript too, remove the files they wrote for it, and exit with 130 for Ctrl+C or 143 for the signal. If TypeScript is in the middle of a page, they stop once it answers. Files left by a plainnib that couldn't remove them, such as one killed outright, are removed by the next build of the project.
+
 ### The project's tsconfig.json
 
 Hover info and type tables read code with the `tsconfig.json` beside the project's `package.json`, so its `paths`, `types` and `jsx` work as they do in the project. Settings that write files or tie code to the project's folders, such as `outDir`, `rootDir`, `declaration` and `composite`, are left out, since nothing is written.
 
 Without a `tsconfig.json`, code is read with strict settings, for today's JavaScript, with modules found as a bundler finds them, and JSX for React.
 
-A problem in the `tsconfig.json`, such as a setting TypeScript doesn't know, is a warning, once per build. JavaScript tabs don't read it: they always write the same kind of JavaScript.
+A problem in the `tsconfig.json`, such as a setting TypeScript doesn't know, is a warning, once per build, however many pages read it. JavaScript tabs don't read it: they always write the same kind of JavaScript.
+
+### Files TypeScript reads
+
+For hover info and type tables, TypeScript follows a file's imports, as it does in the project. For pages, it reads only:
+
+- TypeScript's own types, and packages in `node_modules` folders.
+- Files in the content folder, the project folder and the folders named in [`typeSources`](#where-types-are-read-from), outside any folder or file whose name starts with `.`, such as `.env` or `.private/`.
+
+So a page can't show what is in a file elsewhere on the computer, or in a hidden folder of the project, through an import, a `paths` entry, or a `/// <reference>`. A block or table that leads TypeScript to such a file is a warning naming the file and the page's line. A `twoslash` block is then shown as plain code, without hover info, and a type table as "Couldn't read …". Nothing of the file reaches the site:
+
+```text
+warning: guide.md:12: this twoslash block leads TypeScript to .private/keys.ts, which it may not read: it reads for pages only packages in node_modules, and files in the content folder, the project folder and the "typeSources" folders, outside any folder or file whose name starts with ".". It is shown as plain code, without hover info.
+```
+
+A package linked into `node_modules` from outside the project, such as one of a workspace, is read where the link leads. To use its types, name its folder in `typeSources`.
+
+### How much code TypeScript is given
+
+TypeScript is given at most 300 lines and 10,000 characters from one block, in lines of at most 200 characters, and at most 30,000 characters of `twoslash` code from one page. Examples in docs are rarely more than a few dozen lines. TypeScript repeats the lines each error is on in the error, so a block of long lines with many errors can take gigabytes of memory, and stop the build.
+
+A block past a limit is a warning naming its line and the limit. A `twoslash` block is then shown as plain code, without hover info, and a `ts2js` block as TypeScript only:
+
+```text
+warning: guide.md:20: this twoslash block has 340 lines, more than the 300 TypeScript is given from one block, so it is shown as plain code, without hover info.
+```
 
 ## JavaScript tabs
 
@@ -68,7 +95,8 @@ export function greet(person) {
 - The JavaScript tab has the same line numbers, and the block's title with its extension changed: `app.tsx` becomes `app.jsx`, and `.mts` becomes `.mjs`. Other titles stay as they are.
 - [Marks](writing-pages.md#marking-lines-and-words) such as `[!code highlight]` mark lines of the TypeScript, so only its tab shows them.
 - Every set of these tabs is in one group, so a reader who picks JavaScript sees JavaScript on every page, and the browser remembers the choice for the next visit. Without JavaScript running in the browser, both blocks show, one after the other, under their labels, as other [code tabs](writing-pages.md#code-tabs) do.
-- The code isn't type-checked, so a type error doesn't stop the tabs. A block TypeScript can't read, such as one with a missing bracket, shows as TypeScript only, with a warning naming its line. So does a block of types alone, which gives no JavaScript.
+- The code isn't type-checked, so a type error doesn't stop the tabs. A block TypeScript can't read, such as one with a missing bracket, shows as TypeScript only, with a warning naming its line. So does a block of types alone, which gives no JavaScript, and a block past [the limits](#how-much-code-typescript-is-given).
+- The JavaScript starts with `"use strict";` only when the block does, and ends with `export {};` only when the block has its own.
 - `ts2js` makes tabs of its own, so `tab` and `tab-group` on the same block are ignored, with a warning.
 - It works in `.md` and `.mdx` pages, inside components, and in [included files](including-files.md): `<include lang="ts" meta="ts2js">./_code/greet.ts</include>`.
 
@@ -134,7 +162,7 @@ Names that are declared and never used aren't errors, even with `noUnusedLocals`
 
 ### Imports
 
-Each block is a module of its own, so two blocks on a page can declare the same names.
+Each block is a module of its own, so two blocks on a page can declare the same names. A block that declares names for every file, with `declare global`, `declare module` or a `/// <reference>`, is checked apart from the page's other blocks, so what it declares doesn't change theirs.
 
 The build writes each block to a file in `node_modules/.cache/plainnib/`, in the site's project, and removes the files when TypeScript stops. A block can import the project's packages, as the project's own files do:
 
@@ -211,7 +239,7 @@ The page shows the table `<TypeTable>` draws, with three rows. `baseUrl` is a re
 - `path` is the file, written relative to the page, as for `<include>`. Fumadocs reads it from the project folder instead. When a path written that way isn't found, the warning says how to write it.
 - `name` is a type the file exports: an interface, a type alias of an object type, or object types joined with `&`. It can be exported where it is written, or from another file with `export { … } from`.
 - The fields come in TypeScript's order: an interface's own fields as written, then those it extends.
-- A field's type is as TypeScript writes it. A union's members come in TypeScript's order, not as written: `'small' | 'large'` is shown as `"large" | "small"`. A type named from another file keeps its name, such as `Size`. An optional field's type is shown without the `| undefined` TypeScript adds to it.
+- A field's type is as TypeScript writes it. A union's members come in TypeScript's order, not as written: `'small' | 'large'` is shown as `"large" | "small"`. A long type is shortened as an editor shortens it, with `... 82 more ...` in place of the middle of a union. A type named from another file keeps its name, such as `Size`. An optional field's type is shown without the `| undefined` TypeScript adds to it.
 - The default comes from `@default`, or TSDoc's `@defaultValue`. `@deprecated` strikes the field through, and its note follows the description.
 - The doc comment is the description, read as Markdown. It comes from a file, so it is read as a [JSON Schema's](components.mdx#json-schema) descriptions are: HTML in it is shown as written, and a link that could run code keeps only its words. Links in it are checked like the page's own.
 - Index signatures, such as `[key: string]: unknown`, aren't fields, and are left out.
@@ -227,7 +255,7 @@ The file must be in the content folder, or in a folder named in `typeSources`:
 
 - Each folder is written relative to `plainnib.json`, and must be there, or the build stops.
 - The rules for files that pages read hold inside each: no file or folder whose name starts with `.`, no `node_modules`, no link (symlink) that leads out of the folders, and at most 1 MB. Only `.ts`, `.tsx`, `.mts` and `.cts` files are read.
-- TypeScript follows the file's imports wherever they lead, as it does in the project, so a field's type can come from another file.
+- TypeScript follows the file's imports, so a field's type can come from another file, among those it [reads for pages](#files-typescript-reads). A file that leads it to another is a warning, and the table's place says "Couldn't read …".
 
 ### When a table can't be made
 
@@ -266,5 +294,5 @@ The [Markdown copies](ai-agents.md#llmstxt-and-markdown-copies), `llms-full.txt`
 - A relative import in a `twoslash` block isn't found, since the block is checked from the cache folder. Use `paths` or a package's name; see [Imports](#imports).
 - JSX in a `tsx twoslash` block needs `jsx` in the `tsconfig.json`, and the types of the JSX library, such as React's, installed in the project. Without them, TypeScript finds errors in the block, and each is a warning.
 - `ts2js` and `twoslash` work after `ts`, `typescript` and `tsx`. After another language, such as `js` or `mts`, they are ignored, with a warning. One block can't have both: `twoslash` is kept, and `ts2js` ignored, with a warning.
-- A popup's words follow the hover text of an editor, such as `(property) Person.name: string`. TypeScript 7.1's reader has no hover text of its own, so plainnib writes them from what TypeScript says the name is, and they can differ from an editor's in places.
+- A popup's words follow the hover text of an editor, such as `(property) Person.name: string`. TypeScript 7.1's reader has no hover text of its own, so plainnib writes them from what TypeScript says the name is, and they can differ from an editor's in places. As in an editor, a call to a function with overloads shows the overload it calls, with that overload's doc comment, and so does each overload's declaration. A name that is a value and a type, such as `Promise` or `Math`, is the value where code uses it as one, `var Math: Math`, and the interface where it is a type. Unlike an editor, a generic call shows its types as worked out, without the type arguments: `resolve(value: number): Promise<number>`, not `resolve<number>(value: number): Promise<number>`.
 - Type tables show interfaces and object types only. A class, a function, an enum, a union, an array or a tuple is a warning.

@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { findExtra, importExtraPath, projectFolder, TYPESCRIPT, type FoundExtra } from '../extras.ts';
 
 /*
@@ -21,7 +21,59 @@ import { findExtra, importExtraPath, projectFolder, TYPESCRIPT, type FoundExtra 
  * "esnext"`, as numbers, which the package's enums give (`ScriptTarget.ESNext`); they are read from
  * the package, never written here, since a number may change between versions. A word where a
  * number belongs stops the process.
+ *
+ * TypeScript reads files as a page's code leads it to, through its imports and the files they
+ * import. The process asks plainnib for each file it reads (`FileReads`), and plainnib lets it read
+ * only files under a `node_modules` folder, which holds TypeScript's own types and the site's
+ * packages, and files in the content folder, the site's project folder and the `typeSources`
+ * folders, outside any folder or file whose name starts with `.`, once links are followed. Any
+ * other file is missing to TypeScript, and the block or table that leads to it is shown without
+ * what TypeScript says, with a warning, so nothing from such a file reaches a page. Code from a
+ * page is limited in size too (`MAX_CODE_LINES` and the limits after it), as TypeScript's answers
+ * about it can be many times its size.
  */
+
+/*
+ * The most code from a page given to TypeScript. TypeScript 7.1's answers repeat the lines an error
+ * is on in each error (a diagnostic's `sourceLines`), so code with many errors makes answers many
+ * times its size: 69 KB of code on one line with 10,000 errors made 3.4 GB, and stopped the build.
+ * And every name in a `twoslash` block is asked about, and gets a popup. The worst code measured,
+ * with errors all through it at these limits (calls nested thousands deep, each wrong, in three
+ * blocks of 10,000 characters), took TypeScript to 245 MB and the page to 2.5 seconds. Four such
+ * blocks took 300 MB, and blocks of twice the characters 630 MB and 12 seconds. Real examples in
+ * docs are a few dozen lines. A block past a limit is shown without what
+ * TypeScript adds, with a warning: a `twoslash` block as plain code, a `ts2js` block as its
+ * TypeScript only.
+ */
+
+/** The most lines in one block given to TypeScript. */
+export const MAX_CODE_LINES = 300;
+/** The most characters in one block given to TypeScript. */
+export const MAX_CODE_CHARACTERS = 10_000;
+/** The longest line, in characters, in a block given to TypeScript, as each error repeats its lines. */
+export const MAX_CODE_LINE_LENGTH = 200;
+/**
+ * The most characters of `twoslash` code in one page, counting all its blocks, as they are
+ * checked together. A block that would pass it is shown as plain code.
+ */
+export const MAX_PAGE_TWOSLASH_CHARACTERS = 30_000;
+
+/**
+ * Why a block's code is more than TypeScript is given, worded to follow "this block", with the
+ * line of the code to name, counted from 0; or nothing when it fits.
+ */
+export function overLimit(code: string): { line: number; reason: string } | undefined {
+  if (code.length > MAX_CODE_CHARACTERS) {
+    return { line: 0, reason: `has ${code.length} characters, more than the ${MAX_CODE_CHARACTERS} TypeScript is given from one block` };
+  }
+  const lines = code.split('\n');
+  if (lines.length > MAX_CODE_LINES) return { line: 0, reason: `has ${lines.length} lines, more than the ${MAX_CODE_LINES} TypeScript is given from one block` };
+  const long = lines.findIndex((line) => line.length > MAX_CODE_LINE_LENGTH);
+  if (long !== -1) {
+    return { line: long, reason: `has a line of ${(lines[long] ?? '').length} characters, longer than the ${MAX_CODE_LINE_LENGTH} TypeScript is given` };
+  }
+  return undefined;
+}
 
 /**
  * The enums plainnib reads from the package, and the members it uses. Each is checked when the
@@ -38,7 +90,7 @@ const ENUMS = {
   DiagnosticCategory: ['Error', 'Warning', 'Suggestion', 'Message'],
   SymbolFlags: ['Property', 'Optional', 'Method', 'Function', 'Variable', 'Class', 'Interface', 'TypeAlias', 'Enum', 'Alias'],
   TypeFlags: ['Any', 'Undefined', 'Union', 'Object'],
-  TypeFormatFlags: ['NoTruncation', 'UseAliasDefinedOutsideCurrentScope'],
+  TypeFormatFlags: ['UseAliasDefinedOutsideCurrentScope'],
 } as const;
 
 /** One of the package's enums: names, such as `ESNext`, and the numbers they stand for. */
@@ -55,6 +107,29 @@ export interface TsApiOptions {
   cwd?: string;
   /** Whether a project's settings may make TypeScript run other programs they name. Never, here. */
   runExternalCode?: false;
+  /** How the process reads and writes files. */
+  fs?: TsFileSystem;
+}
+
+/** `typescript/fs`: the words for "the process does it itself", and the like. */
+export interface TsFsModule {
+  serverFS: { readonly useOS: symbol; readonly noop?: symbol };
+}
+
+/**
+ * How the process reads and writes files: each is a function plainnib answers, or a word from
+ * `serverFS`, such as `useOS`, for "the process does it itself". `readFile` gives a file's text,
+ * `useOS` to let the process read it, or nothing for "there is no such file".
+ */
+export interface TsFileSystem {
+  readFile: ((path: string) => string | symbol | undefined) | symbol;
+  fileExists: symbol;
+  directoryExists: symbol;
+  getAccessibleEntries: symbol;
+  realpath: symbol;
+  stat: symbol;
+  writeFile: symbol;
+  removeFile: symbol;
 }
 
 /**
@@ -174,6 +249,83 @@ export interface TypeScript {
    * content folder.
    */
   project: string | undefined;
+  /** The files the process may read for pages, and those it was refused. */
+  reads: FileReads;
+}
+
+/**
+ * What a page's code may lead TypeScript to read, and what it was refused. TypeScript asks for each
+ * file it reads; a file it may not read is missing to it, and noted here, so the block or table that
+ * led to it can be shown without what TypeScript says about it.
+ */
+export class FileReads {
+  readonly #refused = new Set<string>();
+  readonly #allowed: (path: string) => boolean;
+  /**
+   * Whether the project's `tsconfig.json` is being read, whose `extends` may name a file anywhere.
+   * Settings never reach a page, so any file may be read for them.
+   */
+  settings = false;
+
+  constructor(allowed: (path: string) => boolean) {
+    this.#allowed = allowed;
+  }
+
+  /**
+   * Whether the process may read a file: the file as named, and the file it is once links are
+   * followed. A refused `package.json`, which TypeScript reads in the folders above a file to learn
+   * how its folder's files are modules, isn't noted, as no page's code asked for it.
+   */
+  may(path: string): boolean {
+    if (this.settings) return true;
+    let allowed: boolean;
+    try {
+      allowed = this.#allowed(path) && this.#allowed(realpathSync(path));
+    } catch {
+      // A file that isn't there, which TypeScript finds missing either way.
+      return false;
+    }
+    if (!allowed && !/(?:^|[\\/])package\.json$/.test(path)) this.#refused.add(path);
+    return allowed;
+  }
+
+  /** The files refused since they were last taken, in the order TypeScript asked for them. */
+  take(): string[] {
+    const refused = [...this.#refused];
+    this.#refused.clear();
+    return refused;
+  }
+}
+
+/** What TypeScript may read for pages, for messages, which say "leads TypeScript to …, which it may not read: " before it. */
+export const READ_RULE =
+  'it reads for pages only packages in node_modules, and files in the content folder, the project folder and the "typeSources" folders, outside any folder or file whose name starts with "."';
+
+/** Files TypeScript was refused, as a message names them: the first, from the project folder when it is inside it, and how many more. */
+export function refusedFiles(typescript: TypeScript, refused: readonly string[]): string {
+  const [first = '', ...more] = refused;
+  const { project } = typescript;
+  // TypeScript may give the file's real path, once links are followed, as in a temporary folder on macOS.
+  let real = project;
+  try {
+    if (project !== undefined) real = realpathSync(project);
+  } catch {
+    // A project folder that has gone is shown as it was given.
+  }
+  const inside = [project, real].find((folder) => folder !== undefined && isInside(folder, first));
+  const shown = inside !== undefined ? relative(inside, first).split(sep).join('/') : first;
+  return `${shown}${more.length > 0 ? ` and ${more.length} more file${more.length > 1 ? 's' : ''}` : ''}`;
+}
+
+/** The services with a process running or a folder of code, closed when a signal stops plainnib. */
+const live = new Set<TypeScriptService>();
+
+/**
+ * Closes every TypeScript process plainnib started, and removes its folder of code, for a command
+ * stopped by Ctrl+C or a signal, whose own clean-up doesn't run.
+ */
+export function closeTypeScript(): void {
+  for (const service of [...live]) service.close();
 }
 
 /** Why a page needs TypeScript, for the message when it can't be used. */
@@ -197,9 +349,40 @@ export class TypeScriptService {
   #codeFolder: string | undefined;
   /** Counts the closes, so a process that finishes starting after one is closed at once. */
   #closes = 0;
+  /** The `typeSources` folders, which TypeScript may read pages' files from besides the content folder and the project. */
+  #sources: string[] = [];
+  /** The folders TypeScript may read pages' files from, as written and once links are followed. */
+  #roots: string[] | undefined;
+  /** Problems in the project's `tsconfig.json` warned about in this build, each once. */
+  #warned = new Set<string>();
 
   constructor(folder: string) {
     this.folder = resolve(folder);
+  }
+
+  /**
+   * Starts a build: `sources` are the `typeSources` folders TypeScript may read files from, and
+   * the problems in the project's `tsconfig.json` are warned about again, once.
+   */
+  startBuild(sources: readonly string[] = []): void {
+    this.#sources = sources.map((source) => resolve(this.folder, source));
+    this.#roots = undefined;
+    this.#warned.clear();
+  }
+
+  /**
+   * The settings code from pages is read with (`siteSettings`), with each problem in the project's
+   * `tsconfig.json` warned about once in a build, by hover info and type tables alike. It may ask
+   * the process, so a caller closes the service when it fails.
+   */
+  settings(typescript: TypeScript, warn: (message: string) => void): SiteSettings {
+    const settings = siteSettings(typescript);
+    for (const problem of settings.problems) {
+      if (this.#warned.has(problem)) continue;
+      this.#warned.add(problem);
+      warn(problem);
+    }
+    return settings;
   }
 
   /** TypeScript, if it is running, without starting it. */
@@ -235,40 +418,88 @@ export class TypeScriptService {
   codeFolder(typescript: TypeScript): string {
     if (this.#codeFolder !== undefined) return this.#codeFolder;
     const { project } = typescript;
-    let parent = join(tmpdir(), 'plainnib-');
+    let parent = tmpdir();
+    let prefix = 'plainnib-code-';
     if (project !== undefined) {
-      const cache = join(project, 'node_modules', '.cache', 'plainnib');
-      mkdirSync(cache, { recursive: true });
-      parent = join(cache, 'code-');
+      parent = join(project, 'node_modules', '.cache', 'plainnib');
+      mkdirSync(parent, { recursive: true });
+      prefix = 'code-';
     }
-    this.#codeFolder = mkdtempSync(parent);
+    // The folder's name has the process's id, so a later run can tell a folder left by a run that
+    // was stopped from one that a running build or `dev` uses.
+    removeLeftFolders(parent, prefix);
+    this.#codeFolder = mkdtempSync(join(parent, `${prefix}${process.pid}-`));
+    this.#roots = undefined;
+    live.add(this);
     return this.#codeFolder;
   }
 
   /** Ends the process, if one is running, and removes the folder of code. A page that needs TypeScript later starts it again. */
   close(): void {
     this.#closes++;
+    live.delete(this);
     const running = this.#running;
     this.#running = undefined;
     this.#starting = undefined;
     if (running) stop(running.api);
     const folder = this.#codeFolder;
     this.#codeFolder = undefined;
+    this.#roots = undefined;
     try {
       if (folder !== undefined) rmSync(folder, { recursive: true, force: true });
     } catch {
-      // Left for the system to clear, as a temporary folder is, or for the next install to replace.
+      // Left for the system to clear, as a temporary folder is, or for a later run to remove.
     }
+  }
+
+  /**
+   * Whether TypeScript may read a file for a page: any file under a `node_modules` folder, which
+   * holds TypeScript's own types and the site's packages, and files in the content folder, the
+   * project folder, a `typeSources` folder or the folder of code, with no folder or file below it
+   * whose name starts with `.`.
+   */
+  #mayRead(path: string): boolean {
+    if (path.split(/[\\/]/).some((name) => name.toLowerCase() === 'node_modules')) return true;
+    return this.#rootsOf().some((root) => isInside(root, path) && !relative(root, path).split(sep).some((name) => name.startsWith('.')));
+  }
+
+  /** The folders TypeScript may read pages' files from, as written and once links are followed. */
+  #rootsOf(): string[] {
+    if (this.#roots) return this.#roots;
+    const project = projectFolder(this.folder);
+    const written = [this.folder, ...(project === undefined ? [] : [project]), ...this.#sources, ...(this.#codeFolder === undefined ? [] : [this.#codeFolder])];
+    const real = written.flatMap((folder) => {
+      try {
+        return [realpathSync(folder)];
+      } catch {
+        return [];
+      }
+    });
+    this.#roots = [...new Set([...written, ...real])];
+    return this.#roots;
   }
 
   async #start(need: TypeScriptNeed): Promise<TypeScript> {
     const closes = this.#closes;
     const found = findExtra(TYPESCRIPT, { feature: need.feature, reason: need.reason, folder: this.folder });
     const ts = readModule(await importExtraPath(found, './sync'), found);
+    const { useOS, noop } = readFs(await importExtraPath(found, './fs'), found);
     const project = projectFolder(this.folder);
+    const reads = new FileReads((path) => this.#mayRead(path));
+    // Each file the process reads is asked here first. Nothing is written, as nothing is emitted.
+    const fs: TsFileSystem = {
+      readFile: (path) => (reads.may(path) ? useOS : undefined),
+      fileExists: useOS,
+      directoryExists: useOS,
+      getAccessibleEntries: useOS,
+      realpath: useOS,
+      stat: useOS,
+      writeFile: noop ?? useOS,
+      removeFile: noop ?? useOS,
+    };
     let api: TsApi;
     try {
-      api = new ts.API({ cwd: project ?? this.folder, runExternalCode: false });
+      api = new ts.API({ cwd: project ?? this.folder, runExternalCode: false, fs });
     } catch (error) {
       throw new Error(`typescript ${found.version} in ${found.folder} couldn't start: ${(error as Error).message}. Install it again, or another version.`);
     }
@@ -276,9 +507,50 @@ export class TypeScriptService {
       stop(api);
       throw new Error('TypeScript was closed while it started.');
     }
-    this.#running = { found, ts, api, folder: this.folder, project };
+    this.#running = { found, ts, api, folder: this.folder, project, reads };
+    live.add(this);
     return this.#running;
   }
+}
+
+/**
+ * Removes the folders of code left in `parent` by runs that a signal or a crash stopped: those
+ * named `prefix`, then the id of a process that has ended, then `-`. The folder of a process still
+ * running, such as `dev` or another build, is kept.
+ */
+function removeLeftFolders(parent: string, prefix: string): void {
+  let names: string[];
+  try {
+    names = readdirSync(parent);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!name.startsWith(prefix)) continue;
+    const pid = /^(\d+)-/.exec(name.slice(prefix.length))?.[1];
+    if (pid === undefined || Number(pid) === process.pid || isRunning(Number(pid))) continue;
+    try {
+      rmSync(join(parent, name), { recursive: true, force: true });
+    } catch {
+      // Tried again by the next run.
+    }
+  }
+}
+
+/** Whether a process is running. One of another user's is, though it can't be signalled. */
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Whether `path` is `folder` or inside it. */
+function isInside(folder: string, path: string): boolean {
+  const inside = relative(folder, path);
+  return inside !== '..' && !inside.startsWith(`..${sep}`) && !isAbsolute(inside);
 }
 
 /** The settings code from a page is read with, and where they come from. */
@@ -314,7 +586,13 @@ export function siteSettings(typescript: TypeScript): SiteSettings {
   }
   const kept = settingsRead.get(api);
   if (kept && kept.file === file && kept.changed === changed) return kept.settings;
-  const parsed = api.parseConfigFile(file);
+  let parsed: TsParsedConfig;
+  typescript.reads.settings = true;
+  try {
+    parsed = api.parseConfigFile(file);
+  } finally {
+    typescript.reads.settings = false;
+  }
   const options: Record<string, unknown> = { ...parsed.options, ...always };
   for (const name of UNUSED_SETTINGS) delete options[name];
   const problems = parsed.errors
@@ -360,6 +638,17 @@ function stop(api: TsApi): void {
   } catch {
     // It has stopped already.
   }
+}
+
+/** Checks that `typescript/fs` has the words plainnib answers TypeScript's reads with. */
+function readFs(loaded: unknown, found: FoundExtra): TsFsModule['serverFS'] {
+  const serverFS = (loaded as Partial<TsFsModule> | undefined)?.serverFS;
+  if (typeof serverFS?.useOS !== 'symbol') {
+    throw new Error(
+      `typescript ${found.version} in ${found.folder} has no serverFS.useOS in typescript/fs, which plainnib uses to choose the files TypeScript reads. Install it again, or another version.`,
+    );
+  }
+  return { useOS: serverFS.useOS, ...(typeof serverFS.noop === 'symbol' ? { noop: serverFS.noop } : {}) };
 }
 
 /** Checks that the loaded module has what plainnib uses: `API`, and the enums' members. */

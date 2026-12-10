@@ -50,10 +50,13 @@ const stateOf = (label: string): FakeState => states[label] ?? { started: 0, clo
  * A stand-in `typescript` package, as files for a project's node_modules. Each file a program is
  * made of is JSON: the names it exports, each with its `flags` (as `SymbolFlags` names, joined by
  * `|`), and for a type, its `type` (as `TypeFlags` names) and `fields`. An `Alias` has a `target`.
+ * A file's `#imports` are the paths it imports, read as TypeScript reads them, through its `fs`.
+ * `failSettings` is how many of its first reads of a tsconfig.json fail, as when its process stopped.
  */
-function fakeTypeScript(label: string, version = '7.1.1-rc'): Record<string, string> {
+function fakeTypeScript(label: string, version = '7.1.1-rc', { failSettings = 0 } = {}): Record<string, string> {
   const sync = `
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 const state = (globalThis.fakeTypeScript ??= {})[${JSON.stringify(label)}] ??= { started: 0, closed: 0, programs: [], disposed: 0, formats: [] };
 export const ScriptTarget = { ESNext: 9901 };
 export const ModuleKind = { ESNext: 9902, NodeNext: 9912, Preserve: 9922 };
@@ -68,16 +71,26 @@ export const TypeFormatFlags = { NoTruncation: 1, UseAliasDefinedOutsideCurrentS
 const flagsOf = (names, all) => (names ?? '').split('|').filter(Boolean).reduce((flags, name) => flags | all[name], 0);
 const symbolOf = (exports, name) => ({ name, flags: flagsOf(exports[name].flags, SymbolFlags), spec: exports[name], exports });
 export class API {
-  constructor() {
+  constructor(options) {
     state.started++;
+    this.fs = options?.fs;
   }
   parseConfigFile(file) {
+    state.settingsRead = (state.settingsRead ?? 0) + 1;
+    if (state.settingsRead <= ${failSettings}) throw new Error('EBADF: bad file descriptor, write');
     const error = { fileName: file, pos: 0, end: 1, startPosition: { line: 2, character: 4 }, code: 5023, category: 1, text: "Unknown compiler option 'nope'." };
     return { fileNames: [], options: { strict: true }, errors: [error] };
   }
   createProgram(rootFiles) {
     state.programs.push([...rootFiles]);
-    const files = new Map(rootFiles.map((file) => [file, JSON.parse(readFileSync(file, 'utf8'))]));
+    const read = (file) => (this.fs && this.fs.readFile(file) === undefined ? undefined : readFileSync(file, 'utf8'));
+    const files = new Map(
+      rootFiles.map((file) => {
+        const { ['#imports']: imports = [], ...exports } = JSON.parse(read(file) ?? '{}');
+        for (const path of imports) read(resolve(dirname(file), path));
+        return [file, exports];
+      }),
+    );
     const checker = {
       getSymbolAtLocation: (node) => ({ name: node.file, flags: 512, exports: files.get(node.file) }),
       getExportsOfModule: (module) => Object.keys(module.exports).map((name) => symbolOf(module.exports, name)),
@@ -120,9 +133,10 @@ export class API {
 }
 `;
   return {
-    'node_modules/typescript/package.json': JSON.stringify({ name: 'typescript', version, type: 'module', exports: { '.': './index.js', './sync': './sync.js' } }),
+    'node_modules/typescript/package.json': JSON.stringify({ name: 'typescript', version, type: 'module', exports: { '.': './index.js', './sync': './sync.js', './fs': './fs.js' } }),
     'node_modules/typescript/index.js': 'export {};\n',
     'node_modules/typescript/sync.js': sync,
+    'node_modules/typescript/fs.js': "export const serverFS = { useOS: Symbol('useOS'), noop: Symbol('noop') };\n",
   };
 }
 
@@ -314,14 +328,15 @@ test("an <AutoTypeTable> becomes the type table of the type it names, in the pag
   // An export of another name, inside a tab.
   assert.match(article(site, 'guide/index.html'), /<div class="tab-panel"[^>]*><p class="tab-label">Options<\/p><div class="table-wrap type-table">/);
   assert.match(html(site, '_plainnib/search.json'), /size \\"large\\" \| \\"small\\" \\"small\\"/);
-  // One TypeScript for the build, one program for the file, however many tables read it, and all let go.
+  // One TypeScript for the build, and a program for each page with a table not read before, of the
+  // files its tables read, let go when the page is done: none is kept for the pages after it.
   const state = stateOf('fields');
   const file = join(await realpath(dir), 'src', 'types.ts');
-  assert.deepEqual(state.programs, [[file]]);
-  assert.equal(state.disposed, 1);
+  assert.deepEqual(state.programs, [[file], [file]]);
+  assert.equal(state.disposed, 2);
   assert.deepEqual([state.started, state.closed], [1, 1]);
-  // Types are written whole, with the names of types from other files, from the file itself.
-  assert.deepEqual(state.formats[0], { from: file, flags: 16385 });
+  // Types are written as an editor writes them, a very long one shortened, with the names of types from other files, from the file itself.
+  assert.deepEqual(state.formats[0], { from: file, flags: 16384 });
 });
 
 test('a file, name or type a table cannot show is a warning naming the page, line and why, with a placeholder in its place', async () => {
@@ -411,8 +426,9 @@ test("the project's tsconfig.json problems are warned about once in a build, and
   });
   const site = await buildSite(join(dir, 'docs'));
   assert.deepEqual(site.warnings, [`${join(dir, 'tsconfig.json')}:3: Unknown compiler option 'nope'.`]);
-  assert.equal(stateOf('settings').programs.length, 2);
-  assert.equal(stateOf('settings').disposed, 2);
+  // One program for the page, of both files its tables read.
+  assert.deepEqual(stateOf('settings').programs.map((files) => files.length), [2]);
+  assert.equal(stateOf('settings').disposed, 1);
 
   const crash = await project('crash', { 'docs/index.mdx': `${FRONT}<AutoTypeTable path="../src/types.ts" name="Crash" />\n` });
   await assert.rejects(buildSite(join(crash, 'docs')), {
@@ -433,6 +449,49 @@ test('with TypeScript kept between builds, as dev keeps it, each build reads the
     assert.doesNotMatch(page, /background/);
     const state = stateOf('kept');
     assert.deepEqual([state.started, state.programs.length, state.disposed, state.closed], [1, 2, 2, 0]);
+  } finally {
+    typescript.close();
+  }
+});
+
+test('a table whose file leads TypeScript to a file it may not read for pages is a placeholder, with a warning naming that file', async () => {
+  const dir = await project('refused', {
+    '.private/secret.ts': types({ KEY: { flags: 'Variable' } }),
+    'src/leads.ts': JSON.stringify({ '#imports': ['../.private/secret.ts'], Options: OPTIONS }),
+    'docs/guide.mdx': `${FRONT}Guide.\n`,
+    'docs/index.mdx': `${FRONT}<AutoTypeTable path="../src/leads.ts" name="Options" />\n\n<AutoTypeTable path="../src/types.ts" name="Options" />\n`,
+  });
+  const site = await buildSite(join(dir, 'docs'));
+  assert.deepEqual(site.warnings, [
+    'index.mdx:5:1: <AutoTypeTable path="../src/leads.ts" name="Options"> leads TypeScript to .private/secret.ts, which it may not read: it reads for pages only packages in node_modules, and files in the content folder, the project folder and the "typeSources" folders, outside any folder or file whose name starts with ".".',
+  ]);
+  const page = article(site, 'index.html');
+  assert.match(page, /<p class="placeholder">Couldn't read Options from \.\.\/src\/leads\.ts\.<\/p>/);
+  // The other table, whose file reads nothing it may not, is made.
+  assert.match(page, /<code class="type-name">name<\/code>/);
+  // Both files were read in one program, and each again alone, to find which leads to the file.
+  assert.deepEqual(stateOf('refused').programs.map((files) => files.length), [2, 1, 1]);
+  assert.equal(stateOf('refused').disposed, 3);
+});
+
+test('a TypeScript that stops while the settings are read is closed, the message names the page, and the next build starts another', async () => {
+  const dir = await folder({
+    'package.json': '{}',
+    'tsconfig.json': '{}',
+    'docs/plainnib.json': '{ "title": "T", "typeSources": ["../src"] }',
+    'src/types.ts': TYPES,
+    'docs/index.mdx': `${FRONT}<AutoTypeTable path="../src/types.ts" name="Options" />\n`,
+    ...fakeTypeScript('stopped', '7.1.1-rc', { failSettings: 1 }),
+  });
+  const docs = join(dir, 'docs');
+  const typescript = new TypeScriptService(docs);
+  try {
+    await assert.rejects(buildSite(docs, { typescript }), {
+      message: "index.mdx:5:1: TypeScript stopped while reading the types of this page's type tables: EBADF: bad file descriptor, write",
+    });
+    assert.deepEqual([stateOf('stopped').started, stateOf('stopped').closed], [1, 1]);
+    assert.match(article(await buildSite(docs, { typescript }), 'index.html'), /<code class="type-name">name<\/code>/);
+    assert.deepEqual([stateOf('stopped').started, stateOf('stopped').closed], [2, 1]);
   } finally {
     typescript.close();
   }

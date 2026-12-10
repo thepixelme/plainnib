@@ -69,9 +69,9 @@ Three settings, and the [TypeScript features](../guides/typescript.md), use a pa
 | `math` | `temml` | 0.14.0 or a newer 0.14.x | `npm i -D temml@^0.14.1` |
 | `mermaid` | `mermaid` | 12.0.0 or a newer 12.x | `npm i -D mermaid@^12.4.1` |
 | `socialImages` | `takumi-js` | 2.22.0 or a newer 2.x | `npm i -D takumi-js@^2.22.1` |
-| `ts2js` and `twoslash` code blocks, and `<AutoTypeTable>` | `typescript` | 7.1.0 or a newer 7.x, and their release candidates, such as 7.1.1-rc | `npm i -D typescript@^7.1.1-rc` |
+| `ts2js` and `twoslash` code blocks, and `<AutoTypeTable>` | `typescript` | 7.1.0 or a newer 7.x, and their release candidates, such as 7.1.1-rc and 7.1.2-rc.1 | `npm i -D typescript@^7.1.1-rc` |
 
-A newer major version, such as Mermaid 13, may change what plainnib relies on, so it isn't used until a version of plainnib is made for it. For a package whose version starts with `0.`, such as Temml, a new minor version, such as 0.15, counts as a major one. Pre-releases, such as `12.5.0-rc.1`, aren't used either, except TypeScript's release candidates: on 10 December 2026, TypeScript 7.1 is still a release candidate, and the command above installs its release once there is one. TypeScript's betas and nightly builds aren't used.
+A newer major version, such as Mermaid 13, may change what plainnib relies on, so it isn't used until a version of plainnib is made for it. For a package whose version starts with `0.`, such as Temml, a new minor version, such as 0.15, counts as a major one. Pre-releases, such as `12.5.0-rc.1`, aren't used either, except TypeScript's release candidates: on 10 December 2026, TypeScript 7.1 is still a release candidate, and the command above installs its release once there is one. A release candidate's version ends in `-rc`, or `-rc.` and a number. TypeScript's betas and nightly builds aren't used.
 
 ### Where to install them
 

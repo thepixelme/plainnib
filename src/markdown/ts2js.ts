@@ -1,7 +1,7 @@
 import type { Text } from '../theme/text.ts';
 import { codeNode, tabSet, TS2JS_LANGUAGES } from './code.ts';
 import { walk, type CodeBlock, type MdNode, type Ts2jsBlock } from './nodes.ts';
-import type { TsDiagnostic, TsTranspileOutput, TypeScript, TypeScriptService } from './typescript.ts';
+import { overLimit, type TsDiagnostic, type TsTranspileOutput, type TypeScript, type TypeScriptService } from './typescript.ts';
 
 /*
  * JavaScript tabs: a ```` ```ts ts2js ```` or ```` ```tsx ts2js ```` code block becomes two tabs,
@@ -12,8 +12,8 @@ import type { TsDiagnostic, TsTranspileOutput, TypeScript, TypeScriptService } f
  * the page's tree is read, TypeScript is started (src/markdown/typescript.ts), and each noted block
  * becomes its tabs. The TypeScript tab is the block as it would be without `ts2js`. The JavaScript
  * tab has the same line numbers, and its title with the extension changed, `app.tsx` to `app.jsx`,
- * but no marks, which belong to the TypeScript's lines. A block TypeScript can't read keeps only its
- * TypeScript, with a warning.
+ * but no marks, which belong to the TypeScript's lines. A block TypeScript can't read, or one larger
+ * than TypeScript is given (see `overLimit`), keeps only its TypeScript, with a warning.
  *
  * The idea and the word `ts2js` come from Fumadocs (MIT). The code is ours, and the JavaScript is
  * TypeScript's own, from `transpileModule`.
@@ -59,6 +59,12 @@ export async function javascriptTabs(tree: MdNode, options: JavaScriptTabsOption
     const block = node.data?.code as CodeBlock;
     if (node.data) delete node.data.ts2js;
     const lang = TS2JS_LANGUAGES[block.lang.toLowerCase()] ?? 'js';
+    const over = overLimit(block.code);
+    if (over) {
+      const at = facts.firstLine + (facts.sourceLines[Math.min(over.line, facts.sourceLines.length - 1)] ?? 0);
+      options.warn(`${facts.file}:${at}: this ts2js block ${over.reason}, so it is shown as TypeScript only.`);
+      continue;
+    }
     let written: { code: string } | { problem: TsDiagnostic };
     try {
       written = writeJavaScript(typescript, block.code, lang === 'jsx');
@@ -74,8 +80,8 @@ export async function javascriptTabs(tree: MdNode, options: JavaScriptTabsOption
       options.warn(`${facts.file}:${at}: TypeScript can't read the code of this ts2js block: ${text}. It is shown as TypeScript only.`);
       continue;
     }
-    // Types alone give no JavaScript, or for a module, only the line that keeps it one.
-    if (written.code === '' || written.code === 'export {};') {
+    // Types alone give no JavaScript.
+    if (written.code === '') {
       options.warn(`${facts.where}: TypeScript writes no JavaScript from this ts2js block, as it holds only types, so it is shown as TypeScript only.`);
       continue;
     }
@@ -125,10 +131,23 @@ function writeJavaScript(typescript: TypeScript, code: string, jsx: boolean): { 
     const output = transpile(marked);
     return isError(output) ? undefined : output.outputText;
   });
-  // TypeScript starts code without imports or exports with "use strict", which the block didn't ask for.
-  if (!/["']use strict["']/.test(code)) javascript = javascript.replace(/^"use strict";\n/, '');
-  return { code: javascript.replace(/^\n+/, '').replace(/\n+$/, '') };
+  // TypeScript starts code without imports or exports with "use strict", which the block didn't ask
+  // for unless it starts with it itself.
+  if (!USE_STRICT.test(code)) javascript = javascript.replace(/^"use strict";\n/, '');
+  javascript = javascript.replace(/^\n+/, '').replace(/\n+$/, '');
+  // TypeScript ends a module whose imports and exports were all types with `export {};`, to keep it a
+  // module, which the block didn't write unless it has one of its own.
+  if (!OWN_EXPORT.test(code)) javascript = javascript.replace(/(?:^|\n)export \{\};$/, '');
+  return { code: javascript.replace(/\n+$/, '') };
 }
+
+/**
+ * Code that starts with the "use strict" directive, after any comments. Each comment is matched
+ * whole, to the end of its line or its `*\/`, so words in a comment are never the directive.
+ */
+const USE_STRICT = /^(?:\s|\/\/[^\n]*(?:\n|$)|\/\*(?:[^*]|\*(?!\/))*\*\/)*(["'])use strict\1/;
+/** An `export {}` of the code's own. */
+const OWN_EXPORT = /\bexport\s*\{\s*\}/;
 
 /**
  * The JavaScript with the blank lines the TypeScript has between its lines, which TypeScript leaves

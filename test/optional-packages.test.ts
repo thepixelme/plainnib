@@ -151,6 +151,13 @@ test('only the versions plainnib was made for are used: the oldest that works up
     [TYPESCRIPT, '7.1.0-beta', 'older'],
     [TYPESCRIPT, '7.2.0-beta', 'pre-release'],
     [TYPESCRIPT, '7.2.0-dev.20261210.1', 'pre-release'],
+    // A release candidate's tag is `rc`, or `rc.` and a number, written as TypeScript writes it.
+    [TYPESCRIPT, '7.2.0-rc.12', 'yes'],
+    [TYPESCRIPT, '7.1.1-rc-nightly.20261210', 'pre-release'],
+    [TYPESCRIPT, '7.1.1-rcbeta', 'pre-release'],
+    [TYPESCRIPT, '7.1.1-rc.1.2', 'pre-release'],
+    [TYPESCRIPT, '7.1.1-rc.x', 'pre-release'],
+    [TYPESCRIPT, '7.1.1-RC', 'pre-release'],
     [TYPESCRIPT, '8.0.0', 'newer'],
     [TYPESCRIPT, '8.0.0-rc', 'newer'],
   ];
