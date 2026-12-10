@@ -162,8 +162,9 @@ A site without a `package.json` has no project folder, so its blocks are checked
 
 - A popup shows the name's kind, such as `const` or `(property)`, and its type, highlighted as TypeScript, then its doc comment and tags, such as `@param`, as text.
 - It opens when the reader points at the name or reaches it with Tab, and closes when they move away. Escape closes it too.
-- Popups are HTML and CSS, so they work without JavaScript; only Escape needs it. A screen reader reads each popup as its name's description, and the words "Type:" and "Error:" before each box.
-- The copy button copies the code as shown, without the popups and boxes.
+- Popups are HTML and CSS, so they work without JavaScript. Only Escape needs it, and leaving an open popup out of code the reader selects and copies. A screen reader reads each popup as its name's description, and the words "Type:" and "Error:" before each box.
+- The copy button copies the code as shown, without the popups and boxes. So does selecting the code and copying it; text selected inside a popup is copied as it is.
+- A printed page has the boxes, and no popups.
 
 On a [translated](translations.md#every-string) site, the words before the boxes are the strings `code.type` and `code.error`. They are asked of each language once a page has a `twoslash` block.
 

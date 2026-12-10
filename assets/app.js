@@ -432,20 +432,40 @@ function codeText(code) {
 /**
  * Hover info's popups open on hover and on focus with CSS alone. With this script, Escape also
  * closes the one open, until the pointer or the focus leaves its name, so it never stands in the way.
+ * So does copying a selection that runs from the code into an open popup, which would otherwise copy
+ * the popup's text along with the code. Text selected inside a popup is copied as it is.
  */
 function setupHoverInfo() {
+  /** @param {Element} hover */
+  const dismiss = (hover) => {
+    hover.setAttribute('data-dismissed', '');
+    const reopen = () => {
+      hover.removeAttribute('data-dismissed');
+      hover.removeEventListener('pointerleave', reopen);
+      hover.removeEventListener('focusout', reopen);
+    };
+    hover.addEventListener('pointerleave', reopen);
+    hover.addEventListener('focusout', reopen);
+  };
+  const open = () => document.querySelectorAll('.twoslash-hover:hover, .twoslash-hover:focus-within');
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    for (const hover of document.querySelectorAll('.twoslash-hover:hover, .twoslash-hover:focus-within')) {
-      hover.setAttribute('data-dismissed', '');
-      const reopen = () => {
-        hover.removeAttribute('data-dismissed');
-        hover.removeEventListener('pointerleave', reopen);
-        hover.removeEventListener('focusout', reopen);
-      };
-      hover.addEventListener('pointerleave', reopen);
-      hover.addEventListener('focusout', reopen);
+    if (event.key === 'Escape') for (const hover of open()) dismiss(hover);
+  });
+  document.addEventListener('copy', (event) => {
+    const selection = getSelection();
+    if (!selection || selection.isCollapsed || !event.clipboardData) return;
+    let closed = false;
+    for (const hover of open()) {
+      const popup = hover.querySelector('.twoslash-popup');
+      if (!popup || !selection.containsNode(popup, true)) continue;
+      if (popup.contains(selection.anchorNode) && popup.contains(selection.focusNode)) continue;
+      dismiss(hover);
+      closed = true;
     }
+    if (!closed) return;
+    // The selection's text, read again now that the popup is closed and so left out.
+    event.clipboardData.setData('text/plain', selection.toString());
+    event.preventDefault();
   });
 }
 
