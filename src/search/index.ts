@@ -77,8 +77,21 @@ export interface SearchIndex {
  */
 export function findResults(search: MiniSearch<SearchDoc>, query: string, section?: string): SearchResult[] {
   const filter = section ? (result: SearchResult) => result.section === section : undefined;
-  const results = search.search(query, { combineWith: 'AND', filter });
-  return results.length > 0 ? results : search.search(query, { filter });
+  const words = firstWords(query);
+  const results = search.search(words, { combineWith: 'AND', filter });
+  return results.length > 0 ? results : search.search(words, { filter });
+}
+
+/**
+ * The most words a search looks for. Each short word matches the start of many words in the
+ * index, so a long query of one-letter words is slow; real searches are far shorter.
+ */
+export const MAX_WORDS = 20;
+
+/** The first `MAX_WORDS` words of a query, split as MiniSearch splits it. assets/app.js has the same function. */
+export function firstWords(query: string): string {
+  const words = query.split(/[\n\r\p{Z}\p{P}]+/u).filter(Boolean);
+  return words.length > MAX_WORDS ? words.slice(0, MAX_WORDS).join(' ') : query;
 }
 
 export const OLD_SEARCH_FILE =

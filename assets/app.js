@@ -522,8 +522,22 @@ function setupSearch() {
  */
 function findResults(index, query, section) {
   const filter = section ? (/** @type {Result} */ result) => result.section === section : undefined;
-  const results = index.search(query, { combineWith: 'AND', filter });
-  return results.length > 0 ? results : index.search(query, { filter });
+  const words = firstWords(query);
+  const results = index.search(words, { combineWith: 'AND', filter });
+  return results.length > 0 ? results : index.search(words, { filter });
+}
+
+/** The most words a search looks for, as in src/search/index.ts: long queries of short words are slow. */
+const MAX_WORDS = 20;
+
+/**
+ * The first `MAX_WORDS` words of a query, split as MiniSearch splits it, as `firstWords` in
+ * src/search/index.ts does.
+ * @param {string} query
+ */
+function firstWords(query) {
+  const words = query.split(/[\n\r\p{Z}\p{P}]+/u).filter(Boolean);
+  return words.length > MAX_WORDS ? words.slice(0, MAX_WORDS).join(' ') : query;
 }
 
 /**
