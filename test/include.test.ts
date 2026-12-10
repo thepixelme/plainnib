@@ -464,3 +464,20 @@ test('the tag, sections and regions are read as written', () => {
   assert.equal(findRegion(code, 'missing'), undefined);
   assert.equal(findRegion('x = "#region one"\n', 'one'), undefined, 'a #region inside other words is not a mark');
 });
+
+test('a broken link in a snippet warns once, however many pages include it', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { buildSite } = await import('../src/build.ts');
+  const dir = await mkdtemp(join(tmpdir(), 'plainnib-include-'));
+  try {
+    await writeFile(join(dir, '_broken.md'), 'See [nowhere](./missing.md).\n');
+    await writeFile(join(dir, 'a.md'), '# A\n\n<include>./_broken.md</include>\n');
+    await writeFile(join(dir, 'b.md'), '# B\n\n<include>./_broken.md</include>\n');
+    const build = await buildSite(dir);
+    assert.equal(build.warnings.filter((message) => message.includes('missing.md')).length, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -139,15 +139,21 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const anchors: AnchorLink[] = [];
   const navLinks = [...settingsLinks(config), ...folderLinks(tree)];
   const externalLinks: ExternalLink[] = navLinks.filter((link) => isWeb(link.url));
+  // A snippet many pages include would repeat its warnings once for each page, so a warning another
+  // page already gave is left out. Repeats within one page stay: each is a place to fix.
+  const pageWarnings = new Set<string>();
   try {
     for (const page of ordered) {
+      const fromPage: string[] = [];
       const rendered = await renderer
-        .render(page, targets, (message) => warnings.push(message), { codeCopy: config.codeCopy, files: dataFiles, apis })
+        .render(page, targets, (message) => fromPage.push(message), { codeCopy: config.codeCopy, files: dataFiles, apis })
         .catch((error: unknown) => {
           // Quotes or lists inside each other thousands deep are more than the Markdown tools can follow.
           if (error instanceof RangeError) throw new Error(`${sourceOf(page)} is nested too deeply to build. Keep quotes and lists within a few dozen levels.`);
           throw error;
         });
+      warnings.push(...fromPage.filter((message) => !pageWarnings.has(message)));
+      for (const message of fromPage) pageWarnings.add(message);
       idsByPath.set(page.path, rendered.ids);
       anchors.push(...rendered.anchors);
       externalLinks.push(...rendered.external);
