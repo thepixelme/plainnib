@@ -286,6 +286,18 @@ The file, and every file a `$ref` leads to, must be inside the content folder: p
 
 Text from the schema is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, only links to web pages, to pages of the site and to `#` anchors are kept, and code blocks in them are shown as written, without `[!code …]` marks. A schema nested more than 64 levels deep, or an example longer than 20 KB, is shown cut short, with a note and a warning naming the file.
 
+## Show
+
+In a page inside a `[name]` folder, which is made once for each of its values, `show` keeps what it holds on the pages whose values meet `when`, and takes it out of the others:
+
+```mdx
+<show when={props.framework === 'astro'}>
+Add the integration to `astro.config.mjs`.
+</show>
+```
+
+`when` may use only `props.name`, text in quotes, `===`, `!==`, `&&`, `||`, `!` and brackets. `show` can wrap steps, tabs and code blocks in a tab group, and `{props.framework}` writes the value in text, headings and attributes. See [Page variants](page-variants.md#showing-a-part-for-some-values).
+
 ## API operations and MCP tools
 
 Two more components show reference docs made from files:
@@ -310,3 +322,4 @@ AI tools, search and the MCP server read each page as Markdown, so every compone
 | Schema | its title or type in bold, then a nested list of its fields |
 | APIOperation | headings, tables and lists, with the curl sample |
 | McpTools | a heading for each tool, its description and hints, and its input and output as nested lists |
+| show | its content, on the pages that show it; nothing on the others |

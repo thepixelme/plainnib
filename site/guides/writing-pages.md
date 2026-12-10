@@ -47,6 +47,7 @@ In `guides/01-introduction.md`, this puts the page at `/guides/intro/`.
 - Put a slug made of digits in quotes, `slug: "2024"`, so it is read as text.
 - An `index` page can't have a slug, since its address is its folder's.
 - A slug that breaks these rules stops the build, with the file and line. So do two pages at one address, naming both files.
+- A [translation](translations.md#addresses) can't have a slug of its own: its address follows its original's.
 
 ## Links
 
@@ -276,6 +277,8 @@ plainnib reads these keys:
 | `image` | The picture shown when a link to the page is shared; see [Link previews](home-and-look.md#link-previews) |
 | `layout` | `home` for a [landing page](home-and-look.md#a-landing-page), or `changelog` for a [changelog](changelog.md) |
 | `actions` | A landing page's buttons |
+| `feedback` | `false` leaves out "Was this page helpful?"; see [Feedback](feedback.md#leave-it-off-a-page) |
+| `staticParams` | The values to make a page in `[name]` folders for, in place of its folder's; see [Page variants](page-variants.md#one-page-other-values) |
 
 ### Your own keys
 

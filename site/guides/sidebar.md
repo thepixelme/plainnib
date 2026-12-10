@@ -28,6 +28,7 @@ With no settings, pages are sorted by title, A to Z, with the home page first. T
 | `defaultOpen` | `true` makes the folder start open |
 | `root` | `true` makes a top-level folder a [tab](#tabs) |
 | `description` | A line under the tab's title in the tab switcher |
+| `staticParams` | In a `[name]` folder, the values to make its pages for (see [Page variants](page-variants.md#values)) |
 
 Entries in `pages`:
 
@@ -40,12 +41,19 @@ Entries in `pages`:
 | `"!old"` | Keeps `old` out of `...` |
 | `"---Advanced---"` | A label that separates the items above and below |
 | `"[Blog](https://example.com/blog)"` | A link. Links to other sites open in a new tab; a path starting with `/` is a page of this site |
+| `"[framework]"` | The folders made for each value of the `[framework]` folder, in the values' order (see [Page variants](page-variants.md#in-the-sidebar)) |
 
 A page left out of `pages`, when there's no `...`, is still built and can be linked to; it just isn't in the sidebar. Names that match nothing, links to pages that don't exist and keys plainnib doesn't know are reported as warnings when you build. `$schema`, which some editors add, is fine.
+
+In a site with [translations](translations.md#the-sidebar-in-each-language), `_meta.vi.json` beside `_meta.json` gives the folder's label and order in Vietnamese, or, with a folder for each language, the `_meta.json` in the `vi` folder. Each key it leaves out comes from the default language's file.
 
 ## Folders that don't change the URL
 
 A folder whose name is in brackets, such as `(start)/`, groups pages in the sidebar without adding to their URL: `(start)/install.md` is at `/install/`. It can have its own `_meta.json` for its title and order.
+
+## Folders made for each value
+
+A folder whose name is in square brackets, such as `[framework]/`, makes each page inside it once for each of its values, listed by `staticParams` in its `_meta.json`. Each value is a folder in the sidebar, such as "Next" and "Astro". See [Page variants](page-variants.md).
 
 ## Icons
 

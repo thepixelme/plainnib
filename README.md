@@ -15,6 +15,8 @@ npx plainnib build docs    # write the site to dist/
 - A sidebar built from your folders, ordered with an optional `_meta.json`, with tabs for docs that have separate parts, and a table of contents on every page.
 - Headings with ids you choose, a table of contents inside the page, other files' content, sections or code regions included with `<include>`, and page addresses set with `slug`.
 - A frontmatter schema that checks each page's own fields and passes them to agents.
+- Translations, beside each page or in a folder for each language, with a sidebar, search, `llms.txt` and MCP answers in each language, a language menu that works without JavaScript, the interface's words in each language, and pages not translated yet shown in the default language with a notice.
+- Page variants: a `[framework]` folder makes each page in it once for each framework, or any other value, and `.mdx` pages write the value with `{props.framework}` and show parts for some values only with `<show when>`.
 - Tabs, cards, steps, accordions, callouts, file trees, type tables and JSON Schema views in `.mdx` pages, read without running any code, and GitHub's notes in any page.
 - Search that runs in the browser, with no server: `/` or Ctrl K, and a filter for each tab. Large sites can answer searches from `serve` or a function instead, and fall back to the browser when that's not there.
 - Broken links and missing headings reported on every build with their line, `plainnib check` for links to other sites, and `--strict` for CI.
@@ -27,7 +29,7 @@ npx plainnib build docs    # write the site to dist/
 - Reference pages for an MCP server's tools, from the list `plainnib tools` saves.
 - Dark mode, and a layout that works on a phone.
 - `llms.txt`, `llms-full.txt` (for the whole site and for each section) and a Markdown copy of every page, with buttons to copy a page or open it in ChatGPT or Claude.
-- An MCP server with `list_pages`, `read_page` and `search_docs` (which can be limited to one section), over stdio (`plainnib mcp`) or HTTP (`plainnib serve`, or `createDocsMcpHandler` on any host that runs functions). It also works against a site already online: `plainnib mcp https://docs.example.com`.
+- An MCP server with `list_pages`, `read_page` and `search_docs` (which can be limited to one section), each in any of the site's languages, over stdio (`plainnib mcp`) or HTTP (`plainnib serve`, or `createDocsMcpHandler` on any host that runs functions). It also works against a site already online: `plainnib mcp https://docs.example.com`.
 - Runs on any static host, including under a sub-path, with guides for [GitHub Pages](site/deploy/github-pages.md) and for [Vercel](site/deploy/vercel.md), where the site also serves the MCP endpoint at `/mcp`.
 
 Settings, all optional, go in `plainnib.json` next to your pages:

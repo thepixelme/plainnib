@@ -14,6 +14,8 @@ Every build writes:
 - an `llms-full.txt` for each top-level folder, such as `/guides/llms-full.txt`, with only that folder's pages, linked from `llms.txt`;
 - a Markdown copy of each page at its path plus `.md`: `/guides/setup/` has `/guides/setup.md`, and the home page has `/index.md`.
 
+With [translations](translations.md#llms-files-and-the-mcp-server), each language has its own: `/llms.txt` lists the default language's pages, `/vi/llms.txt`, `/vi/llms-full.txt` and `/vi/guides/llms-full.txt` the Vietnamese ones, and each `llms.txt` links to the others. Only real translations have Markdown copies, such as `/vi/guides/install.md`; a page not translated yet has none in that language.
+
 Each HTML page points to its copy with `<link rel="alternate" type="text/markdown">`. With `url` set in [the settings](../reference/settings.md), these files use full URLs. [Components](components.mdx) in `.mdx` pages become plain Markdown in the copies, and so do [API reference pages](api-reference.md) and [MCP tool pages](mcp-tools.mdx): each operation and each tool becomes a heading with its tables and lists, and an operation keeps its curl sample. Code blocks appear as readers see them, without their [marks](writing-pages.md#marking-lines-and-words).
 
 `plainnib dev` and `plainnib serve` also answer a page's own address with its Markdown copy when the request asks for Markdown first: when its `Accept` header ranks `text/markdown` above `text/html`, or lists Markdown without HTML. Static hosts can't do this, so agents should use the `.md` address there.
@@ -33,15 +35,35 @@ The [Model Context Protocol](https://modelcontextprotocol.io) lets an agent use 
 
 | Tool | Input | Returns |
 |---|---|---|
-| `list_pages` | none | every page's title, URL and description, under the title and folder name of its top-level folder, such as "Help center (`help`)", and the page's [fields](writing-pages.md#your-own-keys) when the site has a frontmatter schema |
-| `read_page` | `url`: a page's URL or path | the page as Markdown, or close matches if there's no such page |
-| `search_docs` | `query`; `limit` (1 to 20, default 8); `section`, a top-level folder name | the best sections: title, heading, URL and a snippet |
+| `list_pages` | none; `language` on a site with the `i18n` setting | every page's title, URL and description, under the title and folder name of its top-level folder, such as "Help center (`help`)", and the page's [fields](writing-pages.md#your-own-keys) when the site has a frontmatter schema |
+| `read_page` | `url`: a page's URL or path; `language` | the page as Markdown, or close matches if there's no such page |
+| `search_docs` | `query`; `limit` (1 to 20, default 8); `section`, a top-level folder name; `language` | the best sections: title, heading, URL and a snippet |
 
 [MCP tool pages](mcp-tools.mdx#example-plainnibs-own-tools) shows the three as a reference page, saved with `plainnib tools`.
 
 With `section`, the search only looks in that folder, and `limit` counts only results from it. The tool's description lists the folder names, so an agent knows what it can pass, and an unknown name gets an answer listing them. A site built with an older version of plainnib has no sections in its search index; searching it by section asks you to rebuild it.
 
 The server only reads what the build wrote: the page list, the search index and the Markdown copies. API and tool pages are among them, so an agent can search for an operation and read its parameters, responses and curl sample, or look up a tool's input.
+
+### Languages and variants
+
+On a site with the [`i18n` setting](translations.md), each tool takes an optional `language`, a code such as `vi`, and uses the default language without it. The tools' descriptions list the codes, and an unknown code gets an answer listing them.
+
+- `list_pages` lists one language's pages. In a language other than the default, that is its translations and the pages written only in it; pages not translated yet are listed in the default language only.
+- `read_page` takes a page's address in any language. With `language`, it reads that language's version: `guides/install` with `"language": "vi"` reads `/vi/guides/install/`. A page not translated yet gives the original, and says so. Under its URL, a line names its language and the others it is in:
+
+  ```text
+  # Install
+
+  URL: https://docs.example.com/guides/install/
+  Language: English (`en`). Also in Tiếng Việt (`vi`): pass language to read one.
+  ```
+
+- `search_docs` searches one language's pages.
+
+A page made for each value of a [`[name]` folder](page-variants.md) has a line naming its values in `list_pages` and `read_page`, such as `Variant: framework = astro.`, and in search results its title names them: "Deploy (Astro)". Each has its own address for `read_page`.
+
+Without the `i18n` setting, the tools take no `language`.
 
 ### Run it on your computer
 
