@@ -52,13 +52,22 @@ export interface SocialView {
   description: string;
   /** The picture, from `previewPictures`. */
   image?: string;
+  /** A picture plainnib draws comes with its size and a text for those who can't see it. */
+  imageDetails?: PictureDetails;
+}
+
+/** A drawn picture's size, in pixels, and its alternative text. */
+export interface PictureDetails {
+  width: number;
+  height: number;
+  alt: string;
 }
 
 /**
  * The preview tags for a page's head. The address, site name, type, card and picture need full
  * addresses, so without `url` in the settings only the title and description are written.
  */
-export function socialTags({ config, urls, page, title, description, image }: SocialView): string[] {
+export function socialTags({ config, urls, page, title, description, image, imageDetails }: SocialView): string[] {
   const full = config.url !== undefined;
   const picture = full ? image : undefined;
   const og = (name: string, content: string) => `<meta property="og:${name}" content="${esc(content)}">`;
@@ -71,10 +80,14 @@ export function socialTags({ config, urls, page, title, description, image }: So
     full && og('site_name', config.title),
     full && og('type', 'website'),
     picture && og('image', picture),
+    ...(picture && imageDetails
+      ? [og('image:width', String(imageDetails.width)), og('image:height', String(imageDetails.height)), og('image:alt', imageDetails.alt)]
+      : []),
     full && twitter('card', picture ? 'summary_large_image' : 'summary'),
     twitter('title', title),
     description && twitter('description', description),
     picture && twitter('image', picture),
+    picture && imageDetails && twitter('image:alt', imageDetails.alt),
   ];
   return tags.filter((tag): tag is string => typeof tag === 'string' && tag !== '');
 }

@@ -85,6 +85,17 @@ export interface SiteConfig {
    * `mermaid` package, which the site installs. Default: false.
    */
   mermaid: boolean;
+  /**
+   * Draw a preview picture for each page without an `image` of its own, when the site is built.
+   * Needs `url`, and the `takumi-js` package, which the site installs. Default: off.
+   */
+  socialImages?: SocialImagesSetting;
+}
+
+/** The `socialImages` setting: `true`, or `{"font": …}`. */
+export interface SocialImagesSetting {
+  /** Font files for text the built-in font lacks, relative to the settings file, in the order they are tried. */
+  fonts: string[];
 }
 
 /** The `i18n` setting. */
@@ -212,6 +223,8 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
   };
   const i18n = readI18n(input.i18n);
   if (i18n) config.i18n = i18n;
+  const socialImages = readSocialImages(input.socialImages);
+  if (socialImages) config.socialImages = socialImages;
   if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');
   if (input.banner !== undefined) config.banner = readBanner(input.banner);
   const github = readGitHub(input.github);
@@ -391,6 +404,30 @@ function readSearch(value: unknown): SearchSetting {
     throw new Error(`${CONFIG_FILE}: "search.server" must be true or false.`);
   }
   return { server: value.server === true };
+}
+
+const SOCIAL_IMAGES_EXAMPLE = 'true, or {"font": "fonts/NotoSansJP.ttf"}';
+
+/**
+ * Reads `socialImages`: `true` or `false`, or `{"font": …}` with the path of a font file or a list
+ * of them. The paths are checked, and the files read, at build time.
+ */
+function readSocialImages(value: unknown): SocialImagesSetting | undefined {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) return { fonts: [] };
+  if (!isObject(value)) throw new Error(`${CONFIG_FILE}: "socialImages" must be ${SOCIAL_IMAGES_EXAMPLE}.`);
+  for (const key of Object.keys(value)) {
+    if (key !== 'font') throw new Error(`${CONFIG_FILE}: "socialImages" has "${key}", which isn't one of its settings: "font".`);
+  }
+  const font = value.font;
+  const fonts = font === undefined ? [] : typeof font === 'string' ? [font] : font;
+  if (!Array.isArray(fonts) || !fonts.every((path) => typeof path === 'string' && path.trim() !== '')) {
+    throw new Error(
+      `${CONFIG_FILE}: "socialImages.font" must be the path of a font file in the content folder, written relative to it, ` +
+        'such as "fonts/NotoSansJP.ttf", or a list of them.',
+    );
+  }
+  return { fonts: (fonts as string[]).map((path) => path.trim()) };
 }
 
 const I18N_KEYS = ['defaultLanguage', 'languages', 'parser', 'names', 'text'];
