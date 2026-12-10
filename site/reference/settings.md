@@ -12,13 +12,18 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
   "description": "Everything you need to use My Project.",
   "url": "https://example.github.io/my-project/",
   "logo": { "light": "images/logo.svg", "dark": "images/logo-dark.svg" },
-  "github": "https://github.com/example/my-project",
+  "image": "images/preview.png",
+  "github": { "repo": "example/my-project", "edit": true },
   "links": [{ "text": "Blog", "href": "https://example.com/blog" }],
   "banner": { "text": "Version 2 is out.", "href": "/changelog/", "id": "v2" },
   "theme": { "accent": { "light": "#0b6bcb", "dark": "#58a6ff" } },
   "lastUpdated": true,
+  "pageHistory": true,
   "pageActions": true,
   "codeCopy": true,
+  "imageZoom": true,
+  "search": { "server": false },
+  "frontmatter": "frontmatter.schema.json",
   "openapi": [{ "file": "api/openapi.yaml", "folder": "reference/api" }],
   "credit": true
 }
@@ -30,17 +35,22 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `description` | none | A summary for the home page, `llms.txt` and search engines |
 | `url` | none | Where the site will live. Gives `llms.txt`, the Markdown copies and the MCP tools full URLs, sets the sub-path, such as `/my-project/`, and turns on the "Open in" links |
 | `logo` | none | An image shown before the title, and used as the page icon. A path in your content folder, or a full URL; or `{"light": …, "dark": …}` for one per mode |
-| `github` | none | Adds a GitHub link to the header |
+| `image` | none | The picture shown when a link to a page is shared: a file in the content folder, or a full `https://` address. A page can set its own; see [Link previews](../guides/home-and-look.md#link-previews) |
+| `github` | none | The repository's address adds a GitHub link to the header. `{"repo": "owner/name", …}` can also add edit links and the star count; see [GitHub and page history](../guides/github.md) |
 | `links` | none | Links in the header, and in the menu on phones: a list of `{"text": …, "href": …}` |
 | `banner` | none | A message above the header on every page: `{"text": …}`, with an optional `href`, and an `id` that lets readers close it |
 | `theme.accent` | `#2350c8`, and `#86a8ff` in dark mode | The colour of links, the current page and buttons: `"#0b6bcb"`, or `{"light": …, "dark": …}` |
 | `lastUpdated` | `false` | Shows the day each page was last committed to git |
+| `pageHistory` | `false` | Shows who changed each page, and its last 10 changes, from git. See [Page history](../guides/github.md#page-history) |
 | `pageActions` | `true` | Shows "Copy Markdown", "Open in ChatGPT" and "Open in Claude" under each page's title |
 | `codeCopy` | `true` | Gives every code block a button that copies its code. Set it to `false` to remove the buttons |
+| `imageZoom` | `true` | Opens an image shown smaller than its file at full size when it is clicked. Set it to `false` to turn this off |
+| `search` | `{"server": false}` | `{"server": true}` sends each search to a [search endpoint](../guides/search.md#a-search-endpoint) instead of downloading the index |
+| `frontmatter` | none | A JSON Schema that each page's frontmatter is checked against: the path of a JSON or YAML file in the content folder, or the schema itself. See [Your own keys](../guides/writing-pages.md#your-own-keys) |
 | `openapi` | none | Makes API reference pages from OpenAPI files: a list of entries, described [below](#openapi) |
 | `credit` | `true` | Shows "Built with plainnib" in the footer and a `generator` tag in each page. Set it to `false` to remove both |
 
-Without `url`, links in `llms.txt` and the Markdown copies are paths, and `build` prints a note saying so. A `javascript:` link in `links`, `banner` or `github` stops the build, since it would be on every page. [Home page and look](../guides/home-and-look.md) shows the logo, links, banner and accent in use.
+Without `url`, links in `llms.txt` and the Markdown copies are paths, and `build` prints a note saying so. Link previews then have no picture, and [changelog pages](../guides/changelog.md) no feed. A `javascript:` link in `links`, `banner` or `github` stops the build, since it would be on every page. [Home page and look](../guides/home-and-look.md) shows the logo, links, banner and accent in use.
 
 ## Dates from git
 
@@ -50,6 +60,8 @@ With `"lastUpdated": true`, the build runs one `git log` over the content folder
 - The day is counted in UTC, so every computer builds the same page.
 - Without git, or outside a repository, the build warns and leaves the dates out.
 - In a shallow clone, which holds only the latest commits, dates can be wrong, and the build warns. In GitHub Actions, set `fetch-depth: 0` on `actions/checkout`.
+
+With `"pageHistory": true`, the same `git log` gives each page's history. See [Page history](../guides/github.md#page-history).
 
 ## openapi
 

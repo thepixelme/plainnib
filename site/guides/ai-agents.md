@@ -33,7 +33,7 @@ The [Model Context Protocol](https://modelcontextprotocol.io) lets an agent use 
 
 | Tool | Input | Returns |
 |---|---|---|
-| `list_pages` | none | every page's title, URL and description, under the title and folder name of its top-level folder, such as "Help center (`help`)" |
+| `list_pages` | none | every page's title, URL and description, under the title and folder name of its top-level folder, such as "Help center (`help`)", and the page's [fields](writing-pages.md#your-own-keys) when the site has a frontmatter schema |
 | `read_page` | `url`: a page's URL or path | the page as Markdown, or close matches if there's no such page |
 | `search_docs` | `query`; `limit` (1 to 20, default 8); `section`, a top-level folder name | the best sections: title, heading, URL and a snippet |
 
@@ -86,6 +86,8 @@ export default { fetch: (request) => mcp.fetch(request) };
 claude mcp add --transport http my-docs https://docs.example.com/mcp
 ```
 
+`createDocsSearchHandler` serves the site's [search endpoint](search.md#a-search-endpoint) the same way.
+
 ### Safety
 
-Every tool is read-only. `read_page` only looks its input up in the page list; it never turns it into a file path or a web address. When `serve` listens on this computer only, `/mcp` refuses requests whose `Host` or `Origin` header names another site, so a web page can't reach it. Search queries are limited to 200 characters, and request bodies to 64 KB.
+Every tool is read-only. `read_page` only looks its input up in the page list; it never turns it into a file path or a web address. When `serve` listens on this computer only, `/mcp` refuses requests whose `Host` or `Origin` header names another site, so a web page can't reach it. Search queries are limited to 200 characters, of which the first 20 words are searched, and request bodies to 64 KB.

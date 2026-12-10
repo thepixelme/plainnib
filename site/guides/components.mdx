@@ -1,6 +1,6 @@
 ---
 title: Components
-description: Callouts, cards, steps, tabs, accordions, file trees, type tables and JSON Schemas, in .mdx pages.
+description: Callouts, cards, steps, tabs, accordions, file trees, an inline table of contents, type tables and JSON Schemas, in .mdx pages.
 ---
 
 A page whose file ends in `.mdx` can use the components on this page as well as everything Markdown does. `.md` pages stay plain Markdown, so a `<` or `{` in them is just text.
@@ -19,8 +19,9 @@ plainnib reads MDX without running it. Each component is drawn by plainnib when 
 - Lowercase HTML tags such as `<kbd>` and `<img>` are kept, as in `.md` pages.
 - `{/* … */}` is a comment, and is left out of the page. MDX doesn't allow `<!-- … -->`.
 - Links in `href` and `src` are checked and rewritten like Markdown links.
+- `<include>` puts another file's content in the page, as in `.md` pages. See [Including files](including-files.md).
 
-The build stops, with the file, line and column, on an unknown component, an `import` or `export`, any other `{…}` code, or two elements with the same id on one page. An attribute a component doesn't have is only a warning.
+The build stops, with the file, line and column, on an unknown component, an `import` or `export`, any other `{…}` code, or two ids set by hand that are the same on one page. An id made from a heading's words moves past ids set by hand instead; see [Heading ids](writing-pages.md#heading-ids). An attribute a component doesn't have is only a warning.
 
 ## Callout
 
@@ -201,6 +202,20 @@ Opening one accordion closes the others. Add `type="multiple"` to `Accordions` t
 <File name="package.json" />
 </Files>
 
+## Inline table of contents
+
+`InlineTOC` shows the page's table of contents inside the page, such as at the top of a long one:
+
+```mdx
+<InlineTOC>Contents</InlineTOC>
+```
+
+<InlineTOC>Contents</InlineTOC>
+
+It lists the same `##` and `###` headings as the table of contents beside the page: headings marked `[toc]` are in it, and headings marked `[!toc]` are not (see [Heading ids](writing-pages.md#heading-ids)). It starts open, closes with a click, and works without JavaScript.
+
+The label is the text inside it, or "On this page" for `<InlineTOC />`. It holds only that text; anything else stops the build. On a page without headings, it shows nothing. Fumadocs' `items` attribute is accepted and ignored, since the list always comes from the page.
+
 ## Type tables
 
 A type table lists the fields of an object, such as a function's options, with each one's type and default:
@@ -290,6 +305,7 @@ AI tools, search and the MCP server read each page as Markdown, so every compone
 | Tabs | each tab's label in bold, then its content |
 | Accordion | its title in bold, then its content |
 | Files | a tree drawn in a code block |
+| InlineTOC | a list of links to the headings; search leaves it out |
 | TypeTable | a table with a column for each field's description |
 | Schema | its title or type in bold, then a nested list of its fields |
 | APIOperation | headings, tables and lists, with the curl sample |
