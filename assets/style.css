@@ -505,9 +505,15 @@ a.history-subject:hover { color: var(--accent); text-decoration: underline; text
    no script, and each is its name's description for screen readers. */
 .prose .twoslash { position: relative; margin: 1em 0; transform: translate(0); }
 .prose .twoslash > .code-block { margin: 0; }
-/* A popup lies over what comes after its block, which would otherwise be drawn over it. */
+/* A popup lies over what comes after its block, which would otherwise be drawn over it. Without
+   anchor positioning, the popup is drawn with its block, so the block is lifted, but under the
+   sticky top bar (20), which the rest of the block may be scrolled under. */
 .prose .twoslash:has(.twoslash-hover:is(:hover, :focus-within)) { z-index: 15; }
-.prose .twoslash pre { container-type: inline-size; }
+/* The block measures its own width, so its boxes fit the part in view. It so lends no width to what
+   holds it, which would make a table cell around it shrink: it lends its widest line's instead, with
+   room for the lines' padding and the copy button, and for line numbers if there are any. */
+.prose .twoslash pre { container-type: inline-size; contain-intrinsic-inline-size: calc(var(--code-width) * 1ch + 64px); font-family: var(--mono); }
+.prose .twoslash pre.line-numbers { contain-intrinsic-inline-size: calc((var(--code-width) + var(--line-digits)) * 1ch + 80px); }
 .code-block .twoslash-name { border-radius: 3px; }
 .code-block .twoslash-hover:hover > .twoslash-name { background: var(--code-mark); }
 .code-block .twoslash-name:focus-visible { outline-offset: 0; }
@@ -526,11 +532,27 @@ a.history-subject:hover { color: var(--accent); text-decoration: underline; text
 .code-block .twoslash-error { text-decoration: underline wavy var(--code-remove); text-decoration-skip-ink: none; text-underline-offset: 3px; }
 /* The boxes under lines are rows of the code's grid, and as wide as the block shows at most. */
 .code-block .twoslash-note { position: relative; max-width: calc(100cqi - 32px); margin: 2px 16px 6px; padding: 2px 10px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: none; }
-/* A `^?` box starts under its caret, past the line numbers if there are any. */
-.code-block .twoslash-query { --note-left: calc(16px + (var(--column, 0) + 0.5) * 1ch - 10px); justify-self: start; width: max-content; max-width: max(20ch, 100cqi - var(--note-left) - 16px); margin-left: var(--note-left); border: 1px solid var(--border); background: var(--bg); }
+/* A `^?` box starts under its caret, past the line numbers if there are any, with its arrow 10px in.
+   It may reach the code area's right edge, or past the caret where the code scrolls that far. Near
+   that edge, it is laid out further left, to keep about 30ch, or the whole code area where that is
+   less, then moved back right as far as its own width allows, so a short one still starts under its
+   caret and a long one wraps less. Being laid out there, it never makes the code scroll further. */
+.code-block .twoslash-query {
+  --note-left: calc(16px + (var(--column, 0) + 0.5) * 1ch - 10px);
+  --note-right: max(100cqi - 16px, var(--note-left) + 24px);
+  --note-start: min(var(--note-left), var(--note-right) - min(30ch, 100cqi - 32px));
+  justify-self: start; width: max-content; max-width: calc(var(--note-right) - var(--note-start)); margin-left: var(--note-start);
+  /* `100%` is the box's own width. */
+  translate: max(0px, min(var(--note-left) - var(--note-start), var(--note-right) - var(--note-start) - 100%));
+  border: 1px solid var(--border); background: var(--bg);
+}
 .code-block .line-numbers .twoslash-query { --note-left: calc(32px + (var(--line-digits, 2) + var(--column, 0) + 0.5) * 1ch - 10px); }
-/* An arrow up to the caret. */
-.code-block .twoslash-query::before { content: ""; position: absolute; top: -5px; left: 5px; width: 8px; height: 8px; border-top: 1px solid var(--border); border-left: 1px solid var(--border); background: var(--bg); transform: rotate(45deg); }
+/* An arrow up to the caret, wherever the box was moved to. `100%` is the box's width inside its border. */
+.code-block .twoslash-query::before {
+  content: ""; position: absolute; top: -5px; width: 8px; height: 8px;
+  left: calc(5px + var(--note-left) - var(--note-start) - max(0px, min(var(--note-left) - var(--note-start), var(--note-right) - var(--note-start) - 100% - 2px)));
+  border-top: 1px solid var(--border); border-left: 1px solid var(--border); background: var(--bg); transform: rotate(45deg);
+}
 /* An error's box stays in view as the code scrolls sideways. */
 .code-block .twoslash-error-note { position: sticky; left: 16px; width: calc(100cqi - 32px); border-left: 3px solid var(--code-remove); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--code-remove) 10%, transparent); }
 .prose .twoslash .twoslash-error-code { color: var(--muted); }
@@ -540,17 +562,21 @@ a.history-subject:hover { color: var(--accent); text-decoration: underline; text
 .prose .code-tabs .twoslash { margin: 0; }
 .prose .code-tabs .twoslash .code-block { border-radius: 0 0 9px 9px; }
 @supports (anchor-name: --a) and (anchor-scope: --a) {
-  .prose .twoslash { transform: none; }
+  /* With it, only the popup is lifted: over the top bar (20), and under the phone menu's backdrop (25) and the menu (30). */
+  .prose .twoslash, .prose .twoslash:has(.twoslash-hover:is(:hover, :focus-within)) { z-index: auto; transform: none; }
   .code-block .twoslash-hover { anchor-scope: --twoslash-name; }
   .code-block .twoslash-name { anchor-name: --twoslash-name; }
   .prose .twoslash .twoslash-popup {
     position-anchor: --twoslash-name; position-area: block-end span-inline-end;
     position-try-fallbacks: flip-inline, --twoslash-wide, flip-block, flip-block flip-inline, --twoslash-wide-above;
-    left: auto; max-width: min(36rem, calc(100vw - 16px)); margin: 0;
+    left: auto; z-index: 21; max-width: min(36rem, calc(100vw - 16px)); margin: 0;
   }
 }
 @position-try --twoslash-wide { position-area: block-end span-all; justify-self: center; }
 @position-try --twoslash-wide-above { position-area: block-start span-all; justify-self: center; }
+/* On paper there is nothing to point at: a popup open as the page is printed would only cover the
+   code, or be printed on every page. The boxes under the lines are printed. */
+@media print { .prose .twoslash .twoslash-popup { display: none !important; } }
 
 /* Table of contents */
 .toc-title { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
