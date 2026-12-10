@@ -16,7 +16,8 @@ import { loadContent } from '../src/content/load.ts';
 import { buildTree } from '../src/content/tree.ts';
 import { MarkdownRenderer } from '../src/markdown/render.ts';
 import { renderPage } from '../src/theme/page.ts';
-import { ENGLISH, fill, fillHtml, listOf, SCRIPT_KEYS, scriptText } from '../src/theme/text.ts';
+import { DataFiles } from '../src/schema/files.ts';
+import { ENGLISH, FEATURE_TEXT, fill, fillHtml, listOf, readSiteText, SCRIPT_KEYS, scriptText, wantedKeys } from '../src/theme/text.ts';
 
 const DOT = fileURLToPath(new URL('./fixtures/i18n-dot', import.meta.url));
 const SITE_3A = fileURLToPath(new URL('./fixtures/site-3a', import.meta.url));
@@ -324,7 +325,9 @@ test('a missing, unknown or misspelt string is warned about once per language', 
     },
   );
   const site = await buildSite(folder, { renderer });
-  const ja = (Object.keys(ENGLISH) as string[]).filter((key) => key !== 'toc.title');
+  // The strings of features the site doesn't turn on, such as diagrams, aren't asked for.
+  const ja = wantedKeys({}).filter((key) => key !== 'toc.title');
+  assert.ok(!ja.includes('diagram.failed'));
   assert.deepEqual(site.warnings, [
     'plainnib.json: "i18n.text" has strings for "fr", which isn\'t one of the codes in "i18n.languages", so they are ignored.',
     'plainnib.json: "i18n.text"."vi" has "toc.titel", which isn\'t a string plainnib shows, so it is ignored. Check its spelling.',
@@ -332,6 +335,25 @@ test('a missing, unknown or misspelt string is warned about once per language', 
     `plainnib.json: "i18n.text"."ja" has no string for ${ja.map((key) => `"${key}"`).join(', ')}, so they are shown in English.`,
   ]);
   assert.match(text(site, 'ja/index.html'), /<p class="toc-title">目次<\/p>|<summary>目次<\/summary>|aria-label="目次"/);
+});
+
+test("a feature's own strings are asked of each language only when the feature is on", async () => {
+  // Every feature's strings are in the one list, and every key in it is a string plainnib shows.
+  assert.deepEqual(FEATURE_TEXT, { mermaid: ['diagram.failed'] });
+  assert.deepEqual(wantedKeys({ mermaid: true }), Object.keys(ENGLISH));
+  assert.deepEqual(wantedKeys({ mermaid: false }), Object.keys(ENGLISH).filter((key) => key !== 'diagram.failed'));
+  // A site translated before diagrams came, that doesn't use them, still builds with --strict.
+  const { 'diagram.failed': note, ...vi } = fixtureText.vi as Record<string, string>;
+  assert.ok(note);
+  const i18n = { defaultLanguage: 'en', languages: ['en', 'vi'], text: { vi } };
+  const folder = await writeSite({ 'index.md': '# Home\n' }, { i18n });
+  assert.deepEqual((await buildSite(folder, { renderer })).warnings, []);
+  // With diagrams on, the note is asked for.
+  const warnings: string[] = [];
+  const textIn = readSiteText(i18n, new DataFiles(folder), (message) => warnings.push(message), { mermaid: true });
+  assert.deepEqual(warnings, ['plainnib.json: "i18n.text"."vi" has no string for "diagram.failed", so it is shown in English.']);
+  assert.equal(textIn('vi')['diagram.failed'], ENGLISH['diagram.failed']);
+  assert.equal(textIn('vi')['toc.title'], fixtureText.vi?.['toc.title']);
 });
 
 test('without "text", each other language is warned about once, and its pages are in English', async () => {

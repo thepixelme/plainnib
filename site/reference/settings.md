@@ -63,19 +63,41 @@ Without `url`, links in `llms.txt` and the Markdown copies are paths, and `build
 
 Three settings use a package that plainnib doesn't install. A site that turns one on installs its package itself:
 
-| Setting | Package | Oldest version that works | Install it with |
+| Setting | Package | Versions that work | Install it with |
 |---|---|---|---|
-| `math` | `temml` | 0.14.0 | `npm i -D temml` |
-| `mermaid` | `mermaid` | 12.0.0 | `npm i -D mermaid` |
-| `socialImages` | `takumi-js` | 2.22.0 | `npm i -D takumi-js` |
+| `math` | `temml` | 0.14.0 or a newer 0.14.x | `npm i -D temml@^0.14.1` |
+| `mermaid` | `mermaid` | 12.0.0 or a newer 12.x | `npm i -D mermaid@^12.4.1` |
+| `socialImages` | `takumi-js` | 2.22.0 or a newer 2.x | `npm i -D takumi-js@^2.22.1` |
 
-Install it in the project that holds the content folder, with npm or another package manager that makes a `node_modules` folder. The build looks for the package as Node would from the content folder: in its `node_modules`, then in the `node_modules` of each folder above it. When it isn't there, the build looks beside plainnib itself, so a package installed in the same place as plainnib is found too.
+A newer major version, such as Mermaid 13, may change what plainnib relies on, so it isn't used until a version of plainnib is made for it. For a package whose version starts with `0.`, such as Temml, a new minor version, such as 0.15, counts as a major one. Pre-releases, such as `12.5.0-rc.1`, aren't used either.
 
-A package is looked for only when its setting is on, and for `socialImages` only by `build`, since `dev` draws no pictures. Its version is checked too. Missing, older than the version above, or damaged, it stops the build, with a message naming the setting, where it looked and the command to run:
+### Where to install them
+
+Install the package in the site's project: the nearest folder at or above the content folder that has a `package.json`. Use npm or another package manager that makes a `node_modules` folder. The build looks for the package as Node would from the project's folder: in its `node_modules`, then in the `node_modules` of each folder above it. When it isn't there, the build looks beside plainnib itself, so a package installed in the same place as plainnib is found too.
 
 ```text
-error: Math needs the package temml 0.14.0 or newer, because plainnib.json has "math": true, but it isn't installed: it was looked for from /projects/shop/docs and from plainnib's own folder. To install it, run this in the site's folder: npm i -D temml@^0.14.1
+shop/
+├── package.json      the project, where you run npm i -D
+├── node_modules/     where the packages are found
+└── docs/             the content folder
+    └── plainnib.json
 ```
+
+The build never uses a `node_modules` folder inside the content folder, unless the content folder is the project itself, with its own `package.json`. Such a folder isn't part of the site, and a package put there, by a pull request say, isn't one the project installed, so the build doesn't run it. Without a `package.json` at or above the content folder, packages are looked for only beside plainnib.
+
+When the content folder is the project, its `package.json`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock` and `bun.lockb` aren't published with the site. Only those at the top of the content folder are left out.
+
+### When a package is looked for
+
+A package is looked for only when its setting is on. For `socialImages`, only `build` needs Takumi, since it draws the pictures: `dev` and the [MCP server](../guides/ai-agents.md#the-mcp-server) don't look for it, and `check` uses it only when it is installed, for its warnings about characters no font draws.
+
+Missing, of a version that doesn't work, or damaged, the package stops the build, with a message naming the setting, where it looked, and the command to run and the folder to run it in:
+
+```text
+error: Math needs the package temml 0.14.0 or a newer 0.14.x, because plainnib.json has "math": true, but it isn't installed: it was looked for from /projects/shop, which holds the site's package.json, and beside plainnib. To install it, run this in /projects/shop: npm i -D temml@^0.14.1
+```
+
+Without a `package.json`, the message says to make one in the folder above the content folder, with `npm init -y`, then install the package there.
 
 plainnib doesn't list these packages as dependencies, not even optional ones, so a site that doesn't use them downloads nothing more.
 

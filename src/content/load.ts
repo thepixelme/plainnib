@@ -12,6 +12,11 @@ import type { Languages } from './i18n.ts';
 export const META_FILE = '_meta.json';
 /** Files that become pages. */
 export const PAGE_FILE = /\.mdx?$/i;
+/**
+ * A project's package files, left out of the site when they are at the top of the content folder,
+ * as they are when the content folder is the site's project: they list its packages, not pages.
+ */
+const PACKAGE_FILES = new Set(['package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb']);
 
 export interface Page {
   /** Path of the Markdown file, relative to the content folder, with `/` separators. */
@@ -178,7 +183,7 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
       if (entry.isDirectory()) {
         await walk(full);
       } else if (entry.isFile()) {
-        if (rel === CONFIG_FILE) continue;
+        if (rel === CONFIG_FILE || PACKAGE_FILES.has(rel)) continue;
         const meta = languages
           ? languages.metaFile(rel)
           : entry.name === META_FILE

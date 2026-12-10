@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -34,8 +34,12 @@ async function folder(files: Record<string, string>): Promise<string> {
 
 const NEED = { feature: 'Diagrams', setting: '"mermaid": true' };
 
-/** A package laid out as Mermaid's is: its browser build's entry, its chunks, one of them ELK's, and source maps. */
+/**
+ * A package laid out as Mermaid's is: its browser build's entry, its chunks, one of them ELK's, and
+ * source maps. The site's folder is its project, with a package.json, so the package is found there.
+ */
 const FAKE_MERMAID = {
+  'package.json': '{"private": true}',
   'node_modules/mermaid/package.json': JSON.stringify({ name: 'mermaid', version: '12.4.1', exports: { '.': { import: './dist/mermaid.core.mjs' } } }),
   'node_modules/mermaid/LICENSE': 'The MIT License (MIT)\n',
   'node_modules/mermaid/THIRD_PARTY_NOTICES': 'Notices\n',
@@ -81,23 +85,28 @@ test('"mermaid" is off by default, and takes only true or false', async () => {
 
 test('a missing package stops the build with a message naming the feature, the setting and the command', async () => {
   const dir = await folder({ 'plainnib.json': '{"mermaid": true}', 'index.md': '# Home\n\n```mermaid\nflowchart LR\n  A --> B\n```\n' });
-  const message = `Diagrams needs the package mermaid 12.0.0 or newer, because plainnib.json has "mermaid": true, but it isn't installed: it was looked for from ${dir} and from plainnib's own folder. To install it, run this in the site's folder: npm i -D mermaid@^12.4.1`;
+  const message =
+    `Diagrams needs the package mermaid 12.0.0 or a newer 12.x, because plainnib.json has "mermaid": true, but it isn't installed: ` +
+    `no folder from ${dir} up has a package.json, so it was looked for only beside plainnib. To install it, the site needs a package.json, ` +
+    `which lists the packages it uses: for example, run this in ${dirname(dir)}, the folder above the content folder: npm init -y && npm i -D mermaid@^12.4.1`;
   assert.throws(() => findExtra(MERMAID, { ...NEED, folder: dir }), { message });
   await assert.rejects(buildSite(dir), { message });
 });
 
 test('a package too old stops the build with what was found and where', async () => {
   const dir = await folder({
+    'package.json': '{}',
     'plainnib.json': '{"mermaid": true}',
     'node_modules/mermaid/package.json': '{"name": "mermaid", "version": "11.12.0", "main": "dist/mermaid.core.mjs"}',
   });
   await assert.rejects(buildSite(dir), {
-    message: `Diagrams needs the package mermaid 12.0.0 or newer, because plainnib.json has "mermaid": true, but the one found is 11.12.0, in ${join(dir, 'node_modules', 'mermaid')}. To update it, run this in the site's folder: npm i -D mermaid@^12.4.1`,
+    message: `Diagrams needs the package mermaid 12.0.0 or a newer 12.x, because plainnib.json has "mermaid": true, but the one found is 11.12.0, in ${join(dir, 'node_modules', 'mermaid')}. To update it, run this in ${dir}: npm i -D mermaid@^12.4.1`,
   });
 });
 
 test('a package without its browser build stops the build and says so', async () => {
   const dir = await folder({
+    'package.json': '{}',
     'plainnib.json': '{"mermaid": true}',
     'node_modules/mermaid/package.json': FAKE_MERMAID['node_modules/mermaid/package.json'],
     'node_modules/mermaid/dist/mermaid.core.mjs': 'export default {};\n',
@@ -255,8 +264,10 @@ test('with "mermaid": true, mermaid code blocks become diagrams that show their 
   assert.deepEqual(diagramFiles(site.files), COPIED);
   assert.equal(
     (site.files.get('_plainnib/mermaid/mermaid.esm.min.mjs') as { source?: string })?.source,
-    join(dir, 'node_modules', 'mermaid', 'dist', 'mermaid.esm.min.mjs'),
+    await realpath(join(dir, 'node_modules', 'mermaid', 'dist', 'mermaid.esm.min.mjs')),
   );
+  // The project's package.json, at the top of the content folder, isn't a file of the site.
+  assert.equal(site.files.has('package.json'), false);
 
   // The copies, llms-full.txt and search keep the source as written.
   assert.match(String(site.files.get('guide.md')?.data), /A flowchart:\n\n```mermaid\nflowchart LR\n {2}Start --> Done\n```\n\n\*\*Steps\*\*\n\n```Mermaid\nsequenceDiagram/);
@@ -332,6 +343,80 @@ test('a diagram asking for the ELK layout is named in a warning, with its line, 
   assert.match(String(site.files.get('inc/index.html')?.data), /<div class="diagram" data-mermaid data-default-layout data-note=/);
   // The source is kept as written.
   assert.match(String(site.files.get('index.md')?.data), /```mermaid\n---\nconfig:\n {2}layout: elk\n---\nflowchart LR/);
+});
+
+// ---- Mermaid's files ------------------------------------------------------------------------------
+
+/** A site with a diagram and the stand-in for Mermaid, and the stand-in's folder. */
+async function diagramSite(): Promise<{ dir: string; mermaid: string }> {
+  const dir = await folder({ ...FAKE_MERMAID, 'plainnib.json': '{"mermaid": true}', 'index.md': '# Home\n\n```mermaid\nflowchart LR\n  A --> B\n```\n' });
+  return { dir, mermaid: join(dir, 'node_modules', 'mermaid') };
+}
+
+const sourceOf = (files: Map<string, unknown>, path: string) => (files.get(path) as { source?: string } | undefined)?.source;
+
+test("Mermaid's files are copied only from inside its own folder: a link out of it, or to nothing, stops the build", async () => {
+  const secret = await realpath(join(await folder({ 'secret.env': 'TOKEN=1\n' }), 'secret.env'));
+  const outside = (mermaid: string, name: string, target: string) =>
+    `mermaid 12.4.1 in ${mermaid}: ${name} is a link to ${target}, outside the package's folder, so it isn't copied into the site. Install mermaid again.`;
+  // A new chunk, the entry or the licence, as a link to a file elsewhere.
+  for (const name of ['dist/chunks/mermaid.esm.min/chunk-SECRET.mjs', 'dist/mermaid.esm.min.mjs', 'LICENSE']) {
+    const { dir, mermaid } = await diagramSite();
+    await rm(join(mermaid, name), { force: true });
+    await symlink(secret, join(mermaid, name));
+    await assert.rejects(buildSite(dir), { message: outside(mermaid, name, secret) });
+  }
+  // The folder of chunks, as a link to a folder elsewhere.
+  const elsewhere = await realpath(await folder({ 'chunk-X.mjs': 'export {};\n' }));
+  const linked = await diagramSite();
+  await rm(join(linked.mermaid, 'dist', 'chunks', 'mermaid.esm.min'), { recursive: true });
+  await symlink(elsewhere, join(linked.mermaid, 'dist', 'chunks', 'mermaid.esm.min'));
+  await assert.rejects(buildSite(linked.dir), { message: outside(linked.mermaid, 'dist/chunks/mermaid.esm.min/chunk-X.mjs', join(elsewhere, 'chunk-X.mjs')) });
+  // A link to nothing.
+  const dangling = await diagramSite();
+  await rm(join(dangling.mermaid, 'THIRD_PARTY_NOTICES'));
+  await symlink(join(dangling.dir, 'gone'), join(dangling.mermaid, 'THIRD_PARTY_NOTICES'));
+  await assert.rejects(buildSite(dangling.dir), {
+    message: `mermaid 12.4.1 in ${dangling.mermaid}: THIRD_PARTY_NOTICES is a link to a file that isn't there, so it can't be copied into the site. Install mermaid again.`,
+  });
+  // A link to another of the package's own files is copied from that file.
+  const own = await diagramSite();
+  await rm(join(own.mermaid, 'LICENSE'));
+  await symlink('README.md', join(own.mermaid, 'LICENSE'));
+  const ownSite = await buildSite(own.dir);
+  assert.equal(sourceOf(ownSite.files, '_plainnib/mermaid/LICENSE'), await realpath(join(own.mermaid, 'README.md')));
+  // A package that is itself a link, as pnpm installs one, is copied from where it is.
+  const pnpm = await diagramSite();
+  const store = join(await realpath(await folder({ 'store/mermaid@12.4.1/README.md': '' })), 'store', 'mermaid@12.4.1', 'mermaid');
+  await rename(pnpm.mermaid, store);
+  await symlink(store, pnpm.mermaid);
+  const pnpmSite = await buildSite(pnpm.dir);
+  assert.deepEqual(diagramFiles(pnpmSite.files), COPIED);
+  assert.equal(sourceOf(pnpmSite.files, '_plainnib/mermaid/mermaid.esm.min.mjs'), join(store, 'dist', 'mermaid.esm.min.mjs'));
+});
+
+// ---- Reading a diagram ----------------------------------------------------------------------------
+
+test('a diagram is read for the ELK layout in time that grows with its size, not its square', () => {
+  const size = 1024 * 1024;
+  const cases: [string, string][] = [
+    // Before, 400 KB of this took seconds.
+    ['settings that never close, one to a line', '%%{\n'.repeat(size / 4)],
+    ['settings that never close, on one line', '%%{'.repeat(size / 3)],
+    ['frontmatter that never closes', `---\n${'a: b\n'.repeat(size / 5)}`],
+    ['a setting full of layouts without a value', `%%{${'layout '.repeat(size / 7)}}%%`],
+    ['comments', '%% x\n'.repeat(size / 5)],
+  ];
+  for (const [label, code] of cases) {
+    const started = performance.now();
+    elkRequest(code);
+    const ms = performance.now() - started;
+    assert.ok(ms < 200, `${label} took ${Math.round(ms)} ms`);
+  }
+  // Settings that close after many that don't are still read, and so are settings side by side.
+  assert.equal(elkRequest(`${'%%{ '.repeat(1000)}init: {"layout": "elk"}}%%\nflowchart LR`), 'layout: elk');
+  assert.equal(elkRequest('%%{init: {}}%%%%{init: {"layout": "elk"}}%%\nflowchart LR'), 'layout: elk');
+  assert.equal(elkRequest('%%{init: {"layout": "elk"}\nflowchart LR'), undefined);
 });
 
 test('the ELK layout is found where Mermaid reads a layout, and nowhere else', () => {

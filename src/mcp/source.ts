@@ -161,5 +161,6 @@ export async function openSource(spec: string): Promise<DocsSource> {
   if (!info?.isDirectory()) throw new Error(`${spec} is not a folder or a site address.`);
   // Loaded only here, so a server reading a built site doesn't load the Markdown pipeline.
   const { buildSite } = await import('../build.ts');
-  return buildSource(await buildSite(spec));
+  // The server serves no preview pictures, so it doesn't look for takumi-js, which draws them.
+  return buildSource(await buildSite(spec, { pictures: 'skip' }));
 }

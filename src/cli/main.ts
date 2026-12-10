@@ -107,7 +107,8 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'check': {
-      const build = await buildSite(resolve(target ?? '.'));
+      // It writes no pictures, so takumi-js is used only when it is installed, for its warnings about fonts.
+      const build = await buildSite(resolve(target ?? '.'), { pictures: 'check' });
       report(build);
       const links = new Set(build.externalLinks.map((link) => link.url.replace(/#.*$/, ''))).size;
       if (links > 0) console.log(`Checking ${count(links, 'link')} to other sites…`);

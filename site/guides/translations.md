@@ -157,6 +157,7 @@ plainnib writes words of its own into pages: "On this page", the search box, "Co
 
 - `{date}` and the other names in braces mark where plainnib puts a value. A string can use the names its English one has; another is a warning, since nothing fills it in.
 - A string a language lacks is shown in English. Each language that lacks some gets one warning, naming them all.
+- A string that only an optional feature shows is asked for only when the feature is on: `diagram.failed` only with `mermaid`. A site that doesn't use the feature can leave it out without a warning.
 - A key plainnib doesn't know, such as a misspelt one, is a warning, and so are strings for a code that isn't in `languages`.
 - A site with `i18n` and no `text` gets one warning for each language that isn't English, so `--strict` fails until the strings are given.
 - English needs nothing, but `text` can change its words too: `"en": {"toc.title": "Contents"}`. Codes such as `en-GB` count as English, so they get no warning for missing strings.

@@ -1,21 +1,30 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CONFIG_FILE } from './config.ts';
 
 /*
  * The packages behind optional features, such as Temml for math. plainnib doesn't list them as
  * dependencies, not even optional ones: a site that turns a feature on installs its package itself.
- * The package is looked for only then, first from the site's own folder, as Node would look for it
- * from there, then beside plainnib, and its version is checked. Its code is loaded while the
+ * The package is looked for only then, and its version is checked. Its code is loaded while the
  * build runs, and the parts used are described by types of our own, so plainnib builds and
  * type-checks without it.
+ *
+ * It is looked for from the site's project, the nearest folder at or above the content folder that
+ * has a `package.json`, as Node would look for it from there: in the project's `node_modules`, then
+ * in each folder's above it. Then beside plainnib. Never in a `node_modules` inside the content
+ * folder, unless the content folder is the project itself: the walker leaves such a folder out of
+ * the site, and a package placed there, by a pull request say, isn't one the project installed.
  */
 
 /** A package an optional feature needs: the oldest version that works, and what to install. */
 export interface ExtraPackage {
   name: string;
+  /**
+   * The oldest version that works. Newer ones work up to the next major version, or for a 0.x
+   * package, the next minor one, which may break things as a major one does.
+   */
   minimum: string;
   /** What `npm i -D` is given, such as `temml@^0.14.1`. */
   install: string;
@@ -31,11 +40,11 @@ export interface ExtraNeed {
   feature: string;
   /** The setting that turned it on, as written in the settings file: `"math": true`. */
   setting: string;
-  /** The folder holding the settings file, where the package is looked for first. */
+  /** The content folder, which holds the settings file. The package is looked for from its project. */
   folder: string;
 }
 
-/** A package found, and new enough. */
+/** A package found, of a version that works. */
 export interface FoundExtra {
   name: string;
   version: string;
@@ -49,28 +58,88 @@ export interface FoundExtra {
 const OWN_FOLDER = fileURLToPath(new URL('../', import.meta.url));
 
 /**
- * Finds a feature's package and checks its version. Missing, too old, or with no file to load, it
- * stops the build with a message naming the feature, the setting, what was found and the command
- * that installs it.
+ * Finds a feature's package and checks its version. Missing, of a version plainnib doesn't
+ * work with, or with no file to load, it stops the build with a message naming the feature, the
+ * setting, what was found and the command that installs it, in the folder to run it in.
  */
 export function findExtra(extra: ExtraPackage, need: ExtraNeed): FoundExtra {
-  const found = lookFor(extra.name, need.folder) ?? lookFor(extra.name, OWN_FOLDER);
-  const why = `${need.feature} needs the package ${extra.name} ${extra.minimum} or newer, because ${CONFIG_FILE} has ${need.setting}`;
-  const command = `run this in the site's folder: npm i -D ${extra.install}`;
+  const result = locateExtra(extra, need);
+  if ('problem' in result) throw new Error(result.problem);
+  return result.found;
+}
+
+/** Like `findExtra`, but gives nothing, instead of stopping the build, when the package can't be used. */
+export function findExtraIfInstalled(extra: ExtraPackage, need: ExtraNeed): FoundExtra | undefined {
+  const result = locateExtra(extra, need);
+  return 'found' in result ? result.found : undefined;
+}
+
+/** The package, or why it can't be used. */
+function locateExtra(extra: ExtraPackage, need: ExtraNeed): { found: FoundExtra } | { problem: string } {
+  const project = projectFolder(need.folder);
+  const found = (project === undefined ? undefined : lookFor(extra.name, project)) ?? lookFor(extra.name, OWN_FOLDER);
+  const line = lineOf(extra.minimum) ?? extra.minimum;
+  const why = `${need.feature} needs the package ${extra.name} ${extra.minimum} or a newer ${line}.x, because ${CONFIG_FILE} has ${need.setting}`;
+  const install = installIn(project, need.folder, `npm i -D ${extra.install}`);
   if (!found) {
-    throw new Error(`${why}, but it isn't installed: it was looked for from ${need.folder} and from plainnib's own folder. To install it, ${command}`);
+    const where =
+      project === undefined
+        ? `no folder from ${need.folder} up has a package.json, so it was looked for only beside plainnib`
+        : `it was looked for from ${project}, which holds the site's package.json, and beside plainnib`;
+    return { problem: `${why}, but it isn't installed: ${where}. To install it, ${install}` };
   }
   const { folder, manifest } = found;
   const version = typeof manifest.version === 'string' ? manifest.version : undefined;
-  if (version === undefined || !atLeast(version, extra.minimum)) {
-    const what = version === undefined ? 'one whose version can\'t be read' : `${version}`;
-    throw new Error(`${why}, but the one found is ${what}, in ${folder}. To update it, ${command}`);
+  const fit = version === undefined ? 'unreadable' : fits(version, extra.minimum);
+  if (version === undefined || fit !== 'yes') {
+    const problem =
+      fit === 'unreadable'
+        ? `the one found is one whose version can't be read, in ${folder}. To update it, ${install}`
+        : fit === 'older'
+          ? `the one found is ${version}, in ${folder}. To update it, ${install}`
+          : fit === 'newer'
+            ? `the one found is ${version}, in ${folder}, and plainnib works with ${extra.name} ${line}. To install that, ${install}`
+            : `the one found is ${version}, a pre-release, in ${folder}, and plainnib works with releases of ${extra.name} ${line}. To install one, ${install}`;
+    return { problem: `${why}, but ${problem}` };
   }
   const entry = entryOf(manifest);
   if (entry === undefined) {
-    throw new Error(`${why}, but ${extra.name} ${version} in ${folder} names no file to load, so it may be damaged. To install it again, ${command}`);
+    return { problem: `${why}, but ${extra.name} ${version} in ${folder} names no file to load, so it may be damaged. To install it again, ${install}` };
   }
-  return { name: extra.name, version, folder, entry: join(folder, entry) };
+  return { found: { name: extra.name, version, folder, entry: join(folder, entry) } };
+}
+
+/**
+ * Where a message tells the reader to run an install: in the site's project, or, without one, in a
+ * new one made in the folder above the content folder. Never in the content folder itself, where
+ * `npm init` would put a `package.json` among the pages.
+ */
+function installIn(project: string | undefined, folder: string, command: string): string {
+  if (project !== undefined) return `run this in ${project}: ${command}`;
+  const above = dirname(resolve(folder));
+  const make = `npm init -y && ${command}`;
+  return above === resolve(folder)
+    ? `the site needs a package.json: in a folder that holds the content folder, run ${make}`
+    : `the site needs a package.json, which lists the packages it uses: for example, run this in ${above}, the folder above the content folder: ${make}`;
+}
+
+/** The site's project: the nearest folder at or above the content folder that has a `package.json`. */
+export function projectFolder(folder: string): string | undefined {
+  let at = resolve(folder);
+  for (;;) {
+    if (isFile(join(at, 'package.json'))) return at;
+    const above = dirname(at);
+    if (above === at) return undefined;
+    at = above;
+  }
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /** Loads a package found by `findExtra`. */
@@ -97,11 +166,12 @@ export async function importExtraPath(found: FoundExtra, subpath: `./${string}`)
 }
 
 /**
- * The package's folder and `package.json`, from the first of the folders Node looks in from
- * `from`: each `node_modules` from there up, then the global ones.
+ * The package's folder and `package.json`, from the first of the folders Node looks in from the
+ * folder `from`: its `node_modules`, then each folder's above it, then the global ones. None is
+ * below `from`.
  */
 function lookFor(name: string, from: string): { folder: string; manifest: Record<string, unknown> } | undefined {
-  const folders = createRequire(join(from, CONFIG_FILE)).resolve.paths(name) ?? [];
+  const folders = createRequire(join(from, 'package.json')).resolve.paths(name) ?? [];
   for (const modules of folders) {
     const folder = join(modules, name);
     let text: string;
@@ -123,20 +193,44 @@ function lookFor(name: string, from: string): { folder: string; manifest: Record
   return undefined;
 }
 
+const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
+
 /**
  * Whether a version is `minimum` or newer, read as `major.minor.patch`. A pre-release, such as
  * `13.0.0-beta.5`, is older than the release it comes before.
  */
 export function atLeast(version: string, minimum: string): boolean {
-  const read = (value: string) => /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/.exec(value.trim());
-  const have = read(version);
-  const want = read(minimum);
+  const have = VERSION.exec(version.trim());
+  const want = VERSION.exec(minimum.trim());
   if (!have || !want) return false;
   for (let i = 1; i <= 3; i++) {
     const difference = Number(have[i]) - Number(want[i]);
     if (difference !== 0) return difference > 0;
   }
   return have[4] === undefined || want[4] !== undefined;
+}
+
+/**
+ * The line of releases a version belongs to, within which nothing should break: its major
+ * version, `12`, or for a 0.x version, its minor one too, `0.14`.
+ */
+export function lineOf(version: string): string | undefined {
+  const read = VERSION.exec(version.trim());
+  if (!read) return undefined;
+  return read[1] === '0' ? `0.${Number(read[2])}` : `${Number(read[1])}`;
+}
+
+/**
+ * Whether a version is one plainnib works with: a release, `minimum` or newer, in the same
+ * line as `minimum`. `13.0.0` is newer than `12.0.0` allows, and so is `0.15.0` for `0.14.0`.
+ * A pre-release, such as `12.5.0-rc.1`, is refused: it may change before its release.
+ */
+export function fits(version: string, minimum: string): 'yes' | 'older' | 'newer' | 'pre-release' | 'unreadable' {
+  const read = VERSION.exec(version.trim());
+  if (!read) return 'unreadable';
+  if (!atLeast(version, minimum)) return 'older';
+  if (lineOf(version) !== lineOf(minimum)) return 'newer';
+  return read[4] === undefined ? 'yes' : 'pre-release';
 }
 
 /** The file `import` loads, relative to the package's folder: from `exports` as Node reads it for `import`, or else `main`. */

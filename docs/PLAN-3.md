@@ -346,7 +346,7 @@ Phase 3b is done when:
 # Phase 3c: code, math and diagrams
 
 Each feature here rests on a package that plainnib doesn't install.
-- A site that turns a feature on installs its package itself (`npm i -D temml`, for example). The build looks for it in the site's folder first, then beside plainnib, and checks its version. When it's missing or too old, the build stops and names the command to install it. Sites that don't use these features download nothing more.
+- A site that turns a feature on installs its package itself (`npm i -D temml`, for example). The build looks for it from the site's project, the nearest folder at or above the content folder with a `package.json`, as Node would, then beside plainnib; never in a `node_modules` inside the content folder, unless the content folder is the project. It checks the version: the major version plainnib was made for (for a 0.x package, the minor), and no pre-release. When it's missing or of another version, the build stops and names the command to install it and the folder to run it in. Sites that don't use these features download nothing more.
 - plainnib doesn't list these packages as dependencies at all, not even optional ones. npm refuses to install a package whose optional dependency clashes with a version the project already has, so a project using TypeScript 6 for its own code couldn't install plainnib.
 - Their tests live in their own folder with its own package list, `test/extras/`, run by `npm run test:extras`. The four packages come to about 235 MB, Mermaid alone 186 MB, so a contributor's usual `npm install` stays as it is.
 - The code loads them while it runs, and describes the parts it uses with types of our own, so `npm run check` works without them.
@@ -373,7 +373,7 @@ $$
 
 - With `"mermaid": true`, ```` ```mermaid ```` fences become diagrams, drawn by **Mermaid** in the reader's browser.
 - Mermaid's browser files (110 files, 5.6 MB in all) are copied into the site at `_plainnib/mermaid/`. A page with diagrams loads the 30 KB entry file and only the parts its kinds of diagram need. Pages without diagrams load nothing.
-- Mermaid runs at its strict security level: no HTML or scripts from diagram text, and no click handlers. Diagrams are drawn again when the reader switches between light and dark.
+- Mermaid runs at its strict security level: scripts and event handlers are taken out of diagram labels, though harmless HTML such as `<b>` may stay, and a `click` line can't call a function, though it may still link to an address. Diagrams are drawn again when the reader switches between light and dark.
 - Without JavaScript, the diagram's source shows as code. Markdown copies and search keep the source.
 - One of Mermaid's files, its ELK layout (1.6 MB), is licensed EPL-2.0 or GPL-3.0, unlike the rest (MIT, plus DOMPurify under MPL-2.0 or Apache-2.0). It isn't copied, so a site serves only code under permissive licences. A diagram that asks for `layout: elk` gets a warning.
 - Drawing at build time would need a browser run during the build, or beautiful-mermaid, whose upkeep has slowed (see the table below).

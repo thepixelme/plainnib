@@ -7,9 +7,9 @@ import { buildSite, writeSite, type SiteBuild } from '../../src/build.ts';
 import { createDocsMcpHandler } from '../../src/mcp/http.ts';
 
 /*
- * Diagrams with Mermaid itself. The site is in test/extras/sites/mermaid, so plainnib finds
- * Mermaid as Node would from there: in test/extras/node_modules, installed by `npm install` in
- * test/extras. The diagrams are drawn in the browser, so these tests check what the build gives the
+ * Diagrams with Mermaid itself. The site is in test/extras/sites/mermaid, whose project is
+ * test/extras, the nearest folder above it with a package.json, so plainnib finds Mermaid as
+ * Node would from there: in test/extras/node_modules, installed by `npm install` in test/extras. The diagrams are drawn in the browser, so these tests check what the build gives the
  * browser: the HTML, and Mermaid's files, without the ELK layout. Run with `npm run test:extras`.
  */
 
