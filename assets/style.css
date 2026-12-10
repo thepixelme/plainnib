@@ -422,6 +422,11 @@ h1 { margin: 0 0 8px; font-size: 2rem; line-height: 1.25; letter-spacing: -0.015
 .toc-inline { margin: 0 0 28px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
 .toc-inline summary { font-weight: 600; cursor: pointer; }
 .toc-inline .toc-list { margin: 8px 0 4px; }
+/* <InlineTOC>: the table of contents inside the page, at every width. */
+.prose .inline-toc { margin: 1.25em 0; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; font-size: 15px; }
+.inline-toc > summary { font-weight: 600; cursor: pointer; }
+.prose .inline-toc ul { margin: 4px 0; padding-left: 1.25em; }
+.prose .inline-toc > ul { margin: 8px 0 4px; }
 
 /* Previous and next, footer */
 .pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 56px; }

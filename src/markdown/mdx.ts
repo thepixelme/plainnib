@@ -11,8 +11,8 @@ import { icons } from '../theme/icons.ts';
 import type { ExpandContext, Expander } from './expand.ts';
 import { decodeReferences, isAddressAttribute, resolveLink, type LinkTargets, type ResolvedLink } from './links.ts';
 import { expandMcpTools } from './mcp-tools.ts';
-import type { CalloutType, DataValue, EsNode, MdNode, MdxAttribute, Position, PropValue, Props } from './nodes.ts';
-import { el, paragraph, strong, text, walk } from './nodes.ts';
+import type { CalloutType, DataValue, EsNode, MdNode, MdxAttribute, Position, PropValue, Props, TocHeading } from './nodes.ts';
+import { el, mdText, paragraph, strong, text, walk } from './nodes.ts';
 import { readTypeTable, typeTableHtml, typeTableMarkdown } from './type-table.ts';
 import { isScriptUrl } from '../util.ts';
 
@@ -36,6 +36,11 @@ interface ComponentSpec {
   empty?: boolean;
   /** It becomes ordinary Markdown, headings included, in its own place (see `src/markdown/expand.ts`). */
   expand?: Expander;
+  /**
+   * Attributes taken and left unread, whatever they hold, such as `items` on `<InlineTOC>`, which
+   * Fumadocs pages fill from code. The one exception to attributes holding only plain data.
+   */
+  ignored?: string[];
 }
 
 export const COMPONENTS: Record<string, ComponentSpec> = {
@@ -51,6 +56,8 @@ export const COMPONENTS: Record<string, ComponentSpec> = {
   Files: { attributes: {}, holds: ['Folder', 'File'] },
   Folder: { attributes: { name: 'text', defaultOpen: 'boolean' }, required: ['name'], holds: ['Folder', 'File'] },
   File: { attributes: { name: 'text' }, required: ['name'] },
+  // The page's own table of contents, inside the page. Its text is its label.
+  InlineTOC: { attributes: {}, ignored: ['items'] },
   TypeTable: { attributes: { type: 'object' }, required: ['type'], empty: true },
   Schema: { attributes: { src: 'text', title: 'text' }, required: ['src'], empty: true },
   McpTools: { attributes: { src: 'text', depth: 'number' }, required: ['src'], empty: true, expand: expandMcpTools },
@@ -225,6 +232,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
       if (attribute.type !== 'mdxJsxAttribute' || !attribute.name) {
         fail(page, node, `<${name}> takes its attributes one by one; {...} can't be used, because pages run no code.`);
       }
+      if (!isHtmlTag(name) && COMPONENTS[name]?.ignored?.includes(attribute.name)) continue;
       values[attribute.name] = readValue(attribute, node);
     }
     delete node.attributes;
@@ -315,6 +323,10 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
       return undefined;
     }
     prepareChildren(node, name);
+    if (name === 'InlineTOC') {
+      const block = node.children?.find((child) => child.type !== 'paragraph');
+      if (block) fail(page, block, '<InlineTOC> holds only its label, as text, such as <InlineTOC>Contents</InlineTOC>.');
+    }
     const holds = isHtmlTag(name) ? undefined : COMPONENTS[name]?.holds;
     if (holds) {
       for (const child of node.children ?? []) {
@@ -661,6 +673,16 @@ export function componentsToHtml(tree: MdNode): void {
         ], node);
       case 'File':
         return el('div', { className: ['files-file'] }, [raw(icons.file), text(String(props.name))], node);
+      case 'InlineTOC': {
+        const items = nestToc(node.data?.tocEntries ?? []);
+        if (items.length === 0) return raw('');
+        const item = (entry: TocHeading, under: MdNode[] = []) => el('li', {}, [el('a', { href: `#${entry.id}` }, [text(entry.text)]), ...under]);
+        // A <details> list, open to start with, that works without JavaScript.
+        return el('details', { className: ['inline-toc'], open: true }, [
+          el('summary', {}, [text(mdText(node) || 'On this page')]),
+          el('ul', {}, items.map(({ entry, under }) => item(entry, under.length > 0 ? [el('ul', {}, under.map((sub) => item(sub)))] : []))),
+        ], node);
+      }
       case 'TypeTable':
         return typeTableHtml(node, all);
       case 'Schema':
@@ -747,6 +769,19 @@ export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) =>
         const entries = name === 'Files' ? (node.children ?? []) : [node];
         return [{ type: 'code', lang: null, value: fileTree(entries).join('\n') }];
       }
+      case 'InlineTOC': {
+        // A list of links to the headings; search leaves it out, since the headings are searched where they are.
+        const items = nestToc(node.data?.tocEntries ?? []);
+        if (items.length === 0) return [];
+        const list = (children: MdNode[]): MdNode => ({ type: 'list', ordered: false, spread: false, children });
+        const item = (entry: TocHeading, under: MdNode[] = []): MdNode => ({
+          type: 'listItem',
+          spread: false,
+          children: [paragraph([{ type: 'link', url: `#${entry.id}`, children: [text(entry.text)] }]), ...under],
+        });
+        const top = list(items.map(({ entry, under }) => item(entry, under.length > 0 ? [list(under.map((sub) => item(sub)))] : [])));
+        return [{ ...top, data: { notSearched: true } }];
+      }
       case 'TypeTable':
         return typeTableMarkdown(node, all);
       default:
@@ -768,6 +803,28 @@ export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) =>
   };
 
   tree.children = all(tree.children);
+}
+
+interface TocItem {
+  entry: TocHeading;
+  under: TocHeading[];
+}
+
+/** An inline table of contents' entries, each `###` heading under the `##` before it. */
+function nestToc(entries: TocHeading[]): TocItem[] {
+  const items: TocItem[] = [];
+  let parent: TocItem | undefined;
+  for (const entry of entries) {
+    if (entry.depth > 2 && parent) {
+      parent.under.push(entry);
+      continue;
+    }
+    const item: TocItem = { entry, under: [] };
+    items.push(item);
+    // A `###` before any `##` stands on its own.
+    parent = entry.depth === 2 ? item : undefined;
+  }
+  return items;
 }
 
 /** A folder tree drawn with lines, such as `├── index.ts`. Top-level entries have no lines. */

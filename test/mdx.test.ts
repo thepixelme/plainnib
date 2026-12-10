@@ -119,7 +119,7 @@ test('what plainnib does not do stops the build, at the line and column in the f
     ['<Tabs defaultIndex="first"><Tab>a</Tab></Tabs>\n', /"defaultIndex" on <Tabs> must be a number/],
     ['<Accordions>\n<Accordion>Hi</Accordion>\n</Accordions>\n', /page\.mdx:6:1: <Accordion> needs a "title"/],
     ['<div id="a" />\n\n<Accordions>\n<Accordion title="A" id="a">x</Accordion>\n</Accordions>\n', /page\.mdx:8:1: the id "a" is already used at page\.mdx:5:1/],
-    ['<div id="setup" />\n\n## Setup\n', /page\.mdx:7: the heading "Setup" gets the id "setup", which is already used at page\.mdx:5:1/],
+    ['<div id="setup" />\n\n## Setup [#setup]\n', /page\.mdx:7: the heading "Setup" sets the id "setup", which is already used at page\.mdx:5:1\. Each id on a page must be different\./],
     ['Text\n\n<!-- old -->\n', /page\.mdx:7:2: Unexpected character `!`[^]*use `\{\/\* text \*\/\}`/],
   ];
   for (const [body, error] of cases) {

@@ -1,5 +1,5 @@
 import { copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
 import { loadContent, sourceOf, type Page } from './content/load.ts';
@@ -288,6 +288,16 @@ export async function writeSite(build: SiteBuild, outDir: string): Promise<void>
   if (inside(out, build.root)) {
     throw new Error(`The output folder ${outDir} holds the content folder. Pick another output folder.`);
   }
+  // Every file goes inside the output folder, checked before anything there is touched.
+  const targets = new Map<string, string>();
+  for (const path of build.files.keys()) {
+    const target = join(out, ...path.split('/'));
+    const rel = relative(out, target);
+    if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+      throw new Error(`The build would write "${path}" outside the output folder ${outDir}, so nothing was written.`);
+    }
+    targets.set(path, target);
+  }
   const entries = await readdir(out).catch(() => undefined);
   if (entries && entries.length > 0) {
     const previous = await stat(join(out, '_plainnib', 'pages.json')).catch(() => undefined);
@@ -301,7 +311,7 @@ export async function writeSite(build: SiteBuild, outDir: string): Promise<void>
   await mkdir(out, { recursive: true });
   const made = new Set<string>();
   for (const [path, file] of build.files) {
-    const target = join(out, ...path.split('/'));
+    const target = targets.get(path) as string;
     const dir = dirname(target);
     if (!made.has(dir)) {
       await mkdir(dir, { recursive: true });
