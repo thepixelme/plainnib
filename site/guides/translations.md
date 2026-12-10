@@ -283,6 +283,7 @@ Each language has its own search index: `/_plainnib/search.json` for the default
 
 - Accents are ignored in every language: `duong` finds `đường`, and `ø` and `ł` match `o` and `l`.
 - Chinese, Japanese and Thai, written without spaces between words, are matched by overlapping pairs of characters, in the pages and in the query alike. This works the same in Node and in every browser.
+- Pairs of characters make a larger index: a 1,000-page Japanese site's is about 10 MB compressed, downloaded on a reader's first search. For a large site in these languages, turn on the [search endpoint](search.md#a-search-endpoint), so readers download nothing.
 - The [search endpoint](search.md#a-search-endpoint) takes the language as `lang`, such as `lang=vi`.
 
 ## llms files and the MCP server
