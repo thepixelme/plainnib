@@ -60,7 +60,8 @@ export class CodeHighlighter {
         // A kind in brackets, such as `(property) `, isn't code, so only what follows it is highlighted.
         const kind = /^(?:\([a-z ]+\) )+/.exec(text)?.[0] ?? '';
         const root = highlighter.codeToHast(text.slice(kind.length), { lang: 'typescript', themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false, structure: 'inline' });
-        types.set(text, [...(kind ? [span('twoslash-kind', [{ type: 'text', value: kind }])] : []), ...(root.children as ElementContent[])]);
+        // Shared by every popup and box with this type, so frozen: one can't change the others.
+        types.set(text, frozen([...(kind ? [span('twoslash-kind', [{ type: 'text', value: kind }])] : []), ...(root.children as ElementContent[])]));
       }
       // Hover info splits tokens before the marks do, as the marks know their own pieces of a token.
       transformers.unshift(hovers(block.hover, types));
@@ -143,10 +144,29 @@ function marks(block: CodeBlock): ShikiTransformer {
  * underlined, and the boxes for `// ^?` and errors are put under their lines. A popup is in the
  * page, hidden until the name is pointed at or reached, and is the name's description for screen
  * readers, so it needs no script. `types` holds each type's text highlighted.
+ *
+ * Everything is looked up by line, then by column, so drawing a block with many names takes time
+ * in proportion to them, not to their number squared.
  */
 function hovers(facts: HoverFacts, types: ReadonlyMap<string, ElementContent[]>): ShikiTransformer {
-  const namesOn = byLine(facts.names);
+  const namesOn = byLine(facts.names.map((hover, index) => ({ line: hover.line, start: hover.start, end: hover.end, index })));
   const errorsOn = byLine(facts.errors);
+  const queriesOn = byLine(facts.queries);
+  // Names on a line never overlap, as each is a word of it, so in order of where they start, the
+  // one a column is in is the last to start at or before it.
+  for (const names of namesOn.values()) names.sort((a, b) => a.start - b.start);
+  /** Each line's underlined stretches, in order, with errors that overlap or touch made one. */
+  const underlinedOn = new Map<number, { start: number; end: number }[]>();
+  for (const [line, errors] of errorsOn) {
+    const stretches: { start: number; end: number }[] = [];
+    for (const { start, end } of [...errors].sort((a, b) => a.start - b.start)) {
+      if (start >= end) continue;
+      const last = stretches.at(-1);
+      if (last && start <= last.end) last.end = Math.max(last.end, end);
+      else stretches.push({ start, end });
+    }
+    underlinedOn.set(line, stretches);
+  }
   /** Which name a token's span is part of, by the span, until its line puts the name's spans together. */
   const nameOf = new WeakMap<Element, number>();
   return {
@@ -154,14 +174,15 @@ function hovers(facts: HoverFacts, types: ReadonlyMap<string, ElementContent[]>)
     tokens(lines) {
       return lines.map((tokens, i) => {
         const cuts = new Set<number>();
-        for (const range of [...(namesOn.get(i) ?? []), ...(errorsOn.get(i) ?? [])]) cuts.add(range.start).add(range.end);
+        for (const range of namesOn.get(i) ?? []) cuts.add(range.start).add(range.end);
+        for (const range of errorsOn.get(i) ?? []) cuts.add(range.start).add(range.end);
         return cuts.size > 0 ? splitAt(tokens, cuts) : tokens;
       });
     },
     span(node, line, col) {
-      const index = facts.names.findIndex((hover) => hover.line === line - 1 && hover.start <= col && col < hover.end);
-      if (index !== -1) nameOf.set(node, index);
-      if (errorsOn.get(line - 1)?.some((error) => error.start <= col && col < error.end)) addClass(node, 'twoslash-error');
+      const name = within(namesOn.get(line - 1), col);
+      if (name) nameOf.set(node, name.index);
+      if (within(underlinedOn.get(line - 1), col)) addClass(node, 'twoslash-error');
     },
     line(node) {
       // A name's tokens, in a row, go into one element with its popup.
@@ -184,14 +205,20 @@ function hovers(facts: HoverFacts, types: ReadonlyMap<string, ElementContent[]>)
       }
       node.children = children;
     },
+    pre(node) {
+      // The block measures its own width, so its boxes fit the part in view, and so lends none to
+      // what holds it: the stylesheet lends this instead, or a table cell around it would shrink.
+      const style = `--code-width:${widest(this.source)}`;
+      node.properties.style = node.properties.style ? `${String(node.properties.style)};${style}` : style;
+    },
     code(node) {
       const children: ElementContent[] = [];
       let line = 0;
       for (const child of node.children) {
         children.push(child);
         if (child.type !== 'element') continue;
-        for (const query of facts.queries) if (query.line === line) children.push(queryNote(query, facts.labels.type, types));
-        for (const error of facts.errors) if (error.line === line) children.push(errorNote(error, facts.labels.error));
+        for (const query of queriesOn.get(line) ?? []) children.push(queryNote(query, facts.labels.type, types));
+        for (const error of errorsOn.get(line) ?? []) children.push(errorNote(error, facts.labels.error));
         line++;
       }
       node.children = children;
@@ -199,11 +226,46 @@ function hovers(facts: HoverFacts, types: ReadonlyMap<string, ElementContent[]>)
   };
 }
 
-/** Things with a line, by their line. */
+/** How many columns the widest line of some code takes, a tab reaching the next multiple of 8 as in a browser. */
+function widest(code: string): number {
+  let most = 0;
+  let column = 0;
+  for (const character of code) {
+    if (character === '\n') {
+      most = Math.max(most, column);
+      column = 0;
+    } else column = character === '\t' ? column + 8 - (column % 8) : column + 1;
+  }
+  return Math.max(most, column);
+}
+
+/** Things with a line, by their line, each line's in the order given. */
 function byLine<T extends { line: number }>(items: readonly T[]): Map<number, T[]> {
   const out = new Map<number, T[]>();
-  for (const item of items) out.set(item.line, [...(out.get(item.line) ?? []), item]);
+  for (const item of items) {
+    const list = out.get(item.line);
+    if (list) list.push(item);
+    else out.set(item.line, [item]);
+  }
   return out;
+}
+
+/**
+ * The stretch a column is in, from stretches of a line that don't overlap, in order: the last to
+ * start at or before the column, if the column is before its end. Found by halving, so a line of
+ * many names takes no longer for each of them.
+ */
+function within<T extends { start: number; end: number }>(stretches: readonly T[] | undefined, column: number): T | undefined {
+  if (!stretches) return undefined;
+  let low = 0;
+  let high = stretches.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if ((stretches[middle]?.start ?? 0) <= column) low = middle + 1;
+    else high = middle;
+  }
+  const stretch = stretches[low - 1];
+  return stretch && column < stretch.end ? stretch : undefined;
 }
 
 /** A plain-text element: `<span class="…">text</span>`. */
@@ -213,9 +275,21 @@ function span(className: string, children: ElementContent[], properties: Element
 
 const text = (value: string): ElementContent => ({ type: 'text', value });
 
-/** The type's text, highlighted, or as plain text when it wasn't. */
+/**
+ * The type's text, highlighted, or as plain text when it wasn't. The highlighted nodes are shared,
+ * not copied, as a block can have many names of one type.
+ */
 function typeOf(value: string, types: ReadonlyMap<string, ElementContent[]>): ElementContent[] {
-  return structuredClone(types.get(value)) ?? [text(value)];
+  return [...(types.get(value) ?? [text(value)])];
+}
+
+/** Freezes a tree of nodes and everything in it, and returns it. */
+function frozen<T>(value: T): T {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+    for (const inner of Object.values(value)) frozen(inner);
+    Object.freeze(value);
+  }
+  return value;
 }
 
 /**
@@ -275,7 +349,10 @@ function splitWords(tokens: ThemedToken[], words: string[], marked: WeakSet<Them
     }
   }
   if (ranges.length === 0) return tokens;
-  const inWord = (position: number) => ranges.some(([start, end]) => position >= start && position < end);
+  // Which characters are in a word, so a line where a word comes up many times takes no longer for each.
+  const inside = new Uint8Array(text.length);
+  for (const [start, end] of ranges) inside.fill(1, start, end);
+  const inWord = (position: number) => inside[position] === 1;
   const cuts = new Set(ranges.flat());
   const out: ThemedToken[] = [];
   let at = 0;
