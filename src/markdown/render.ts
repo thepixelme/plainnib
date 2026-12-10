@@ -9,6 +9,7 @@ import type { Page } from '../content/load.ts';
 import type { OpenApiFiles } from '../openapi/site.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { createSlugger, isScriptUrl } from '../util.ts';
+import { changelogTimeline } from './changelog.ts';
 import type { SourceEdit } from './headings.ts';
 import { CodeHighlighter } from './highlight.ts';
 import { sizeImages } from './images.ts';
@@ -203,6 +204,7 @@ export class MarkdownRenderer {
     // Images get their files' sizes, and load as they come near. The Markdown copy stays as written.
     sizeImages(tree, { files: options.files, warn, placeOf });
     componentsToHtml(tree);
+    if (page.layout === 'changelog') changelogTimeline(tree);
 
     await this.#code.prepare(code.map((node) => node.data?.code?.lang ?? node.lang ?? ''));
     for (const node of code) {

@@ -105,7 +105,7 @@ test('a broken button link on a home page is a warning', async () => {
     const site = await buildSite(dir);
     assert.ok(site.warnings.some((w) => /index\.md: a button links to missing\.md, but there is no such page/.test(w)));
     await writeFile(join(dir, 'index.md'), '---\nlayout: wide\n---\n\nHi.\n');
-    await assert.rejects(buildSite(dir), /index\.md: "layout" in the frontmatter must be "home" or "docs"/);
+    await assert.rejects(buildSite(dir), /index\.md: "layout" in the frontmatter must be "docs", "home" or "changelog"/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -21,8 +21,11 @@ export interface Page {
   icon?: string;
   /** `image` from the frontmatter: the picture link previews show, a file written relative to the page or a full `https://` address. */
   image?: string;
-  /** `layout: home` makes a landing page, without the sidebar or the table of contents. */
-  layout: 'docs' | 'home';
+  /**
+   * `layout: home` makes a landing page, without the sidebar or the table of contents.
+   * `layout: changelog` makes each `##` an entry on a timeline, and gives the page an RSS feed.
+   */
+  layout: 'docs' | 'home' | 'changelog';
   /** Buttons under the title of a home page, as written in the frontmatter. */
   actions: NavLink[];
   /** `mdx` for `.mdx` files, which can use the built-in components. */
@@ -230,8 +233,8 @@ export function parsePage(file: string, source: string): Page | undefined {
     throw new Error(`${file}: "image" in the frontmatter must be a file in the content folder, written relative to the page, or a full https:// address, not ${JSON.stringify(data.image)}.`);
   }
 
-  if (data.layout !== undefined && data.layout !== 'home' && data.layout !== 'docs') {
-    throw new Error(`${file}: "layout" in the frontmatter must be "home" or "docs".`);
+  if (data.layout !== undefined && data.layout !== 'docs' && data.layout !== 'home' && data.layout !== 'changelog') {
+    throw new Error(`${file}: "layout" in the frontmatter must be "docs", "home" or "changelog".`);
   }
   const actions = readLinks(data.actions, 'actions', file);
 
@@ -257,7 +260,7 @@ export function parsePage(file: string, source: string): Page | undefined {
     description: (data.description as string | undefined) ?? '',
     icon: data.icon as string | undefined,
     ...(image ? { image } : {}),
-    layout: data.layout === 'home' ? 'home' : 'docs',
+    layout: data.layout === 'home' || data.layout === 'changelog' ? data.layout : 'docs',
     actions,
     format: /\.mdx$/i.test(file) ? 'mdx' : 'md',
     body: text,
