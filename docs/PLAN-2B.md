@@ -1,6 +1,6 @@
 # plainnib: plan for phase 2b
 
-Status: approved and built 2026-12-09. Waiting on the final browser check. The questions at the end were left open, so the plan's defaults apply: type tables are written by hand until TypeScript 7.1, and the test site uses OpenAPI 3.1.
+Status: done 2026-12-09. Built, reviewed once, fixed, and checked in a browser: a request from the Try it panel reached a test API on this computer, and one the API refused for CORS showed the CORS message. The questions at the end were left open, so the plan's defaults apply: type tables are written by hand until TypeScript 7.1, and the test site uses OpenAPI 3.1.
 
 Phase 2b is what a product's developer docs need: its HTTP API, its MCP tools and its npm packages (see the feature list in [PLAN.md](PLAN.md)). Phases 1 and 2a are done. The rules don't change: no framework, and every line is our own. Fumadocs is the reference for what a feature does, never for code. Each section says which ideas are borrowed and which are ours. Fumadocs' behaviour was read from its documentation at fumadocs.dev on 2026-12-09.
 
