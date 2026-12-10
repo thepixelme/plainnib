@@ -71,6 +71,14 @@ async function isShallow(root: string): Promise<boolean> {
   return (await git(root, ['rev-parse', '--is-shallow-repository'])).trim() === 'true';
 }
 
+/** Whether the repository has a commit yet. `git log` fails in one that has none. */
+async function hasCommits(root: string): Promise<boolean> {
+  return git(root, ['rev-parse', '--verify', '--quiet', 'HEAD']).then(
+    () => true,
+    () => false,
+  );
+}
+
 /**
  * Reads when each file in the content folder was last committed, with one `git log`. Files not
  * committed yet get no date. Without git, or outside a repository, it returns no dates and says why.
@@ -84,6 +92,8 @@ export async function gitDates(root: string): Promise<GitDates> {
   } catch {
     return { dates, warning: noRepositoryWarning(use) };
   }
+  // A repository with no commits yet has no dates to give: every file is uncommitted.
+  if (!(await hasCommits(root))) return { dates };
   // `--relative` gives paths from the content folder; each commit starts with a NUL and its time.
   const log = await git(root, [
     '-c',
@@ -128,6 +138,7 @@ export async function gitHistory(root: string, lastUpdated: boolean): Promise<Gi
   } catch {
     return { dates, history, warning: noRepositoryWarning(use) };
   }
+  if (!(await hasCommits(root))) return { dates, history };
   // `-z` keeps file names as they are, and ends each name, status and commit with a NUL. A commit
   // starts with its line of parts, then a line break and its first file's status; a commit with no
   // files, such as a merge, has neither.

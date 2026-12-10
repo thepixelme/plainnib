@@ -348,6 +348,18 @@ test('outside a repository, or in a shallow clone, the build warns and carries o
   ]);
 });
 
+test('a repository with no commits yet gives no dates or history, and no warning', async () => {
+  const fresh = await mkdtemp(join(scratch, 'fresh-'));
+  await git(fresh, ['init', '-q']);
+  await writeFile(join(fresh, 'index.md'), '# Home\n');
+  for (const settings of ['{ "lastUpdated": true }', '{ "pageHistory": true }', '{ "pageHistory": true, "lastUpdated": true }']) {
+    await writeFile(join(fresh, 'plainnib.json'), settings);
+    const site = await buildSite(fresh);
+    assert.deepEqual(site.warnings, []);
+    assert.doesNotMatch(String(site.files.get('index.html')?.data), /Last updated|history-subject/);
+  }
+});
+
 test('names and first lines lose anything shaped like an email address', () => {
   assert.equal(cleanText('Thanks <ann@example.com> for the fix'), 'Thanks for the fix');
   assert.equal(cleanText('Mail mailto:ann@example.com or (bob.smith+docs@mail.example.org).'), 'Mail or');
