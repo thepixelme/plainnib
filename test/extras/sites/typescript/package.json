@@ -1,0 +1,5 @@
+{
+  "name": "plainnib-typescript-test-site",
+  "private": true,
+  "description": "A site whose pages use TypeScript, found from test/extras/node_modules as Node would find it from here."
+}

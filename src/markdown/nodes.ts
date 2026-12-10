@@ -48,6 +48,8 @@ export interface NodeData {
   alert?: { type: CalloutType; label: string };
   /** A code block, read: its code as shown, its title and its marks. */
   code?: CodeBlock;
+  /** A `ts2js` code block, which becomes TypeScript and JavaScript tabs once TypeScript has started (see `src/markdown/ts2js.ts`). */
+  ts2js?: Ts2jsBlock;
   /** A tab set made from code blocks rather than written as `<Tabs>`. */
   codeTabs?: boolean;
   /**
@@ -156,6 +158,17 @@ export interface CodeBlock {
   lineNumbers?: number;
   /** The marks on each line; the first line is 0. Lines without marks may be missing. */
   lines: LineMarks[];
+}
+
+/** Where a `ts2js` code block is written, for messages about it. */
+export interface Ts2jsBlock {
+  /** Where its words are written, as `file:line`: its fence, or for an included file, the `<include>` tag. */
+  where: string;
+  /** The file its code is in, and the line its code starts on, counted from 1. */
+  file: string;
+  firstLine: number;
+  /** For each line of its code as shown, the line it is in the code as written, counted from 0: lines that hold only marks are taken out. */
+  sourceLines: number[];
 }
 
 export type CalloutType = 'info' | 'idea' | 'warn' | 'error' | 'success';

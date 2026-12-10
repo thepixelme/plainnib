@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { buildSite } from '../src/build.ts';
-import { findExtra, fits, lineOf, MERMAID, projectFolder, TAKUMI, TEMML, type ExtraPackage } from '../src/extras.ts';
+import { findExtra, fits, lineOf, MERMAID, projectFolder, TAKUMI, TEMML, TYPESCRIPT, type ExtraPackage } from '../src/extras.ts';
 
 /*
  * The packages behind optional features (src/extras.ts): where they are looked for, which versions
@@ -139,9 +139,25 @@ test('only the versions plainnib was made for are used: the oldest that works up
     [TAKUMI, '2.99.1', 'yes'],
     [TAKUMI, '2.21.9', 'older'],
     [TAKUMI, '3.0.0', 'newer'],
+    [TAKUMI, '2.23.0-rc.1', 'pre-release'],
+    // TypeScript's release candidates are taken too, and its other pre-releases aren't.
+    [TYPESCRIPT, '7.1.0', 'yes'],
+    [TYPESCRIPT, '7.3.2', 'yes'],
+    [TYPESCRIPT, '7.1.1-rc', 'yes'],
+    [TYPESCRIPT, '7.1.2-rc.1', 'yes'],
+    [TYPESCRIPT, '7.1.0-rc', 'yes'],
+    [TYPESCRIPT, '7.0.2', 'older'],
+    [TYPESCRIPT, '7.0.5-rc', 'older'],
+    [TYPESCRIPT, '7.1.0-beta', 'older'],
+    [TYPESCRIPT, '7.2.0-beta', 'pre-release'],
+    [TYPESCRIPT, '7.2.0-dev.20261210.1', 'pre-release'],
+    [TYPESCRIPT, '8.0.0', 'newer'],
+    [TYPESCRIPT, '8.0.0-rc', 'newer'],
   ];
-  for (const [extra, version, expected] of cases) assert.equal(fits(version, extra.minimum), expected, `${extra.name} ${version}`);
-  assert.deepEqual([TEMML, MERMAID, TAKUMI].map((extra) => lineOf(extra.minimum)), ['0.14', '12', '2']);
+  for (const [extra, version, expected] of cases) assert.equal(fits(version, extra.minimum, extra.releaseCandidates), expected, `${extra.name} ${version}`);
+  assert.deepEqual([TEMML, MERMAID, TAKUMI, TYPESCRIPT].map((extra) => lineOf(extra.minimum)), ['0.14', '12', '2', '7']);
+  // Only TypeScript takes release candidates.
+  assert.deepEqual([TEMML, MERMAID, TAKUMI].map((extra) => extra.releaseCandidates), [undefined, undefined, undefined]);
 });
 
 test('a version too new, or a pre-release, stops with the line plainnib works with and the command that installs it', async () => {

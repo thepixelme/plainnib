@@ -21,6 +21,8 @@ import { mathAsText, mathSyntax, mathToMarkdown } from './math-syntax.ts';
 import { diagramHtml, findDiagrams } from './mermaid.ts';
 import { componentsToHtml, componentsToMarkdown, markAlerts, parseMdx } from './mdx.ts';
 import { mdText, walk, type HastNode, type MdNode, type TocHeading } from './nodes.ts';
+import { javascriptTabs } from './ts2js.ts';
+import type { TypeScriptService } from './typescript.ts';
 
 export type { TocHeading } from './nodes.ts';
 
@@ -50,6 +52,8 @@ export interface RenderedPage {
   math: boolean;
   /** The page has a Mermaid diagram, so it loads the script that draws it. */
   mermaid: boolean;
+  /** The page has JavaScript tabs, from `ts2js` code blocks, whose labels are strings of their own. */
+  javascriptTabs: boolean;
 }
 
 /** Where a link is written: `file:line`, counted from the top of the file. */
@@ -84,6 +88,11 @@ export interface RenderOptions {
   math?: MathDrawer;
   /** With the `mermaid` setting, `mermaid` code blocks become diagrams, drawn in the reader's browser. */
   mermaid?: boolean;
+  /**
+   * Starts TypeScript for the first page that needs it, such as one with a `ts2js` code block.
+   * Without it, such a page stops with an error.
+   */
+  typescript?: TypeScriptService;
 }
 
 /** How the Markdown copies are written out. Math is written as it was, between its dollar signs. */
@@ -156,6 +165,8 @@ export class MarkdownRenderer {
     const idsByHand = new Map<string, string>();
     const sources = new PageSources({ page, targets, warn, noteLink, files: options.files, apis: options.apis, ids: idsByHand, math });
     sources.prepare(tree);
+    // `ts2js` code blocks become TypeScript and JavaScript tabs, in their places, before anything reads the tree.
+    const tabbed = await javascriptTabs(tree, { typescript: options.typescript, warn, strings });
     /** Where a node is written, for messages: `file:line`, or for a page made in memory, the file it is made from. */
     const placeOf = (node: MdNode) => sources.placeOf(node);
     const slug = createSlugger();
@@ -282,7 +293,8 @@ export class MarkdownRenderer {
     decorate(hast, ids, strings['heading.link']);
     const html = this.#html.stringify(hast as never);
     const pageIds = new Set([...html.matchAll(/\sid="([^"]*)"/g)].map((match) => decodeEntities(match[1] ?? '')));
-    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt, math: hasMath, mermaid: (diagrams?.size ?? 0) > 0 };
+    const mermaid = (diagrams?.size ?? 0) > 0;
+    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt, math: hasMath, mermaid, javascriptTabs: tabbed > 0 };
   }
 
   /**

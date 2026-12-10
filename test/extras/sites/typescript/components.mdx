@@ -1,0 +1,17 @@
+---
+title: In MDX
+---
+
+<Callout title="Inside a callout">
+
+```ts ts2js title="lib/sum.mts"
+export function sum(...values: number[]): number {
+  return values.reduce((total, value) => total + value, 0);
+}
+```
+
+</Callout>
+
+An included file:
+
+<include lang="ts" meta="ts2js">_parts/clamp.ts</include>
