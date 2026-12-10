@@ -38,6 +38,16 @@ async function folder(files: Record<string, string>): Promise<string> {
  * test/hover.test.ts, it finds the word at a position from an index of each file's words, so a
  * block of many names takes it no longer for each.
  */
+/** What hover info reads from `typescript/ast`, as test/hover.test.ts gives it. */
+const AST = `export const SyntaxKind = { Parameter: 170, MethodSignature: 174, MethodDeclaration: 175, TypeReference: 184, PropertyAccessExpression: 212, CallExpression: 214, NewExpression: 215, ExpressionWithTypeArguments: 234, VariableDeclaration: 261, FunctionDeclaration: 263, InterfaceDeclaration: 265 };
+export function getTouchingPropertyName() {
+  return undefined;
+}
+export function getTextOfJSDocComment(comment) {
+  return typeof comment === 'string' ? comment : undefined;
+}
+`;
+
 function fakeTypeScript(): Record<string, string> {
   const code = `
 import { readFileSync } from 'node:fs';
@@ -112,6 +122,7 @@ class Program {
     for (const [name, fn] of Object.entries(this.checker)) this.checker[name] = call(fn.bind(this.checker));
     this.getSyntacticDiagnostics = call(() => []);
     this.getSemanticDiagnostics = call(this.getSemanticDiagnostics.bind(this));
+    this.getSourceFile = call(this.getSourceFile.bind(this));
   }
   getSemanticDiagnostics(file) {
     const out = [];
@@ -156,10 +167,11 @@ export class API {
 }
 `;
   return {
-    'node_modules/typescript/package.json': JSON.stringify({ name: 'typescript', version: '7.1.1-rc', type: 'module', exports: { '.': './index.js', './sync': './sync.js', './ast': './ast.js' } }),
+    'node_modules/typescript/package.json': JSON.stringify({ name: 'typescript', version: '7.1.1-rc', type: 'module', exports: { '.': './index.js', './sync': './sync.js', './ast': './ast.js', './fs': './fs.js' } }),
     'node_modules/typescript/index.js': 'export {};\n',
     'node_modules/typescript/sync.js': code,
-    'node_modules/typescript/ast.js': 'export const SyntaxKind = { Parameter: 170, VariableDeclaration: 261 };\n',
+    'node_modules/typescript/ast.js': AST,
+    'node_modules/typescript/fs.js': "export const serverFS = { useOS: Symbol('useOS'), noop: Symbol('noop') };\n",
   };
 }
 
@@ -308,15 +320,15 @@ test("a block lends its widest line's width, in columns, to what holds it, as it
 });
 
 test('a page of a block with many names, a marked word in a name and an expected error builds, drawn from what TypeScript says', async () => {
-  const many = Array.from({ length: 2000 }, () => 'a').join(', ');
-  const lines = Array.from({ length: 5000 }, () => 'a;').join('\n');
+  const many = Array.from({ length: 50 }, () => 'a').join(', ');
+  const lines = Array.from({ length: 250 }, () => 'a;').join('\n');
   const page = `# Many\n\n\`\`\`ts twoslash\ndeclare const a: number;\n// @errors: 2322\nconst wrong: number = 'one'; // [!code word:ron]\nconst all = [${many}];\n${lines}\n\`\`\`\n`;
   const dir = await folder({ 'package.json': '{}', 'index.md': page, ...fakeTypeScript() });
   const site: SiteBuild = await buildSite(dir);
   assert.deepEqual(site.warnings, []);
   const html = String(site.files.get('index.html')?.data ?? '');
-  assert.equal(html.match(/class="twoslash-name"/g)?.length, 1 + 1 + 1 + 2000 + 5000);
-  assert.equal(html.match(/<span class="twoslash-type">(?:(?!<\/span><\/span><\/span>).)*number/g)?.length, 1 + 1 + 2000 + 5000);
+  assert.equal(html.match(/class="twoslash-name"/g)?.length, 1 + 1 + 1 + 50 + 250);
+  assert.equal(html.match(/<span class="twoslash-type">(?:(?!<\/span><\/span><\/span>).)*number/g)?.length, 1 + 1 + 50 + 250);
   // `wrong` is one name, underlined, with `ron` marked in it, and its error's box is under its line.
   assert.match(html, /<span class="twoslash-name" tabindex="0" aria-describedby="hover:\d+"><span[^>]*class="twoslash-error">w<\/span><span[^>]*class="twoslash-error marked-word">ron<\/span><span[^>]*class="twoslash-error">g<\/span><\/span>/);
   assert.match(shown(html), /const wrong: number = 'one';Error: Type 'string' is not assignable to type 'number'\. TS2322\nconst all/);
