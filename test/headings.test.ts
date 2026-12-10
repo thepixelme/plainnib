@@ -308,4 +308,19 @@ test('marks at the end of the page title are left out of the title', async () =>
   assert.equal(parsePage('intro.md', '# Getting started [#start]\n\nText.\n')?.title, 'Getting started');
   assert.equal(parsePage('intro.md', '# Notes [!toc] [#n]\n')?.title, 'Notes');
   assert.equal(parsePage('intro.md', '# [toc]\n')?.title, '[toc]');
+  assert.equal(parsePage('intro.md', '# Closed [#c] ##\n')?.title, 'Closed');
+  assert.equal(parsePage('intro.md', '# A [b] [c[d] [toc]\n')?.title, 'A [b] [c[d]');
+  assert.equal(parsePage('intro.md', '# Tight[toc]\n')?.title, 'Tight[toc]');
+});
+
+test('a long first heading is read for the title without slowing the build', async () => {
+  const { parsePage } = await import('../src/content/load.ts');
+  const headings = [`# a${' [#x]'.repeat(20_000)} z`, `# a${' '.repeat(50_000)}x`, `# a${' \t'.repeat(25_000)}x ##`];
+  for (const heading of headings) {
+    const started = performance.now();
+    const page = parsePage('intro.md', `${heading}\n\nText.\n`);
+    const ms = performance.now() - started;
+    assert.ok(ms < 100, `${JSON.stringify(heading.slice(0, 20))}… took ${Math.round(ms)} ms`);
+    assert.equal(page?.body, '\nText.\n');
+  }
 });

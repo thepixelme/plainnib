@@ -127,13 +127,19 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
         } else if (PAGE_FILE.test(entry.name)) {
           const page = parsePage(rel, await readFile(full, 'utf8'), pageOptions);
           if (!page) continue;
-          const clash = byPath.get(page.path);
+          // Addresses are compared without capitals: on a Mac or Windows, /Intro and /intro are one folder, so one page would replace the other.
+          const key = page.path.toLowerCase();
+          const clash = byPath.get(key);
           if (clash !== undefined) {
             // A page whose address isn't its file's has a `slug`, which may be the thing to change.
             const slugged = [clash, page].some((each) => each.path !== pathOfFile(each.file));
-            throw new Error(`${clash.file} and ${rel} would both be the page at /${page.path}. Rename one of them${slugged ? ', or change its "slug"' : ''}.`);
+            const where =
+              clash.path === page.path
+                ? `would both be the page at /${page.path}`
+                : `would be the pages at /${clash.path} and /${page.path}, which differ only in capitals, so on a Mac or Windows one would replace the other`;
+            throw new Error(`${clash.file} and ${rel} ${where}. Rename one of them${slugged ? ', or change its "slug"' : ''}.`);
           }
-          byPath.set(page.path, page);
+          byPath.set(key, page);
           content.pages.push(page);
         } else {
           content.assets.push(rel);
@@ -263,11 +269,11 @@ export function parsePage(file: string, source: string, options: PageOptions = {
 
   let title = data.title as string | undefined;
   if (title === undefined) {
-    const heading = /^(?:[ \t]*\r?\n)*[ \t]{0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/.exec(text);
-    if (heading?.[1]) {
+    const heading = firstHeading(text);
+    if (heading) {
       // Marks for headings, such as `[#intro]` or `[!toc]`, mean nothing on the page's title.
-      title = heading[1].replace(/(?:[ \t]+\[(?:#[^\]\s]*|!?toc)\])+$/, '').trim() || heading[1].trim();
-      text = text.slice(heading[0].length);
+      title = withoutMarks(heading.words).trim() || heading.words.trim();
+      text = text.slice(heading.length);
     }
   }
 
@@ -333,6 +339,62 @@ export function parsePage(file: string, source: string, options: PageOptions = {
 }
 
 const lineAt = (line: number | undefined) => (line === undefined ? '' : `:${line}`);
+
+/*
+ * The page's title from its first heading. The heading's words and the marks at their end are read
+ * by hand, from the ends of the line, rather than with patterns, which tried each place in a long
+ * line again from every place before it: a 200 KB heading took seconds.
+ */
+
+const isBlank = (char: string | undefined) => char === ' ' || char === '\t';
+/** Blank lines, then a `#` with up to three spaces before it and a space or tab after it. */
+const HEADING_START = /^(?:[ \t]*\r?\n)*[ \t]{0,3}#(?=[ \t])/;
+/** What ends a line. A heading's line must end with `\n`, `\r\n` or the end of the file. */
+const LINE_END = /[\n\r\u2028\u2029]/g;
+
+/**
+ * A `#` heading starting the page, after any blank lines: its words, without the spaces around
+ * them and the `#`s that can close the line, and the length of the text up to the next line.
+ */
+function firstHeading(text: string): { words: string; length: number } | undefined {
+  const start = HEADING_START.exec(text);
+  if (!start) return undefined;
+  const from = start[0].length;
+  LINE_END.lastIndex = from;
+  const lineEnd = LINE_END.exec(text)?.index ?? text.length;
+  const ending = lineEnd === text.length ? '' : text[lineEnd] === '\n' ? '\n' : text.startsWith('\r\n', lineEnd) ? '\r\n' : undefined;
+  if (ending === undefined) return undefined;
+  const line = text.slice(from, lineEnd);
+  let first = 0;
+  while (isBlank(line[first])) first++;
+  const length = lineEnd + ending.length;
+  // Only spaces after the `#` make an empty title, when there are at least two of them.
+  if (first === line.length) return first > 1 ? { words: '', length } : undefined;
+  let last = line.length;
+  while (isBlank(line[last - 1])) last--;
+  // `## Title ##`: the closing `#`s need a space or tab before them.
+  let hashes = last;
+  while (hashes > first && line[hashes - 1] === '#') hashes--;
+  let closing = hashes;
+  while (closing > first && isBlank(line[closing - 1])) closing--;
+  if (hashes < last && closing < hashes) last = closing;
+  return { words: line.slice(first, last), length };
+}
+
+/** A title without the marks for headings at its end, such as ` [#intro]`, ` [toc]` or ` [!toc]`, each after a space or tab. */
+function withoutMarks(title: string): string {
+  let end = title.length;
+  while (title[end - 1] === ']') {
+    // A mark holds no `]` and no spaces, and its `[` comes after a space or tab.
+    let open = end - 1;
+    while (open > 0 && !/[\]\s]/.test(title[open - 1] ?? '')) open--;
+    const mark = title.slice(open + 1, end - 1);
+    if (title[open] !== '[' || !isBlank(title[open - 1]) || !(mark.startsWith('#') || mark === 'toc' || mark === '!toc')) break;
+    end = open;
+    while (isBlank(title[end - 1])) end--;
+  }
+  return title.slice(0, end);
+}
 
 /**
  * Finds where things are written in a file's frontmatter, for messages: the line of the file

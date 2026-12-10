@@ -327,6 +327,61 @@ test('includes nest at most 10 deep', async () => {
   assert.match(fileOf(build, 'page.md'), /Level 1\.\n\nLevel 2\.[^]*Level 10\.\n$/);
 });
 
+test('a page has at most 1000 includes in all, counting repeats, and the build stops before the page grows', async () => {
+  // 10 includes of a file that includes another 99 times: 1000 in all.
+  const files: Record<string, string> = {
+    'page.md': `${FRONT}${'<include>./_b.md</include>\n\n'.repeat(10)}`,
+    '_b.md': '<include>./_leaf.md</include>\n\n'.repeat(99),
+    '_leaf.md': 'Leaf.\n',
+  };
+  const build = await buildSite(await site(files));
+  assert.deepEqual(build.warnings, []);
+  assert.equal(fileOf(build, 'page.md').match(/Leaf\./g)?.length, 990);
+  // One more stops the build, at the include past the limit.
+  files['page.md'] += '<include>./_leaf.md</include>\n';
+  await assert.rejects(buildSite(await site(files)), {
+    message: 'page.md:25: <include>./_leaf.md</include> would give page.md more than 1000 includes, counting each time a file is included, through other files too. A page can have at most 1000.',
+  });
+  // Files that each include the next 8 times would make 8^6 copies of the last; the build stops at once.
+  const fanout: Record<string, string> = { 'page.md': `${FRONT}<include>./_1.md</include>\n`, '_7.md': 'Leaf.\n' };
+  for (let i = 1; i <= 6; i++) fanout[`_${i}.md`] = `## Level ${i}\n\n${`<include>./_${i + 1}.md</include>\n\n`.repeat(8)}`;
+  const started = performance.now();
+  await assert.rejects(buildSite(await site(fanout)), /^Error: _5\.md:\d+: <include>\.\/_6\.md<\/include> would give page\.md more than 1000 includes/);
+  const ms = performance.now() - started;
+  assert.ok(ms < 5000, `stopping the build took ${Math.round(ms)} ms`);
+});
+
+test('a page includes at most 5 MB of text in all, counting a file again each time', async () => {
+  const big = `${'x'.repeat(99)}\n`.repeat(10_000); // 1,000,000 bytes, under the 1 MB a file can be
+  const dir = await site({ 'page.md': `${FRONT}${'<include>./_big.txt</include>\n\n'.repeat(6)}`, '_big.txt': big });
+  await assert.rejects(buildSite(dir), {
+    message:
+      'page.md:15: <include>./_big.txt</include> would give page.md more than 5 MB of included text, counting a file again each time it is included. ' +
+      'A page can include at most 5 MB in all.',
+  });
+  // Five times is fine.
+  await writeFile(join(dir, 'page.md'), `${FRONT}${'<include>./_big.txt</include>\n\n'.repeat(5)}`);
+  const build = await buildSite(dir);
+  assert.deepEqual(build.warnings, []);
+});
+
+test('a [toc] heading that ends an included section is left out of the Markdown copy', async () => {
+  const { build, pages } = await buildWith(
+    await site({
+      'page.md': `${FRONT}<include>./_b.md#sec</include>\n\nAfter.\n`,
+      'only.md': `${FRONT}<include>./_b.md#only</include>\n\nAfter.\n`,
+      '_b.md': '## Sec\n\ntext\n\n### Hidden [toc]\n\n## Next\n\nmore\n\n## Only [toc]\n\n## Last\n',
+    }),
+  );
+  assert.deepEqual(build.warnings, []);
+  assert.equal(fileOf(build, 'page.md'), '# Page\n\n## Sec\n\ntext\n\nAfter.\n');
+  assert.deepEqual(toc(pages.get('page.md')), ['2:sec:Sec', '3:hidden:Hidden']);
+  // A section that is only its heading, shown only in the table of contents, leaves nothing in the copy.
+  assert.equal(fileOf(build, 'only.md'), '# Page\n\nAfter.\n');
+  assert.deepEqual(toc(pages.get('only.md')), ['2:only:Only']);
+  assert.doesNotMatch(fileOf(build, 'llms-full.txt'), /\[toc\]/);
+});
+
 test('paths outside the folder, through . names or node_modules, and from / are refused, naming the file and line', async () => {
   const dir = await site({
     'page.md': [

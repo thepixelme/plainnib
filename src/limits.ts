@@ -1,14 +1,22 @@
 /*
  * Limits on what a page shows from a data file, such as an OpenAPI file or a tool list, so that a
  * broken or hostile file can't stop a build or swell its pages: how deeply nested a value or a
- * schema is followed, how long a printed example may be, and how large and how deeply nested the
- * files a page includes may be.
+ * schema is followed, how long a printed example may be, how large and how deeply nested the
+ * files a page includes may be, and how much a page can include in all.
  */
 
 /** The largest file a page can include, in bytes. */
 export const MAX_INCLUDE_BYTES = 1024 * 1024;
 /** How deeply includes can nest: a page including a file that includes another counts 2. */
 export const MAX_INCLUDE_DEPTH = 10;
+/**
+ * How many includes one page can have in all, counting each time a file is included, through
+ * other files too. Without it, a few files that each include the next several times could make a
+ * page of millions of copies.
+ */
+export const MAX_INCLUDES = 1000;
+/** How much text, in bytes, one page can include in all, counting a file again each time it is included. */
+export const MAX_INCLUDED_BYTES = 5 * 1024 * 1024;
 
 /** How many levels deep a value or a schema from a file is followed. Real files stay far below it. */
 export const MAX_NESTING = 64;

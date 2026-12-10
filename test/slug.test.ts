@@ -163,3 +163,17 @@ test('two pages at one address still stop the build, naming both files', async (
   const plain = await siteOf({ 'guide.md': '# A\n', 'guide/index.md': '# B\n' });
   await assert.rejects(loadContent(plain), /^Error: guide\/index\.md and guide\.md would both be the page at \/guide\. Rename one of them\.$/);
 });
+
+test('two addresses that differ only in capitals stop the build, as a Mac or Windows keeps them in one folder', async () => {
+  const bySlug = await siteOf({ 'a.md': '---\nslug: Intro\n---\n# First\n', 'intro.md': '# Second\n' });
+  await assert.rejects(loadContent(bySlug), {
+    message:
+      'a.md and intro.md would be the pages at /Intro and /intro, which differ only in capitals, so on a Mac or Windows one would replace the other. ' +
+      'Rename one of them, or change its "slug".',
+  });
+  // By file name too: these two names differ on any disk, and so would Intro.md and intro.md on one that tells capitals apart.
+  const byName = await siteOf({ 'Guide.md': '# A\n', 'guide/index.mdx': '# B\n' });
+  await assert.rejects(loadContent(byName), {
+    message: 'Guide.md and guide/index.mdx would be the pages at /Guide and /guide, which differ only in capitals, so on a Mac or Windows one would replace the other. Rename one of them.',
+  });
+});
