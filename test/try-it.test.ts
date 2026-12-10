@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 // The browser script is plain JavaScript with JSDoc types, checked on its own by `npm run check`.
 import * as tryIt from '../assets/try-it.js';
 import { loadOpenApi } from '../src/openapi/load.ts';
 import type { ApiModel } from '../src/openapi/model.ts';
+import { samples } from '../src/openapi/samples.ts';
 import { tryItData, type TryItOperation, type TryItParameter } from '../src/openapi/try-it.ts';
 import { DataFiles } from '../src/schema/files.ts';
 
@@ -180,6 +183,45 @@ test('query parameters follow their style: form, spaceDelimited, pipeDelimited a
   assert.equal(one({ type: 'string' }, ''), '', 'an empty value is not sent');
   assert.match(problem(buildRequest(operation({ parameters: [parameter('q', 'query', { type: 'object' })] }), { parameters: { query: { q: '{bad' } } })).problem, /“q” as a JSON object/);
   assert.match(problem(buildRequest(operation({ parameters: [parameter('q', 'query', { type: 'array' })] }), { parameters: { query: { q: '[bad' } } })).problem, /“q” as values separated by commas/);
+});
+
+test('the samples and the panel write every query style the same way', async () => {
+  const values: [string, unknown, Record<string, unknown>][] = [
+    ['a list', ['x', 'y z'], { type: 'array', items: { type: 'string' } }],
+    ['an object', { R: 100, G: '2 0' }, { type: 'object' }],
+    ['a value', 'a b', { type: 'string' }],
+  ];
+  const parameters: Record<string, unknown>[] = [];
+  for (const style of ['form', 'spaceDelimited', 'pipeDelimited', 'deepObject']) {
+    for (const explode of [true, false]) {
+      for (const [, example, schema] of values) parameters.push({ name: 'q', in: 'query', required: true, style, explode, schema, example });
+    }
+  }
+  parameters.push(
+    { name: 'q', in: 'query', required: true, style: 'deepObject', explode: true, schema: { type: 'object' }, example: { a: { b: 'c' }, d: ['e', 'f'] } },
+    { name: 'q', in: 'query', required: true, allowReserved: true, schema: { type: 'string' }, example: 'a/b:c?d&e[f]' },
+    { name: 'q', in: 'query', required: true, allowReserved: true, explode: false, schema: { type: 'array', items: { type: 'string' } }, example: ['a/b', 'c:d'] },
+    { name: 'q', in: 'query', required: true, allowReserved: true, content: { 'application/json': { schema: { type: 'object' }, example: { a: '/b' } } } },
+    { name: 'q', in: 'query', required: true, content: { 'application/json': { schema: { type: 'object' }, example: { a: 1 } } } },
+  );
+  const paths = Object.fromEntries(parameters.map((parameter, i) => [`/p${i}`, { get: { parameters: [parameter], responses: { '200': { description: 'OK' } } } }]));
+  const dir = await mkdtemp(join(tmpdir(), 'plainnib-styles-'));
+  try {
+    await writeFile(join(dir, 'api.json'), JSON.stringify({ openapi: '3.1.0', info: { title: 'T', version: '1' }, servers: [{ url: 'https://api.example.com' }], paths }));
+    const model = loadOpenApi('api.json', new DataFiles(dir), () => {});
+    for (const [i, operation] of model.operations.entries()) {
+      const sample = /^curl (?:--globoff )?'([^']*)'/.exec(samples(operation, model).curl)?.[1] ?? '';
+      const data = tryItData(operation, model);
+      assert.ok(data);
+      const [read] = data.parameters;
+      assert.ok(read);
+      const typed = startText(read.example, read.type, read.mediaType !== undefined);
+      const panel = built(buildRequest(data, { parameters: { query: { q: typed } } })).url;
+      assert.equal(new URL(sample).search, new URL(panel).search, `${JSON.stringify(parameters[i])}\nsample: ${sample}\npanel:  ${panel}`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('the shop file: every query style together, required ones checked, cookies never sent', () => {
@@ -400,6 +442,9 @@ test('the script keeps nothing: no storage, no page address, no logging, no HTML
     assert.ok(!source.includes(word), `the panel's script doesn't use ${word}`);
   }
   assert.match(source, /credentials: 'omit'/);
+  // A redirect isn't followed, so sign-in values only ever go to the server chosen; the reader is told why.
+  assert.equal(built(buildRequest(operation())).init.redirect, 'manual');
+  assert.match(source, /if \(response\.type === 'opaqueredirect'\) \{\n\s+say\(\["The API answered with a redirect to another address\. The panel doesn't follow redirects, so sign-in values only ever go to the server chosen\. ", \.\.\.curlHint\(curl\)\], 'problem'\);/);
   assert.match(source, /method: 'dialog'/, 'the form itself can never go anywhere');
   assert.doesNotMatch(source, /\bname: next\(\)|'name',/, 'no field has a name, so a submitted form carries nothing');
 });

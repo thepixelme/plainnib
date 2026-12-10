@@ -1,4 +1,6 @@
 import type { SiteConfig, SiteUrls } from '../config.ts';
+import type { MdNode } from '../markdown/nodes.ts';
+import { words, writeMarkdown } from '../markdown/render.ts';
 
 export interface LlmsPage {
   title: string;
@@ -23,7 +25,14 @@ export interface LlmsSection {
   file: string;
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+/*
+ * Titles and descriptions are written as Markdown text, with any markup in them escaped, as the
+ * pages' Markdown copies write them: a title can't make a link, a heading or HTML of its own.
+ */
+const heading = (depth: number, text: string) => writeMarkdown({ type: 'heading', depth, children: [words(text)] });
+const quote = (text: string) => writeMarkdown({ type: 'blockquote', children: [{ type: 'paragraph', children: [words(text)] }] });
+const line = (...children: MdNode[]) => writeMarkdown({ type: 'paragraph', children });
+const link = (url: string, text: string): MdNode => ({ type: 'link', url, children: [words(text)] });
 
 /** The sections of a site, in the order their pages come, each with the path of its own `llms-full.txt`. */
 export function llmsSections(pages: LlmsPage[]): LlmsSection[] {
@@ -41,8 +50,8 @@ export function llmsSections(pages: LlmsPage[]): LlmsSection[] {
  * Each section starts with a link to its own `llms-full.txt`.
  */
 export function buildLlmsTxt(config: SiteConfig, urls: SiteUrls, pages: LlmsPage[]): string {
-  const lines = [`# ${oneLine(config.title)}`, ''];
-  if (config.description) lines.push(`> ${oneLine(config.description)}`, '');
+  const lines = [heading(1, config.title), ''];
+  if (config.description) lines.push(quote(config.description), '');
   const groups = new Map<string, LlmsPage[]>();
   for (const page of pages) groups.set(page.sectionName, [...(groups.get(page.sectionName) ?? []), page]);
   const files = new Map(llmsSections(pages).map((section) => [section.name, section]));
@@ -51,13 +60,12 @@ export function buildLlmsTxt(config: SiteConfig, urls: SiteUrls, pages: LlmsPage
   for (const name of order) {
     const list = groups.get(name) ?? [];
     const section = files.get(name);
-    lines.push(`## ${oneLine(section?.title ?? '') || 'Docs'}`, '');
+    lines.push(heading(2, section?.title.trim() || 'Docs'), '');
     if (section) {
-      lines.push(`- [${oneLine(section.title)}, every page in one file](${urls.absolute(section.file)}): the whole section as Markdown`);
+      lines.push(`- ${line(link(urls.absolute(section.file), `${section.title}, every page in one file`), words(': the whole section as Markdown'))}`);
     }
     for (const page of list) {
-      const description = page.description ? `: ${oneLine(page.description)}` : '';
-      lines.push(`- [${oneLine(page.title)}](${page.markdownUrl})${description}`);
+      lines.push(`- ${line(link(page.markdownUrl, page.title), ...(page.description ? [words(`: ${page.description}`)] : []))}`);
     }
     lines.push('');
   }
@@ -67,11 +75,11 @@ export function buildLlmsTxt(config: SiteConfig, urls: SiteUrls, pages: LlmsPage
 /** `/llms-full.txt`: every page's Markdown in one file, in sidebar order. With `section`, only that section's pages. */
 export function buildLlmsFull(config: SiteConfig, urls: SiteUrls, pages: LlmsPage[], section?: LlmsSection): string {
   const chosen = section ? pages.filter((page) => page.sectionName === section.name) : pages;
-  const intro = [`# ${oneLine(config.title)}${section ? `: ${oneLine(section.title)}` : ''}`, ''];
-  if (config.description) intro.push(`> ${oneLine(config.description)}`, '');
+  const intro = [heading(1, section ? `${config.title}: ${section.title}` : config.title), ''];
+  if (config.description) intro.push(quote(config.description), '');
   intro.push(
     section
-      ? `Every page of the "${oneLine(section.title)}" section of ${urls.absolutePage('')}, one after another.`
+      ? `Every page of the "${line(words(section.title))}" section of ${urls.absolutePage('')}, one after another.`
       : `Every page of ${urls.absolutePage('')}, one after another.`,
     '',
   );

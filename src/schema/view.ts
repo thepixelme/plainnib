@@ -1,3 +1,4 @@
+import { cutNote, MAX_NESTING, plain, printed, type Cut } from '../limits.ts';
 import { el, inlineCode, paragraph, strong, text, type MdNode, type Position } from '../markdown/nodes.ts';
 import { markdownBlocks } from '../markdown/snippet.ts';
 import type { DataFiles } from './files.ts';
@@ -38,6 +39,12 @@ export interface SchemaViewOptions {
    * `$ref` back to it links to the top instead of showing it again.
    */
   pointer?: string;
+  /**
+   * Which way the value goes, for an API's bodies: a request leaves out the properties marked
+   * `readOnly`, which only the API sends, and a response those marked `writeOnly`. Without it, every
+   * property is shown, with its tag.
+   */
+  direction?: 'request' | 'response';
 }
 
 /** What one field of the view shows, apart from its description and what's inside it. */
@@ -82,6 +89,9 @@ interface State {
   count: number;
   /** While above 0, broken refs aren't reported: they are reported where their field is built. */
   quiet: number;
+  direction?: 'request' | 'response';
+  /** How many times an `allOf` was nested too deeply to follow. */
+  tooDeep: number;
 }
 
 /** Past this many fields, or this deep, the view stops opening things up, so a huge schema still makes a usable page. */
@@ -91,7 +101,8 @@ const MAX_HOPS = 32;
 
 /** Builds the view of a schema, as a node to put in a page's Markdown tree before the page is rendered. */
 export function schemaView(schema: unknown, context: SchemaContext, options: SchemaViewOptions = {}): MdNode {
-  const state: State = { context, open: new Map(), origins: new WeakMap(), warned: new Set(), anchors: 0, count: 0, quiet: 0 };
+  const state: State = { context, open: new Map(), origins: new WeakMap(), warned: new Set(), anchors: 0, count: 0, quiet: 0, tooDeep: 0 };
+  if (options.direction) state.direction = options.direction;
   const own = options.pointer === undefined
     ? undefined
     : { key: `${context.source.file}#${options.pointer}`, name: options.pointer.split('/').at(-1)?.replaceAll('~1', '/').replaceAll('~0', '~') || undefined };
@@ -104,7 +115,7 @@ export function schemaView(schema: unknown, context: SchemaContext, options: Sch
  * For a type shown on its own, such as a parameter's in a table. Broken `$ref`s read as `unknown`, quietly.
  */
 export function schemaTypeLabel(schema: unknown, context: SchemaContext): string {
-  const state: State = { context, open: new Map(), origins: new WeakMap(), warned: new Set(), anchors: 0, count: 0, quiet: 1 };
+  const state: State = { context, open: new Map(), origins: new WeakMap(), warned: new Set(), anchors: 0, count: 0, quiet: 1, tooDeep: 0 };
   return shallowLabel(schema, context.source, state, 0);
 }
 
@@ -176,9 +187,11 @@ function buildField(input: unknown, from: SchemaSource, base: Partial<SchemaFiel
     if (earlier && earlier !== facts) return refersBack(shown, earlier, { schema, name: name ?? 'object' }, state);
     open(schema);
     const named: string[] = [];
+    const tooDeep = state.tooDeep;
     const merged = mergeAllOf(schema, source, state, new Set(), named);
     // `allOf: [{ $ref }]` beside a description is how OpenAPI 3.0 describes a $ref, so it keeps the ref's name.
     describe(shown, merged, source, name ?? (named.length === 1 ? named[0] : undefined), state);
+    if (state.tooDeep > tooDeep) shown.text.push(paragraph([text('Not shown here: this schema is nested too deeply to show in full.')]));
     if (depth >= MAX_DEPTH || state.count > MAX_FIELDS) {
       if (hasInside(merged)) shown.text.push(paragraph([text('Not shown here: this schema is too large to show in full.')]));
       return shown;
@@ -208,19 +221,20 @@ function describe(shown: Shown, schema: Record<string, unknown>, source: SchemaS
   if (schema.writeOnly === true) facts.writeOnly = true;
   if (schema.deprecated === true) facts.deprecated = true;
   if (typeof schema.description === 'string' && schema.description.trim() !== '') {
-    shown.text = markdownBlocks(schema.description, { untrusted: true, position: state.context.position });
+    const tooDeep = () => warnOnce(state, source, 'a description is nested too deeply to show as Markdown, so it is shown as text');
+    shown.text = markdownBlocks(schema.description, { untrusted: true, position: state.context.position, tooDeep });
   }
   const details = shown.details;
   if (Array.isArray(schema.enum) && schema.enum.length > 0) {
-    details.push({ label: 'Allowed values', nodes: joined(schema.enum.map((value) => inlineCode(json(value)))) });
+    details.push({ label: 'Allowed values', nodes: joined(schema.enum.map((value) => inlineCode(json(plain(value))))) });
   }
-  if (Object.hasOwn(schema, 'const')) details.push(valueDetail('Value', schema.const, state));
-  if (Object.hasOwn(schema, 'default')) details.push(valueDetail('Default', schema.default, state));
+  if (Object.hasOwn(schema, 'const')) details.push(valueDetail('Value', schema.const, source, state));
+  if (Object.hasOwn(schema, 'default')) details.push(valueDetail('Default', schema.default, source, state));
   const examples = [...(Array.isArray(schema.examples) ? schema.examples : []), ...(Object.hasOwn(schema, 'example') ? [schema.example] : [])];
-  if (examples.length > 0 && examples.every((example) => isShort(json(example)))) {
-    details.push({ label: examples.length > 1 ? 'Examples' : 'Example', nodes: joined(examples.map((example) => inlineCode(json(example)))) });
+  if (examples.length > 0 && examples.every((example) => isShort(json(plain(example))))) {
+    details.push({ label: examples.length > 1 ? 'Examples' : 'Example', nodes: joined(examples.map((example) => inlineCode(json(plain(example))))) });
   } else {
-    for (const example of examples) details.push(valueDetail('Example', example, state));
+    for (const example of examples) details.push(valueDetail('Example', example, source, state));
   }
   const limits = limitsOf(schema);
   if (limits.length > 0) details.push({ label: 'Limits', nodes: limits.flatMap((limit, i) => (i > 0 ? [text(', '), ...limit] : limit)) });
@@ -232,7 +246,12 @@ function addInside(shown: Shown, schema: Record<string, unknown>, source: Schema
   const child = (sub: unknown, base: Partial<SchemaFieldFacts>) => buildField(sub, source, base, state, depth + 1);
   const required = new Set(Array.isArray(schema.required) ? schema.required.filter((key) => typeof key === 'string') : []);
   if (isObject(schema.properties)) {
-    for (const [name, sub] of Object.entries(schema.properties)) shown.fields.push(child(sub, { name, required: required.has(name) }));
+    for (const [name, sub] of Object.entries(schema.properties)) {
+      const field = child(sub, { name, required: required.has(name) });
+      // A request body doesn't hold what only the API sends, and an answer doesn't hold what only the caller sends.
+      if (state.direction === 'request' ? field.facts.readOnly : state.direction === 'response' && field.facts.writeOnly) continue;
+      shown.fields.push(field);
+    }
   }
   if (isObject(schema.additionalProperties)) shown.fields.push(child(schema.additionalProperties, { label: 'Any other key' }));
 
@@ -305,8 +324,15 @@ function mergeAllOf(
   state: State,
   seen = new Set<unknown>(),
   named: string[] = [],
+  depth = 0,
 ): Record<string, unknown> {
   if (!Array.isArray(schema.allOf)) return schema;
+  if (depth >= MAX_NESTING) {
+    state.tooDeep += 1;
+    warnOnce(state, source, `a schema's allOf is nested more than ${MAX_NESTING} levels deep, so what is deeper is left out`);
+    const { allOf: _, ...own } = schema;
+    return own;
+  }
   seen.add(schema);
   const parts: { schema: Record<string, unknown>; source: SchemaSource }[] = [];
   for (const member of schema.allOf) {
@@ -330,7 +356,7 @@ function mergeAllOf(
       part = withSiblings(target, part, partSource, state);
       partSource = target.source;
     }
-    if (isObject(part) && !seen.has(part)) parts.push({ schema: mergeAllOf(part, partSource, state, seen), source: partSource });
+    if (isObject(part) && !seen.has(part)) parts.push({ schema: mergeAllOf(part, partSource, state, seen, [], depth + 1), source: partSource });
   }
   const { allOf: _, ...own } = schema;
   parts.push({ schema: own, source });
@@ -457,9 +483,9 @@ const unique = <T>(values: T[]): T[] => [...new Set(values)];
 // ---- Details -----------------------------------------------------------------------------------
 
 /** A value as JSON. A value JSON can't hold (YAML can make one that holds itself) is shown in words. */
-function json(value: unknown, space?: number): string {
+function json(value: unknown): string {
   try {
-    return JSON.stringify(value, null, space) ?? String(value);
+    return JSON.stringify(value) ?? String(value);
   } catch {
     return String(value);
   }
@@ -467,15 +493,23 @@ function json(value: unknown, space?: number): string {
 
 const isShort = (value: string) => value.length <= 60 && !value.includes('\n');
 
-/** A default, constant or example: short ones as code in the line, longer ones as a JSON block. */
-function valueDetail(label: string, value: unknown, state: State): { label: string; nodes: MdNode[] } {
-  const short = json(value);
+/**
+ * A default, constant or example: short ones as code in the line, longer ones as a JSON block,
+ * cut short with a note under it when it is nested too deeply or is too long.
+ */
+function valueDetail(label: 'Value' | 'Default' | 'Example', value: unknown, source: SchemaSource, state: State): { label: string; nodes: MdNode[] } {
+  const short = json(plain(value));
   if (isShort(short)) return { label, nodes: [inlineCode(short)] };
-  const code = json(value, 2);
-  return {
-    label,
-    nodes: [{ type: 'code', lang: 'json', meta: null, value: code, position: state.context.position, data: { code: { lang: 'json', code, lines: [] } } }],
-  };
+  const cut: Cut = {};
+  const code = printed(value, cut);
+  const nodes: MdNode[] = [{ type: 'code', lang: 'json', meta: null, value: code, position: state.context.position, data: { code: { lang: 'json', code, lines: [] } } }];
+  if (cut.deep) {
+    const what = label === 'Example' ? 'an example' : label === 'Default' ? 'a default' : 'a value';
+    warnOnce(state, source, `${what} is nested more than ${MAX_NESTING} levels deep, so it is cut short there`);
+  }
+  const note = cutNote(cut);
+  if (note) nodes.push(paragraph([text(note)]));
+  return { label, nodes };
 }
 
 /** The limits on a value, such as "at least 1" and "matches `^[a-z]+$`", each one's nodes. */
@@ -521,6 +555,15 @@ function report(state: State, source: SchemaSource, ref: string, problem: string
   const line = refLine(state.context.files, source.file, ref);
   const shownAt = state.context.shownAt ? ` (shown at ${state.context.shownAt})` : '';
   state.context.warn(`${source.file}${line ? `:${line}` : ''}: the $ref "${ref}" ${problem}${shownAt}.`);
+}
+
+/** Warns once per view of a problem with what a file holds, naming the file. */
+function warnOnce(state: State, source: SchemaSource, problem: string): void {
+  if (state.quiet > 0) return;
+  const id = `${source.file}: ${problem}`;
+  if (state.warned.has(id)) return;
+  state.warned.add(id);
+  state.context.warn(`${id}${state.context.shownAt ? ` (shown at ${state.context.shownAt})` : ''}.`);
 }
 
 function notSchema(state: State, source: SchemaSource, name: string | undefined, value: unknown): void {

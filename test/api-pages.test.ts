@@ -395,6 +395,49 @@ test('<APIOperation> shows one operation by operationId or method and path, and 
   assert.ok(outside.warnings.some((warning) => warning.startsWith('page.mdx:3:1: <APIOperation> can\'t be shown.')));
 });
 
+test('a request leaves out what only the API sends (readOnly), and a response what only the reader sends (writeOnly)', async () => {
+  const user = {
+    type: 'object',
+    required: ['id', 'name', 'password'],
+    properties: {
+      id: { type: 'string', readOnly: true },
+      name: { type: 'string' },
+      password: { type: 'string', writeOnly: true },
+      profile: { type: 'object', properties: { created: { type: 'string', readOnly: true }, bio: { type: 'string' } } },
+    },
+  };
+  const body = (form = false) => ({ content: { [form ? 'application/x-www-form-urlencoded' : 'application/json']: { schema: { $ref: '#/components/schemas/User' } } } });
+  const spec = {
+    openapi: '3.1.0',
+    info: { title: 'Users', version: '1' },
+    servers: [{ url: 'https://api.example.com' }],
+    paths: {
+      '/users': {
+        post: { operationId: 'createUser', tags: ['create'], requestBody: { required: true, ...body() }, responses: { '201': { description: 'Made', ...body() } } },
+        put: { operationId: 'putUser', tags: ['form'], requestBody: body(true), responses: { '204': { description: 'Done' } } },
+      },
+    },
+    components: { schemas: { User: user } },
+  };
+  const site = await build({ 'api/users.json': json(spec) }, [{ file: 'api/users.json', folder: 'users' }]);
+  assert.deepEqual(site.warnings, []);
+  const page = text(site, 'users/create/index.html');
+  const copy = text(site, 'users/create.md');
+  const [request = '', response = ''] = copy.split('### Responses');
+  for (const field of ['name', 'password', 'profile', 'bio']) assert.match(request.split('### Sample request')[0]!, new RegExp(`- \`${field}\``));
+  assert.doesNotMatch(request, /`id`|`created`|"id"|"created"/, 'the request body and its sample leave out readOnly fields');
+  for (const field of ['id', 'name', 'profile', 'created', 'bio']) assert.match(response, new RegExp(`- \`${field}\``));
+  assert.doesNotMatch(response.split('### Sample request')[0]!, /`password`/, 'the response leaves out writeOnly fields');
+  assert.match(page.split('>Responses<')[0]!, /password/);
+  assert.doesNotMatch(page.split('>Responses<')[0]!, />id<|>created</);
+  assert.doesNotMatch(page.split('>Responses<')[1]!.split('>Sample request<')[0]!, /password/);
+  // The "Try it" panel starts from the same body, and its form fields are the same.
+  const panel = (html: string) => JSON.parse(/<script type="application\/json" class="try-it-data">([^]*?)<\/script>/.exec(html)?.[1] ?? '{}').body.content[0];
+  assert.deepEqual(JSON.parse(panel(page).example), { name: 'string', password: 'string', profile: { bio: 'string' } });
+  assert.deepEqual(panel(text(site, 'users/form/index.html')).fields.map((field: { name: string }) => field.name), ['name', 'password', 'profile']);
+  assert.doesNotMatch(text(site, 'users/form.md'), /`id`|id=/);
+});
+
 // ---- Hostile files --------------------------------------------------------------------------------
 
 const HOSTILE = lines(

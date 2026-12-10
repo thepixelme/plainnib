@@ -132,7 +132,8 @@ export function typeTableMarkdown(node: MdNode, convert: (nodes: MdNode[]) => Md
   return [{ type: 'table', children: rows }];
 }
 
-const oneLine = (value: string) => value.replace(/\s*\n\s*/g, ' ');
+/** Each run of spaces with a line break in it becomes one space. Runs are found whole, so a long one is quick. */
+const oneLine = (value: string) => value.replace(/\s+/g, (run) => (run.includes('\n') ? ' ' : run));
 
 /** Blocks as one line of inline nodes for a table cell, with `<br>` between blocks and list items. */
 function inline(blocks: MdNode[]): MdNode[] {

@@ -11,7 +11,7 @@ import { docsMcpServerFactory } from '../mcp/server.ts';
 import { openSource } from '../mcp/source.ts';
 import { startDev } from '../server/dev.ts';
 import { startServe } from '../server/serve.ts';
-import { VERSION } from '../util.ts';
+import { VERSION, withoutControls } from '../util.ts';
 
 const HELP = `plainnib ${VERSION}: turn a folder of Markdown into a docs website.
 
@@ -176,9 +176,10 @@ async function main(argv: string[]): Promise<number> {
   }
 }
 
+// Warnings and errors can quote a file or a server, so control characters are taken out before they reach the terminal.
 function report(build: SiteBuild): void {
-  for (const warning of build.warnings) console.warn(`warning: ${warning}`);
-  for (const note of build.notes) console.log(`note: ${note}`);
+  for (const warning of build.warnings) console.warn(`warning: ${withoutControls(warning)}`);
+  for (const note of build.notes) console.log(`note: ${withoutControls(note)}`);
 }
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -207,7 +208,7 @@ main(process.argv.slice(2)).then(
     process.exitCode = code;
   },
   (error: Error) => {
-    console.error(`error: ${error.message}`);
+    console.error(`error: ${withoutControls(error.message)}`);
     process.exitCode = 1;
   },
 );

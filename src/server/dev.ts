@@ -4,7 +4,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { buildSite, type SiteBuild } from '../build.ts';
 import { MarkdownRenderer } from '../markdown/render.ts';
-import { ASSETS_DIR, esc } from '../util.ts';
+import { ASSETS_DIR, esc, withoutControls } from '../util.ts';
 import { listen, serveStatic, type FileSource } from './static.ts';
 
 export interface DevOptions {
@@ -32,11 +32,11 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
     try {
       build = await buildSite(root, { dev: true, renderer });
       error = undefined;
-      for (const warning of build.warnings) log(`warning: ${warning}`);
+      for (const warning of build.warnings) log(`warning: ${withoutControls(warning)}`);
       log(`Built ${build.pages.length} pages in ${Math.round(performance.now() - started)} ms`);
     } catch (caught) {
       error = caught as Error;
-      log(`error: ${error.message}`);
+      log(`error: ${withoutControls(error.message)}`);
     }
   };
   await rebuild();

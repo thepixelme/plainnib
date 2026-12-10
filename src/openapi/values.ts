@@ -1,3 +1,4 @@
+import { MAX_NESTING, plain } from '../limits.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { isObject, resolveRef, type SchemaSource } from '../schema/resolve.ts';
 import type { ApiExample, ApiSchema } from './model.ts';
@@ -20,8 +21,6 @@ const MAX_HOPS = 32;
 /** How deep a made-up value goes, and how many values it may hold, so a huge schema still gives a short sample. */
 const MAX_DEPTH = 8;
 const MAX_VALUES = 300;
-/** How many values a copy of an example may hold. */
-const MAX_COPY = 10_000;
 
 /** Made-up strings for each `format`, all fixed so builds stay the same. */
 const STRING_FORMATS: Record<string, string> = {
@@ -209,32 +208,6 @@ export function typeOf(schema: Obj): string | undefined {
   return undefined;
 }
 
-/**
- * A JSON-safe copy of a value from the file: what isn't JSON becomes `null`, a value that holds
- * itself (YAML can do that) stops there, and a very large one is cut short.
- */
-export function plain(value: unknown): unknown {
-  let budget = MAX_COPY;
-  const seen = new Set<object>();
-  const copy = (item: unknown): unknown => {
-    if (--budget < 0) return null;
-    if (item === null || typeof item === 'string' || typeof item === 'boolean') return item;
-    if (typeof item === 'number') return Number.isFinite(item) ? item : null;
-    if (typeof item === 'bigint') return item.toString();
-    if (item instanceof Date) return Number.isNaN(item.getTime()) ? null : item.toISOString();
-    if (typeof item !== 'object' || seen.has(item)) return null;
-    seen.add(item);
-    try {
-      if (Array.isArray(item)) return item.map(copy);
-      // fromEntries makes a key such as `__proto__` an ordinary key.
-      return Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, copy(inner)]));
-    } finally {
-      seen.delete(item);
-    }
-  };
-  return copy(value);
-}
-
 // ---- Facts about a schema ----------------------------------------------------------------------
 
 /** What the samples and the panel need to know about a schema. */
@@ -251,8 +224,8 @@ export interface SchemaFacts {
   writeOnly: boolean;
 }
 
-/** The facts of a schema, through its `$ref`s and `allOf`. */
-export function schemaFacts(schema: ApiSchema | undefined, files: DataFiles | undefined): SchemaFacts {
+/** The facts of a schema, through its `$ref`s and `allOf`. A list's items are read only so far down. */
+export function schemaFacts(schema: ApiSchema | undefined, files: DataFiles | undefined, depth = 0): SchemaFacts {
   const facts: SchemaFacts = { type: '', file: false, readOnly: false, writeOnly: false };
   const flat = schema && flatten(schema.schema, schema.source, files);
   if (!flat) return facts;
@@ -263,8 +236,8 @@ export function schemaFacts(schema: ApiSchema | undefined, files: DataFiles | un
   facts.readOnly = value.readOnly === true;
   facts.writeOnly = value.writeOnly === true;
   facts.file = isFile(value);
-  if (facts.type === 'array' && value.items !== undefined && !Array.isArray(value.items)) {
-    const items = schemaFacts({ schema: value.items, source: flat.source }, files);
+  if (facts.type === 'array' && value.items !== undefined && !Array.isArray(value.items) && depth < MAX_NESTING) {
+    const items = schemaFacts({ schema: value.items, source: flat.source }, files, depth + 1);
     if (items.type) facts.itemType = items.type;
     if (items.file) facts.file = true;
   }

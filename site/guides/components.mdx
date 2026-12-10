@@ -269,7 +269,7 @@ A `$ref` can point inside the same file (`#/$defs/Line`, any other JSON pointer,
 
 The file, and every file a `$ref` leads to, must be inside the content folder: plainnib won't read a path that leaves it, an absolute path, a web address, or a link (symlink) to a file outside it. A file it can't read, and a `$ref` that leads nowhere, is a warning, and the view shows "Couldn't read" in its place.
 
-Text from the schema is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, and only links to web pages, to pages of the site and to `#` anchors are kept.
+Text from the schema is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, only links to web pages, to pages of the site and to `#` anchors are kept, and code blocks in them are shown as written, without `[!code …]` marks. A schema nested more than 64 levels deep, or an example longer than 20 KB, is shown cut short, with a note and a warning naming the file.
 
 ## API operations and MCP tools
 

@@ -4,6 +4,7 @@ import { fileMarkdown, madeHeading, placeholder, withCopy, type ExpandContext } 
 import { el, inlineCode, mdText, paragraph, strong, text, type MdNode, type Props, type TypeField } from '../markdown/nodes.ts';
 import { isSafeUrl, markdownBlocks } from '../markdown/snippet.ts';
 import { typeTableNode } from '../markdown/type-table.ts';
+import { cutNote, cutShort, MAX_NESTING, plain, printed, type Cut } from '../limits.ts';
 import { isObject } from '../schema/resolve.ts';
 import { schemaTypeLabel, schemaView, type SchemaContext } from '../schema/view.ts';
 import { icons } from '../theme/icons.ts';
@@ -25,7 +26,7 @@ import { PARAMETER_LOCATIONS } from './model.ts';
 import { findOperation, operationAnchorText, type ApiPage, type ApiPagePlan } from './pages.ts';
 import { samples } from './samples.ts';
 import { tryItData, tryItJson } from './try-it.ts';
-import { flatSchema, plain } from './values.ts';
+import { flatSchema, type Direction } from './values.ts';
 
 /*
  * What API pages show: each operation as a heading with its method and path, description,
@@ -69,7 +70,7 @@ export function operationBlocks(options: OperationOptions, context: ExpandContex
   heading.data = { ...heading.data, hProperties: { className: ['api-operation-title'] } };
   const blocks: MdNode[] = [heading, endpoint(operation)];
   if (operation.deprecated) blocks.push(deprecatedNotice(operation.isWebhook ? 'webhook' : 'operation'));
-  if (operation.description?.trim()) blocks.push(...fileMarkdown(operation.description, context));
+  if (operation.description?.trim()) blocks.push(...fileMarkdown(operation.description, context, model.file));
   if (operation.externalDocs) blocks.push(...externalDocs(operation.externalDocs, context));
   // A webhook is sent by the API, so the file's own sign-in (for requests to the API) isn't its.
   if (!operation.isWebhook || hasOwn(operation, 'security')) blocks.push(signIn(operation.security, model, 'Sign-in'));
@@ -91,6 +92,7 @@ export function operationBlocks(options: OperationOptions, context: ExpandContex
   );
   // The Markdown copy keeps the curl sample only: it runs anywhere, and agents read one form.
   blocks.push(withCopy(el('div', { className: ['api-samples'] }, [set]), [{ type: 'code', lang: 'bash', value: code.curl }]));
+  if (code.note) blocks.push(paragraph([text(code.note)]));
   if (options.tryIt && !operation.isWebhook) {
     const data = tryItData(operation, model);
     if (data) {
@@ -250,7 +252,7 @@ function parameterField(parameter: ApiParameter, model: ApiModel, context: Expan
     notes.push([text('Style: '), inlineCode(parameter.style), text(parameter.explode ? ', exploded.' : ', not exploded.')]);
   }
   if (parameter.allowEmptyValue) notes.push([text('May be sent empty.')]);
-  const description = parameter.description?.trim() ? fileMarkdown(parameter.description, context) : [];
+  const description = parameter.description?.trim() ? fileMarkdown(parameter.description, context, model.file) : [];
   return { field, description: [...description, ...notesParagraph(notes), ...objectView(parameter.schema, flat, model, context)] };
 }
 
@@ -258,7 +260,7 @@ function headerField(header: ApiHeader, model: ApiModel, context: ExpandContext)
   const { field, notes } = fieldFacts(header.name, header.schema, header.examples, model, context);
   field.required = header.required;
   field.deprecated = header.deprecated;
-  const description = header.description?.trim() ? fileMarkdown(header.description, context) : [];
+  const description = header.description?.trim() ? fileMarkdown(header.description, context, model.file) : [];
   return { field, description: [...description, ...notesParagraph(notes)] };
 }
 
@@ -300,7 +302,7 @@ function notesParagraph(notes: MdNode[][]): MdNode[] {
 /** An object's fields, for a parameter sent as an object (such as `deepObject`), under its row. */
 function objectView(schema: ApiSchema | undefined, flat: { value: Record<string, unknown> } | undefined, model: ApiModel, context: ExpandContext): MdNode[] {
   if (!schema || !flat || !isObject(flat.value.properties)) return [];
-  return [schemaView(schema.schema, schemaContext(schema, model, context), { label: '', pointer: namedPointer(schema) })];
+  return [schemaView(schema.schema, schemaContext(schema, model, context), { label: '', pointer: namedPointer(schema), direction: 'request' })];
 }
 
 function requestBody(operation: ApiOperation, model: ApiModel, depth: number, context: ExpandContext): MdNode[] {
@@ -309,8 +311,9 @@ function requestBody(operation: ApiOperation, model: ApiModel, depth: number, co
   const words: MdNode[] = [text('Request body')];
   if (body.required) words.push(text(' '), el('span', { className: ['type-tag', 'type-tag-required'] }, [text('required')]));
   const blocks = [sectionTitle(depth + 1, words, [text(body.required ? 'Request body (required)' : 'Request body')])];
-  if (body.description?.trim()) blocks.push(...fileMarkdown(body.description, context));
-  blocks.push(...mediaBlocks(body.content, model, context));
+  if (body.description?.trim()) blocks.push(...fileMarkdown(body.description, context, model.file));
+  // A webhook's body is sent by the API, so it is read as an answer is.
+  blocks.push(...mediaBlocks(body.content, model, operation.isWebhook ? 'response' : 'request', context));
   return blocks;
 }
 
@@ -342,19 +345,19 @@ function responses(operation: ApiOperation, model: ApiModel, depth: number, cont
         [text(kind === 'default' ? `${status} (${words})` : words ? `${status} ${words}` : status)],
       ),
     );
-    if (response.description?.trim()) blocks.push(...fileMarkdown(response.description, context));
+    if (response.description?.trim()) blocks.push(...fileMarkdown(response.description, context, model.file));
     if (response.headers.length > 0) {
       blocks.push(groupLabel('Headers'));
       blocks.push(typeTableNode(response.headers.map((header) => headerField(header, model, context)), { nameLabel: 'Header', position: context.position }));
     }
-    blocks.push(...mediaBlocks(response.content, model, context));
+    blocks.push(...mediaBlocks(response.content, model, 'response', context));
   }
   return blocks;
 }
 
 /** A body's media types: one shown under its name, several as tabs. */
-function mediaBlocks(content: ApiMediaType[], model: ApiModel, context: ExpandContext): MdNode[] {
-  const parts = content.map((media) => ({ label: media.type, blocks: mediaContent(media, model, context) }));
+function mediaBlocks(content: ApiMediaType[], model: ApiModel, direction: Direction, context: ExpandContext): MdNode[] {
+  const parts = content.map((media) => ({ label: media.type, blocks: mediaContent(media, model, direction, context) }));
   const [only] = parts;
   if (!only) return [];
   if (parts.length === 1) {
@@ -379,26 +382,35 @@ function mediaBlocks(content: ApiMediaType[], model: ApiModel, context: ExpandCo
   ];
 }
 
-function mediaContent(media: ApiMediaType, model: ApiModel, context: ExpandContext): MdNode[] {
+function mediaContent(media: ApiMediaType, model: ApiModel, direction: Direction, context: ExpandContext): MdNode[] {
   const blocks: MdNode[] = [];
-  if (media.schema) blocks.push(schemaView(media.schema.schema, schemaContext(media.schema, model, context), { pointer: namedPointer(media.schema) }));
-  blocks.push(...exampleBlocks(media, context));
+  if (media.schema) {
+    blocks.push(schemaView(media.schema.schema, schemaContext(media.schema, model, context), { pointer: namedPointer(media.schema), direction }));
+  }
+  blocks.push(...exampleBlocks(media, model, context));
   return blocks;
 }
 
-function exampleBlocks(media: ApiMediaType, context: ExpandContext): MdNode[] {
+/** Each example, cut short with a note when it is nested too deeply or too long. */
+function exampleBlocks(media: ApiMediaType, model: ApiModel, context: ExpandContext): MdNode[] {
   const { examples } = media;
   return examples.flatMap((example, i) => {
     const title = oneLine(example.summary ?? '') || example.name || (examples.length > 1 ? `Example ${i + 1}` : 'Example');
     const blocks: MdNode[] = [];
     if (example.value !== undefined) {
       const raw = typeof example.value === 'string' && media.kind !== 'json';
-      const code = raw ? (example.value as string) : (JSON.stringify(plain(example.value), null, 2) ?? 'null');
+      const cut: Cut = {};
+      const code = raw ? cutShort(example.value as string, cut) : printed(example.value, cut);
       blocks.push(codeNode({ lang: raw ? textLanguage(media.type) : 'json', code, lines: [], title }, context.position));
+      if (cut.deep) {
+        (context.apis?.warn ?? context.warn)(`${model.file}: an example is nested more than ${MAX_NESTING} levels deep, so it is cut short there (shown at ${context.at}).`);
+      }
+      const note = cutNote(cut);
+      if (note) blocks.push(paragraph([text(note)]));
     } else if (example.externalValue && isSafeUrl(example.externalValue)) {
       blocks.push(paragraph([text(`${title}: `), { type: 'link', url: example.externalValue, position: context.position, children: [text(example.externalValue)] }]));
     }
-    if (example.description?.trim()) blocks.push(...fileMarkdown(example.description, context));
+    if (example.description?.trim()) blocks.push(...fileMarkdown(example.description, context, model.file));
     return blocks;
   });
 }
@@ -453,7 +465,7 @@ export function plainLine(markdown: string | undefined): string | undefined {
 /** A tag's page, or an operation's page: its description, unless it is the lead, then each operation. */
 export function apiPageBlocks(model: ApiModel, page: ApiPage, options: { lead: boolean; tryIt: boolean }, context: ExpandContext): MdNode[] {
   const blocks: MdNode[] = [];
-  if (page.description?.trim() && !options.lead) blocks.push(...fileMarkdown(page.description, context));
+  if (page.description?.trim() && !options.lead) blocks.push(...fileMarkdown(page.description, context, model.file));
   if (page.tag?.externalDocs && page.description !== undefined) blocks.push(...externalDocs(page.tag.externalDocs, context));
   for (const placed of page.operations) {
     blocks.push(...operationBlocks({ model, operation: placed.operation, depth: 2, idText: placed.anchor, tryIt: options.tryIt }, context));
@@ -475,7 +487,7 @@ export function apiIndexBlocks(
   const { info } = model;
   const blocks: MdNode[] = [paragraph([text('Version '), inlineCode(oneLine(info.version)), text(` · OpenAPI ${oneLine(model.openapi)}`)])];
   if (info.summary?.trim() && !options.lead) blocks.push(paragraph([text(oneLine(info.summary))]));
-  if (info.description?.trim()) blocks.push(...fileMarkdown(info.description, context));
+  if (info.description?.trim()) blocks.push(...fileMarkdown(info.description, context, model.file));
   const about: MdNode[][] = [];
   const link = (url: string, words: string): MdNode => (isSafeUrl(url) ? { type: 'link', url, position: context.position, children: [text(words)] } : text(words));
   if (info.termsOfService) about.push([text('Terms of service: '), link(info.termsOfService, info.termsOfService), text('.')]);
@@ -494,13 +506,13 @@ export function apiIndexBlocks(
     blocks.push(madeHeading(2, [text('Servers')], context));
     blocks.push(list(model.servers.map((server) => {
       const item: MdNode[] = [paragraph([inlineCode(server.url)])];
-      if (server.description?.trim()) item.push(...fileMarkdown(server.description, context));
+      if (server.description?.trim()) item.push(...fileMarkdown(server.description, context, model.file));
       if (server.variables.length > 0) {
         item.push(list(server.variables.map((variable) => {
           const words: MdNode[] = [inlineCode(variable.name), text(': '), text('default '), inlineCode(variable.default)];
           if (variable.enum && variable.enum.length > 0) words.push(text(', one of '), ...joined(variable.enum.map((value) => inlineCode(value)), ', '));
           words.push(text('.'));
-          return [paragraph(words), ...(variable.description?.trim() ? fileMarkdown(variable.description, context) : [])];
+          return [paragraph(words), ...(variable.description?.trim() ? fileMarkdown(variable.description, context, model.file) : [])];
         })));
       }
       return item;
@@ -510,7 +522,7 @@ export function apiIndexBlocks(
   if (model.securitySchemes.length > 0) {
     blocks.push(madeHeading(2, [text('Sign-in')], context));
     if (model.security.length > 0) blocks.push(signIn(model.security, model, 'Unless an operation says otherwise'));
-    blocks.push(list(model.securitySchemes.map((scheme) => schemeItem(scheme, context))));
+    blocks.push(list(model.securitySchemes.map((scheme) => schemeItem(scheme, model, context))));
   }
 
   blocks.push(madeHeading(2, [text('Operations')], context));
@@ -546,9 +558,9 @@ export function apiIndexBlocks(
   return blocks;
 }
 
-function schemeItem(scheme: ApiSecurityScheme, context: ExpandContext): MdNode[] {
+function schemeItem(scheme: ApiSecurityScheme, model: ApiModel, context: ExpandContext): MdNode[] {
   const item: MdNode[] = [paragraph([inlineCode(scheme.name), text(': '), ...describeScheme(scheme), text('.')])];
-  if (scheme.description?.trim()) item.push(...fileMarkdown(scheme.description, context));
+  if (scheme.description?.trim()) item.push(...fileMarkdown(scheme.description, context, model.file));
   if (scheme.type === 'openIdConnect') item.push(paragraph([text('Discovery: '), inlineCode(scheme.url), text('.')]));
   if (scheme.type === 'oauth2' && scheme.flows.length > 0) {
     const names = { implicit: 'Implicit', password: 'Password', clientCredentials: 'Client credentials', authorizationCode: 'Authorization code' };

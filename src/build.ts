@@ -130,11 +130,13 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const externalLinks: ExternalLink[] = navLinks.filter((link) => isWeb(link.url));
   try {
     for (const page of ordered) {
-      const rendered = await renderer.render(page, targets, (message) => warnings.push(message), {
-        codeCopy: config.codeCopy,
-        files: dataFiles,
-        apis,
-      });
+      const rendered = await renderer
+        .render(page, targets, (message) => warnings.push(message), { codeCopy: config.codeCopy, files: dataFiles, apis })
+        .catch((error: unknown) => {
+          // Quotes or lists inside each other thousands deep are more than the Markdown tools can follow.
+          if (error instanceof RangeError) throw new Error(`${sourceOf(page)} is nested too deeply to build. Keep quotes and lists within a few dozen levels.`);
+          throw error;
+        });
       idsByPath.set(page.path, rendered.ids);
       anchors.push(...rendered.anchors);
       externalLinks.push(...rendered.external);

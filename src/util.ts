@@ -74,3 +74,12 @@ export function isScriptUrl(url: string): boolean {
   const seen = url.replace(/[\t\n\r]/g, '').replace(/^[\u0000- ]+/, '');
   return /^javascript:/i.test(seen);
 }
+
+/**
+ * Text with control characters taken out, except tabs and line breaks: what a file or a server
+ * wrote can then be shown in a terminal or a shell command without moving the cursor, changing
+ * colours or the window's title.
+ */
+export function withoutControls(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+}

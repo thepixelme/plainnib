@@ -143,6 +143,48 @@ test('credit: false removes the footer credit and the generator tag; no url fall
   }
 });
 
+test('llms.txt and llms-full.txt write titles and descriptions as text, so none can make a link or a heading of its own', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'plainnib-'));
+  const evil = 'x](javascript:alert(1)) [y <b>z</b>\n# Not a heading';
+  try {
+    await writeFile(join(dir, 'plainnib.json'), JSON.stringify({ title: `Site ${evil}`, description: evil }));
+    await writeFile(join(dir, 'index.md'), `---\ntitle: ${JSON.stringify(`Home ${evil}`)}\ndescription: ${JSON.stringify(evil)}\n---\n\nHi.\n`);
+    await mkdir(join(dir, 'part'));
+    await writeFile(join(dir, 'part', '_meta.json'), JSON.stringify({ title: `Part ${evil}` }));
+    await writeFile(join(dir, 'part', 'a.md'), '---\ntitle: "C# & .NET: 1. Steps"\ndescription: Set up the sample project.\n---\n\nText.\n');
+    const site = await buildSite(dir);
+    const llms = String(site.files.get('llms.txt')?.data);
+    const full = String(site.files.get('llms-full.txt')?.data);
+    const part = String(site.files.get('part/llms-full.txt')?.data);
+    const escaped = 'x]\\(javascript:alert(1)) \\[y \\<b>z\\</b> # Not a heading';
+    assert.equal(
+      llms,
+      [
+        `# Site ${escaped}`,
+        '',
+        `> ${escaped}`,
+        '',
+        '## Docs',
+        '',
+        `- [Home x\\](javascript:alert(1)) \\[y \\<b>z\\</b> # Not a heading](/index.md): ${escaped}`,
+        '',
+        `## Part ${escaped}`,
+        '',
+        `- [Part x\\](javascript:alert(1)) \\[y \\<b>z\\</b> # Not a heading, every page in one file](/part/llms-full.txt): the whole section as Markdown`,
+        '- [C# & .NET: 1. Steps](/part/a.md): Set up the sample project.',
+        '',
+      ].join('\n'),
+    );
+    assert.match(full, new RegExp(`^# Site ${escaped.replace(/[\\[\]().*+?^$|]/g, '\\$&')}\n`));
+    assert.match(full, /\n# Home x\]\\\(javascript:alert\(1\)\) \\\[y \\<b>z\\<\/b> # Not a heading\n\nURL: \/\n\n> x\]\\\(javascript/);
+    assert.match(part, /^# Site [^\n]*: Part x\]\\\(javascript:alert\(1\)\) [^\n]*\n\n> [^\n]*\n\nEvery page of the "Part x\]\\\(javascript/);
+    assert.match(part, /\n# C# & \.NET: 1\. Steps\n/, 'a title with nothing to escape reads as it did');
+    for (const file of [llms, full, part]) assert.doesNotMatch(file, /(?<!\\)\]\(javascript|^# Not a heading|(?<!\\)<b>/m);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 let out: string;
 before(async () => {
   out = await mkdtemp(join(tmpdir(), 'plainnib-out-'));

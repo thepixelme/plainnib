@@ -62,7 +62,7 @@ export function resolveLink(url: string, fromFile: string, targets: LinkTargets)
   if (target === '.' || target === './') target = '';
   if (target.startsWith('../') || target === '..') return undefined; // outside the content folder
   const trailingSlash = target.endsWith('/');
-  target = target.replace(/\/+$/, '');
+  target = target.replace(/(?<!\/)\/+$/, '');
   const { urls } = targets;
   const hash = suffix.indexOf('#');
   let fragment: string | undefined = hash === -1 ? undefined : suffix.slice(hash + 1);
@@ -96,12 +96,27 @@ export function resolveLink(url: string, fromFile: string, targets: LinkTargets)
   return result;
 }
 
-/** Attributes that hold an address. Only `href` and `src` are resolved; the others are checked for `javascript:`. */
-const HTML_LINK = /(\s)((?:xlink:)?href|src|action|formaction)(\s*=\s*)(?:(["'])([^]*?)\4|([^\s"'=<>`]+))/gi;
+/**
+ * Attributes that hold an address, as HTML writes them. `href` and `src` are links, which are
+ * resolved; every one of them is checked for a `javascript:` address, in raw HTML, in an MDX
+ * page's tags and in the finished page.
+ */
+const ADDRESS_ATTRIBUTES = [
+  'href', 'xlink:href', 'src', 'action', 'formaction', 'poster', 'cite', 'data', 'ping', 'background',
+  'longdesc', 'icon', 'manifest', 'codebase', 'archive', 'usemap', 'srcset', 'imagesrcset',
+];
+const ADDRESS_NAMES = new Set(ADDRESS_ATTRIBUTES.map((name) => name.replace(':', '')));
+
+/** Whether an attribute holds an address, however it is spelled: `formaction` in HTML, `formAction` in MDX and rehype, `xlink:href` or `xLinkHref`. */
+export function isAddressAttribute(name: string): boolean {
+  return ADDRESS_NAMES.has(name.toLowerCase().replace(':', ''));
+}
+
+const HTML_LINK = new RegExp(`(\\s)(${ADDRESS_ATTRIBUTES.join('|')})(\\s*=\\s*)(?:(["'])([^]*?)\\4|([^\\s"'=<>\`]+))`, 'gi');
 
 /**
  * Rewrites relative `href` and `src` attributes in a piece of raw HTML. `onLink` hears of every
- * link, so it can be checked. An attribute holding a `javascript:` address is taken out.
+ * link, so it can be checked. Any attribute holding a `javascript:` address is taken out.
  */
 export function rewriteHtmlLinks(
   html: string,

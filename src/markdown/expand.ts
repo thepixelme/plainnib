@@ -54,10 +54,13 @@ export function madeHeading(depth: number, children: MdNode[], context: ExpandCo
 
 /**
  * Markdown read from a data file, such as a tool's description: any HTML is shown as text, only
- * web, relative and `#` links are kept, and headings become bold paragraphs, out of the table of contents.
+ * web, relative and `#` links are kept, and headings become bold paragraphs, out of the table of
+ * contents. Text nested too deeply is shown as plain text, with a warning naming `file`.
  */
-export function fileMarkdown(source: string, context: ExpandContext): MdNode[] {
-  return markdownBlocks(source, { untrusted: true, position: context.position });
+export function fileMarkdown(source: string, context: ExpandContext, file: string): MdNode[] {
+  const tooDeep = () =>
+    (context.apis?.warn ?? context.warn)(`${file}: a description is nested too deeply to show as Markdown, so it is shown as text (shown at ${context.at}).`);
+  return markdownBlocks(source, { untrusted: true, position: context.position, tooDeep });
 }
 
 /** Sets what the Markdown copy shows in place of an element. `[]` keeps it out of the copy. */

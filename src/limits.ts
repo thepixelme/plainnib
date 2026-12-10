@@ -1,0 +1,72 @@
+/*
+ * Limits on what a page shows from a data file, such as an OpenAPI file or a tool list, so that a
+ * broken or hostile file can't stop a build or swell its pages: how deeply nested a value or a
+ * schema is followed, and how long a printed example may be.
+ */
+
+/** How many levels deep a value or a schema from a file is followed. Real files stay far below it. */
+export const MAX_NESTING = 64;
+/** How many characters of a printed example or sample request are shown before it is cut short. */
+export const MAX_PRINTED = 20_000;
+/** How many values a copy of an example may hold. */
+const MAX_COPY = 10_000;
+
+/** Hears what was cut from a value: parts nested too deeply, or text too long. */
+export interface Cut {
+  deep?: boolean;
+  long?: boolean;
+}
+
+/** Stands in for what is nested too deeply to show. */
+export const TOO_DEEP = '…';
+
+/**
+ * A JSON-safe copy of a value from a file: what isn't JSON becomes `null`, a value that holds
+ * itself (YAML can do that) stops there, what is nested past `MAX_NESTING` becomes `…`, and a
+ * very large one is cut short.
+ */
+export function plain(value: unknown, cut: Cut = {}): unknown {
+  let budget = MAX_COPY;
+  const seen = new Set<object>();
+  const copy = (item: unknown, depth: number): unknown => {
+    if (--budget < 0) return null;
+    if (item === null || typeof item === 'string' || typeof item === 'boolean') return item;
+    if (typeof item === 'number') return Number.isFinite(item) ? item : null;
+    if (typeof item === 'bigint') return item.toString();
+    if (item instanceof Date) return Number.isNaN(item.getTime()) ? null : item.toISOString();
+    if (typeof item !== 'object' || seen.has(item)) return null;
+    if (depth >= MAX_NESTING) {
+      cut.deep = true;
+      return TOO_DEEP;
+    }
+    seen.add(item);
+    try {
+      if (Array.isArray(item)) return item.map((inner) => copy(inner, depth + 1));
+      // fromEntries makes a key such as `__proto__` an ordinary key.
+      return Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, copy(inner, depth + 1)]));
+    } finally {
+      seen.delete(item);
+    }
+  };
+  return copy(value, 0);
+}
+
+/** A value from a file as indented JSON, through `plain`, cut short past `MAX_PRINTED` characters. */
+export function printed(value: unknown, cut: Cut = {}): string {
+  return cutShort(JSON.stringify(plain(value, cut), null, 2) ?? 'null', cut);
+}
+
+/** Text cut short past `MAX_PRINTED` characters, at the end of a line when there is one near, with `…` after it. */
+export function cutShort(text: string, cut: Cut = {}): string {
+  if (text.length <= MAX_PRINTED) return text;
+  cut.long = true;
+  const line = text.lastIndexOf('\n', MAX_PRINTED - 2);
+  return `${text.slice(0, line > MAX_PRINTED / 2 ? line : MAX_PRINTED - 2)}\n…`;
+}
+
+/** The note shown under a value that was cut, or `undefined` when nothing was. */
+export function cutNote(cut: Cut): string | undefined {
+  if (cut.deep) return 'Cut short: this value is nested too deeply to show in full.';
+  if (cut.long) return 'Cut short: this value is too long to show in full.';
+  return undefined;
+}

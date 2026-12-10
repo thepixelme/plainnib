@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 // The newest protocol revision that starts with `initialize`, from the SDK we already use for
 // the server. The SDK also knows 2026-07-28, which drops the handshake this client does.
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/server';
-import { VERSION } from '../util.ts';
+import { VERSION, withoutControls } from '../util.ts';
 
 /** A server at a web address, or a program to start that speaks MCP on stdin and stdout. */
 export type McpTarget = { url: string } | { command: string; args?: string[] };
@@ -130,7 +130,16 @@ function answer(request: Message): Message {
 function resultOf(reply: Message, method: string, label: string): unknown {
   if (!reply.error) return reply.result;
   const { message = 'no message', code } = reply.error;
-  throw new Error(`${label} answered ${method} with an error: ${message}${code === undefined ? '' : ` (code ${code})`}`);
+  throw new Error(`${label} answered ${method} with an error: ${shown(String(message))}${code === undefined ? '' : ` (code ${shown(String(code), 40)})`}`);
+}
+
+/**
+ * Words the server chose, made safe to print in an error: on one line, without control characters
+ * that would move the cursor or retitle the terminal, and cut short at `max` characters.
+ */
+function shown(text: string, max = 200): string {
+  const line = withoutControls(text).replace(/\s+/g, ' ').trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
 const isRequest = (message: Message) => typeof message.method === 'string' && message.id !== undefined && message.id !== null;
@@ -231,8 +240,9 @@ function httpConnection(url: string, extra: Record<string, string>, timeout: num
     }
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel();
-      const to = response.headers.get('location');
-      throw new Error(`${label} sent ${what} on to ${to ? new URL(to, address).href : 'another address'}. Use that address instead.`);
+      const location = response.headers.get('location');
+      const to = location ? URL.parse(location, address)?.href : undefined;
+      throw new Error(`${label} sent ${what} on to ${to ? shown(to) : 'another address'}. Use that address instead.`);
     }
     if (!response.ok) {
       const text = (await response.text().catch(() => '')).trim();
@@ -242,9 +252,10 @@ function httpConnection(url: string, extra: Record<string, string>, timeout: num
       } catch {
         if (response.headers.get('content-type')?.startsWith('text/plain')) detail = text.split('\n')[0]!.slice(0, 200);
       }
+      detail = shown(String(detail)).replace(/(?<!\.)\.+$/, ''); // The look-behind keeps this quick on a long run of dots.
       const hint = response.status === 401 || response.status === 403 ? ' Check the headers given with --header-env.' : '';
-      const status = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
-      throw new Error(`${label} answered ${what} with ${status}${detail ? `: ${detail.replace(/\.+$/, '')}` : ''}.${hint}`);
+      const status = `HTTP ${response.status}${response.statusText ? ` ${shown(response.statusText, 80)}` : ''}`;
+      throw new Error(`${label} answered ${what} with ${status}${detail ? `: ${detail}` : ''}.${hint}`);
     }
     return response;
   }
@@ -289,7 +300,7 @@ function httpConnection(url: string, extra: Record<string, string>, timeout: num
       }
     } else {
       await response.body?.cancel();
-      throw new Error(`${label} answered ${method} with ${type || 'no content type'}, not JSON or an event stream.`);
+      throw new Error(`${label} answered ${method} with ${type ? shown(type, 80) : 'no content type'}, not JSON or an event stream.`);
     }
     throw new Error(`${label} didn't answer ${method}.`);
   }

@@ -1,7 +1,8 @@
+import { MAX_PRINTED, plain } from '../limits.ts';
 import { isObject } from '../schema/resolve.ts';
 import type { ApiModel, ApiOperation, MediaKind, ParameterLocation } from './model.ts';
 import { PARAMETER_LOCATIONS } from './model.ts';
-import { exampleValue, objectFields, plain, schemaFacts } from './values.ts';
+import { exampleValue, objectFields, schemaFacts } from './values.ts';
 
 /*
  * What the "Try it" panel needs to know about an operation, as plain data the page writes into
@@ -58,7 +59,7 @@ export interface TryItBody {
 export interface TryItMedia {
   type: string;
   kind: MediaKind;
-  /** The body to start from, as text: pretty JSON for JSON, the example for other text, else `''`. */
+  /** The body to start from, as text: pretty JSON for JSON, the example for other text, else `''`, as it is when the example is too long. */
   example: string;
   /** For form and multipart bodies, their fields. */
   fields?: TryItField[];
@@ -115,8 +116,9 @@ export function tryItData(operation: ApiOperation, model: ApiModel): TryItOperat
       if (facts.format) read.format = facts.format;
       if (facts.enum) read.enum = facts.enum;
       if (parameter.mediaType) read.mediaType = parameter.mediaType;
+      // An example too long to fill a field with is left out, and the field starts empty.
       const example = exampleValue(parameter.examples, parameter.schema, files);
-      if (example !== undefined) read.example = example;
+      if (example !== undefined && fits(JSON.stringify(example) ?? '')) read.example = example;
       data.parameters.push(read);
     }
   }
@@ -134,13 +136,13 @@ export function tryItData(operation: ApiOperation, model: ApiModel): TryItOperat
             const facts = schemaFacts(field.schema, files);
             if (facts.readOnly) return [];
             const read: TryItField = { name: field.name, type: facts.type, required: field.required, file: facts.file && media.kind === 'multipart' };
-            if (!read.file && Object.hasOwn(given, field.name)) read.example = text(given[field.name]);
+            if (!read.file && Object.hasOwn(given, field.name) && fits(text(given[field.name]))) read.example = text(given[field.name]);
             return [read];
           });
           return { type: media.type, kind: media.kind, example: '', fields };
         }
         const example = media.kind === 'json' ? JSON.stringify(value ?? {}, null, 2) : typeof value === 'string' ? value : '';
-        return { type: media.type, kind: media.kind, example };
+        return { type: media.type, kind: media.kind, example: fits(example) ? example : '' };
       }),
     };
   }
@@ -191,6 +193,9 @@ export function tryItData(operation: ApiOperation, model: ApiModel): TryItOperat
 export function tryItJson(data: TryItOperation): string {
   return JSON.stringify(plain(data)).replace(/[<\u2028\u2029]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
+
+/** Whether an example is short enough to start a field with. */
+const fits = (example: string) => example.length <= MAX_PRINTED;
 
 function text(value: unknown): string {
   if (typeof value === 'string') return value;

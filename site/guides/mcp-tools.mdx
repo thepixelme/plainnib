@@ -62,7 +62,7 @@ In an `.mdx` page:
 
 `depth={3}` makes the tool headings `###`, to put them under a heading of your own; the default is `2`. A tool's heading never takes an id that the page already uses: it moves on to the next free one, such as `#search_docs-1`.
 
-Text from the file is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, and only links to web pages, to pages of the site and to `#` anchors are kept. A file that can't be read, a file that isn't a list of tools, and a tool without a name are warnings.
+Text from the file is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, only links to web pages, to pages of the site and to `#` anchors are kept, and code blocks in them are shown as written, without `[!code …]` marks. An input or output nested more than 64 levels deep is shown cut short, with a note and a warning naming the file. A file that can't be read, a file that isn't a list of tools, and a tool without a name are warnings.
 
 In the Markdown copy, each tool is a heading with its description and hints, and its input and output as nested lists. So agents reading your docs through `llms-full.txt` or the [MCP server](ai-agents.md) get the whole reference.
 

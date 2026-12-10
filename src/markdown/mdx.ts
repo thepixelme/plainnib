@@ -9,11 +9,12 @@ import type { DataFiles } from '../schema/files.ts';
 import { readSchemaFile, schemaPlaceholder, schemaView, schemaViewHtml, schemaViewMarkdown } from '../schema/view.ts';
 import { icons } from '../theme/icons.ts';
 import type { ExpandContext, Expander } from './expand.ts';
-import { resolveLink, type LinkTargets, type ResolvedLink } from './links.ts';
+import { decodeReferences, isAddressAttribute, resolveLink, type LinkTargets, type ResolvedLink } from './links.ts';
 import { expandMcpTools } from './mcp-tools.ts';
 import type { CalloutType, DataValue, EsNode, MdNode, MdxAttribute, Position, PropValue, Props } from './nodes.ts';
 import { el, paragraph, strong, text, walk } from './nodes.ts';
 import { readTypeTable, typeTableHtml, typeTableMarkdown } from './type-table.ts';
+import { isScriptUrl } from '../util.ts';
 
 /*
  * MDX pages are parsed, never run. Each built-in component becomes HTML through the templates
@@ -244,6 +245,10 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
             props[key] = resolved.html;
             copyProps[key] = resolved.markdown;
           }
+        } else if (typeof value === 'string' && isAddressAttribute(key) && isScriptUrl(decodeReferences(value))) {
+          check.warn(`${where(page, node)}: <${name}> has a javascript: address in "${key}", which would run code, so it is left out.`);
+          delete props[key];
+          delete copyProps[key];
         }
       }
       claimId(values.id, node);

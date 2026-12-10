@@ -1,6 +1,7 @@
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
+import { MAX_NESTING } from '../limits.ts';
 import { isScriptUrl } from '../util.ts';
 import { paragraph, text, walk, type MdNode, type Position } from './nodes.ts';
 
@@ -20,11 +21,25 @@ export interface SnippetOptions {
   untrusted?: boolean;
   /** Where the text is written. Every node gets it, so messages about a link point there. */
   position?: Position;
+  /** Hears that the text is nested too deeply to read as Markdown, such as a quote in a quote thousands deep, so it is shown as plain text. */
+  tooDeep?: () => void;
 }
 
-/** Reads a piece of Markdown into blocks. Headings become bold paragraphs, so they stay out of the table of contents. */
+/**
+ * Reads a piece of Markdown into blocks. Headings become bold paragraphs, so they stay out of the
+ * table of contents. Text nested more than `MAX_NESTING` levels deep becomes one paragraph of plain text.
+ */
 export function markdownBlocks(source: string, options: SnippetOptions = {}): MdNode[] {
-  const root = parser.parse(source) as unknown as MdNode;
+  let root: MdNode | undefined;
+  try {
+    root = parser.parse(source) as unknown as MdNode;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  if (!root || deeperThan(root, MAX_NESTING)) {
+    options.tooDeep?.();
+    root = { type: 'root', children: [paragraph([text(source)])] };
+  }
   walk(root, (node) => {
     const children = node.children;
     if (!children) return;
@@ -32,7 +47,11 @@ export function markdownBlocks(source: string, options: SnippetOptions = {}): Md
       if (child.type === 'heading') return [paragraph([{ type: 'strong', children: child.children ?? [] }])];
       if (!options.untrusted) return [child];
       if (child.type === 'html') return FLOW.has(node.type) ? [paragraph([text(child.value ?? '')])] : [text(child.value ?? '')];
-      if (child.type === 'code') child.meta = null;
+      if (child.type === 'code') {
+        // Shown exactly as the file has it: no title, tabs or `[!code]` marks are read from it.
+        child.meta = null;
+        child.data = { ...child.data, code: { lang: child.lang ?? '', code: child.value ?? '', lines: [] } };
+      }
       if ((child.type === 'link' || child.type === 'image' || child.type === 'definition') && !isSafeUrl(child.url ?? '')) {
         if (child.type === 'link') return child.children ?? [];
         if (child.type === 'image') return child.alt ? [text(child.alt)] : [];
@@ -46,6 +65,17 @@ export function markdownBlocks(source: string, options: SnippetOptions = {}): Md
     else delete node.position;
   });
   return root.children ?? [];
+}
+
+/** Whether a tree is nested more than `limit` levels deep, found without recursion. */
+function deeperThan(root: MdNode, limit: number): boolean {
+  const left: [MdNode, number][] = [[root, 0]];
+  for (let next = left.pop(); next; next = left.pop()) {
+    const [node, depth] = next;
+    if (depth > limit) return true;
+    for (const child of node.children ?? []) left.push([child, depth + 1]);
+  }
+  return false;
 }
 
 /** Nodes whose children are blocks, where HTML shown as text needs a paragraph of its own. */

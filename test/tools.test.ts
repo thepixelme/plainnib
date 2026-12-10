@@ -268,6 +268,36 @@ test('errors from the server say what went wrong, without the header values', as
   }
 });
 
+test("the server's own words in an error are shown on one line, without control characters, and cut short", async () => {
+  const hostile = `\u001b]0;owned\u0007\u001b[2J${'x'.repeat(5000)}`;
+  const cases: ((message: Message, res: ServerResponse) => void)[] = [
+    (message, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: `\u001b[31m${'1'.repeat(5000)}`, message: `a\nb ${hostile}` } }));
+    },
+    (_, res) => void res.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { message: hostile } })),
+    (_, res) => void res.writeHead(500, { 'content-type': 'text/plain' }).end(hostile),
+    (_, res) => void res.writeHead(502, 'y'.repeat(5000), { 'content-type': 'text/plain' }).end(),
+    (_, res) => void res.writeHead(307, { location: `/${'z'.repeat(5000)}` }).end(),
+    (_, res) => void res.writeHead(307, { location: 'http://[bad' }).end(),
+    (_, res) => void res.writeHead(200, { 'content-type': `text/${'w'.repeat(5000)}` }).end(),
+  ];
+  for (const respond of cases) {
+    const server = fakeServer(respond);
+    const address = await start(server);
+    try {
+      await assert.rejects(listTools({ url: address }), (error: Error) => {
+        assert.doesNotMatch(error.message, /[\u0000-\u001f\u007f-\u009f]/, error.message.slice(0, 300));
+        assert.ok(error.message.length < 600, `${error.message.length} characters: ${error.message.slice(0, 300)}`);
+        assert.ok(error.message.startsWith(address));
+        return true;
+      });
+    } finally {
+      stop(server);
+    }
+  }
+});
+
 test('a server that never answers times out, over HTTP and stdio', async () => {
   const server = fakeServer(() => {
     // Never answers.

@@ -54,7 +54,7 @@ function toolBlocks(tool: unknown, index: number, file: DataFile, depth: number,
   if (title && title !== name) {
     blocks.push({ type: 'paragraph', children: [strong(title)], position: context.position, data: { hProperties: { className: ['mcp-tool-title'] } } });
   }
-  if (typeof tool.description === 'string' && tool.description.trim() !== '') blocks.push(...fileMarkdown(tool.description, context));
+  if (typeof tool.description === 'string' && tool.description.trim() !== '') blocks.push(...fileMarkdown(tool.description, context, file.file));
   const hints = hintsOf(tool.annotations);
   if (hints.length > 0) {
     const list = el(

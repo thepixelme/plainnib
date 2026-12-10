@@ -76,18 +76,20 @@ function pointTo(document: unknown, parts: string[]): unknown {
   return value;
 }
 
-/** The schema with `"$anchor": name`, or draft 07's `"$id": "#name"`. */
+/**
+ * The schema with `"$anchor": name`, or draft 07's `"$id": "#name"`: the first in the document's
+ * order. It keeps its own list of what is left to look at, so a document of any depth can be searched.
+ */
 function findAnchor(document: unknown, name: string): unknown {
   const seen = new Set<unknown>();
-  const search = (value: unknown): unknown => {
-    if (typeof value !== 'object' || value === null || seen.has(value)) return undefined;
+  const left: unknown[] = [document];
+  while (left.length > 0) {
+    const value = left.pop();
+    if (typeof value !== 'object' || value === null || seen.has(value)) continue;
     seen.add(value);
     if (isObject(value) && (value.$anchor === name || value.$id === `#${name}`)) return value;
-    for (const child of Object.values(value)) {
-      const found = search(child);
-      if (found !== undefined) return found;
-    }
-    return undefined;
-  };
-  return search(document);
+    const children = Object.values(value);
+    for (let i = children.length - 1; i >= 0; i--) left.push(children[i]);
+  }
+  return undefined;
 }

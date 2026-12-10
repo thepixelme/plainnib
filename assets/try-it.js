@@ -237,7 +237,8 @@ export function buildRequest(op, values = {}) {
   }
 
   // The address: the server's, then the path, then the query.
-  const basePath = base.pathname.replace(/\/+$/, '');
+  // The look-behind keeps this quick on a long run of slashes that isn't at the end.
+  const basePath = base.pathname.replace(/(?<!\/)\/+$/, '');
   const ownQuery = base.search.slice(1);
   const search = [ownQuery, ...query].filter(Boolean).join('&');
   /** @type {URL} */
@@ -255,7 +256,8 @@ export function buildRequest(op, values = {}) {
   const display = `${target.origin}${target.pathname}${shownSearch ? `?${shownSearch}` : ''}`;
 
   /** @type {BuiltRequest['init']} */
-  const init = { method, headers, mode: 'cors', credentials: 'omit', redirect: 'follow', cache: 'no-store' };
+  // A redirect isn't followed: the sign-in values would go on to wherever it points.
+  const init = { method, headers, mode: 'cors', credentials: 'omit', redirect: 'manual', cache: 'no-store' };
   if (body !== undefined) init.body = body;
   return { url: target.href, display, init };
 }
@@ -948,6 +950,10 @@ function buildForm(op, id, curl) {
     let response;
     try {
       response = await fetch(built.url, { ...built.init, signal: mine.signal });
+      if (response.type === 'opaqueredirect') {
+        say(["The API answered with a redirect to another address. The panel doesn't follow redirects, so sign-in values only ever go to the server chosen. ", ...curlHint(curl)], 'problem');
+        return;
+      }
       const body = await readSome(response, MAX_BODY_BYTES);
       showAnswer(response, body.bytes, body.truncated, performance.now() - started);
     } catch {

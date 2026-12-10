@@ -11,7 +11,7 @@ import type { DataFiles } from '../schema/files.ts';
 import { createSlugger, isScriptUrl } from '../util.ts';
 import { prepareCode } from './code.ts';
 import { CodeHighlighter } from './highlight.ts';
-import { resolveLink, rewriteHtmlLinks, type LinkTargets, type ResolvedLink } from './links.ts';
+import { isAddressAttribute, resolveLink, rewriteHtmlLinks, type LinkTargets, type ResolvedLink } from './links.ts';
 import { componentsToHtml, componentsToMarkdown, markAlerts, parseMdx, prepareMdx } from './mdx.ts';
 import { mdText, walk, type HastNode, type MdNode } from './nodes.ts';
 
@@ -75,6 +75,17 @@ interface Edit {
 
 /** How the Markdown copies are written out. */
 const TO_MARKDOWN: ToMarkdownOptions = { extensions: [gfmToMarkdown()], bullet: '-', rule: '-', listItemIndent: 'one' };
+
+/**
+ * Writes Markdown made of text and links, such as a page's title as a heading, with any markup in
+ * the text escaped, so a title like `x](javascript:…)` reads as the words it is.
+ */
+export function writeMarkdown(node: MdNode): string {
+  return toMarkdown(node as never, TO_MARKDOWN).trim();
+}
+
+/** Text on one line, as a node: each run of spaces and line breaks becomes one space. */
+export const words = (value: string): MdNode => ({ type: 'text', value: value.replace(/\s+/g, ' ').trim() });
 
 /**
  * Turns a page's Markdown or MDX into HTML, its table of contents, search sections and a clean
@@ -194,17 +205,10 @@ export class MarkdownRenderer {
         markdown = markdown.slice(0, edit.start) + edit.text + markdown.slice(edit.end);
       }
     }
-    let title = page.title;
-    let lead = page.description ? `> ${page.description.replace(/\s*\n\s*/g, ' ')}\n\n` : '';
-    if (page.generated) {
-      // A made page's title and lead come from another file, such as an API's tag names: written as text, with any markup escaped.
-      const words = (value: string): MdNode => ({ type: 'text', value });
-      const plain = (type: string, value: string) =>
-        toMarkdown({ type, depth: 1, children: [type === 'heading' ? words(value) : { type: 'paragraph', children: [words(value)] }] } as never, TO_MARKDOWN).trim();
-      title = plain('heading', page.title).replace(/^# /, '');
-      if (page.description) lead = `${plain('blockquote', page.description.replace(/\s+/g, ' ').trim())}\n\n`;
-    }
-    markdown = `# ${title}\n\n${lead}${markdown.trim()}\n`;
+    // The title and lead are written as text, with any markup escaped: a made page's come from another file, such as an API's tag names.
+    const title = writeMarkdown({ type: 'heading', depth: 1, children: [words(page.title)] });
+    const lead = page.description ? `${writeMarkdown({ type: 'blockquote', children: [{ type: 'paragraph', children: [words(page.description)] }] })}\n\n` : '';
+    markdown = `${title}\n\n${lead}${markdown.trim()}\n`;
     componentsToHtml(tree);
 
     await this.#code.prepare(code.map((node) => node.data?.code?.lang ?? node.lang ?? ''));
@@ -305,9 +309,6 @@ function splitSections(tree: MdNode): PageSection[] {
   return sections.filter((section) => section.heading || section.text);
 }
 
-/** Attributes that hold an address, as rehype names them. */
-const URL_PROPERTIES = new Set(['href', 'src', 'action', 'formAction', 'formaction', 'xLinkHref', 'poster', 'cite']);
-
 /**
  * Adds a link to each heading, wraps tables so they scroll sideways on narrow screens, and takes
  * out any `javascript:` address left, such as one a reference link got from its definition.
@@ -315,7 +316,8 @@ const URL_PROPERTIES = new Set(['href', 'src', 'action', 'formAction', 'formacti
 function decorate(tree: HastNode, ids: Set<string>): void {
   walk(tree, (node) => {
     for (const [key, value] of Object.entries(node.properties ?? {})) {
-      if (URL_PROPERTIES.has(key) && typeof value === 'string' && isScriptUrl(value)) delete node.properties?.[key];
+      const values = Array.isArray(value) ? value : [value];
+      if (isAddressAttribute(key) && values.some((item) => typeof item === 'string' && isScriptUrl(item))) delete node.properties?.[key];
     }
   });
   walk(tree, (node) => {

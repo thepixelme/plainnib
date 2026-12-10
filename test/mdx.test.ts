@@ -158,6 +158,34 @@ test('javascript: links in tags and components are left out, with a warning', as
   assert.match(copy, /- \*\*C\*\*: c\n/);
 });
 
+test('every attribute that holds an address is checked for javascript:, in tags and in raw HTML, and left out of the copy too', async () => {
+  const tags = await buildPage(
+    `${FRONT}<form action="javascript:alert(1)"><button formAction="javascript:alert(2)">Go</button></form>\n\n` +
+      '<p><object data=" JavaScript:x">o</object> <q cite="javascript:x">q</q> <video poster="javascript:x" /> <a ping="javascript:x" xlinkHref="javascript:x">a</a></p>\n',
+  );
+  const refused = (where: string, tag: string, key: string) => `page.mdx:${where}: <${tag}> has a javascript: address in "${key}", which would run code, so it is left out.`;
+  assert.deepEqual(tags.warnings, [
+    refused('5:1', 'form', 'action'),
+    refused('5:36', 'button', 'formAction'),
+    refused('7:4', 'object', 'data'),
+    refused('7:44', 'q', 'cite'),
+    refused('7:73', 'video', 'poster'),
+    refused('7:105', 'a', 'ping'),
+    refused('7:105', 'a', 'xlinkHref'),
+  ]);
+  assert.doesNotMatch(String(tags.files.get('page/index.html')?.data), /javascript/i);
+  assert.doesNotMatch(String(tags.files.get('page.md')?.data), /javascript/i);
+  assert.match(String(tags.files.get('page.md')?.data), /<form><button>Go<\/button><\/form>/);
+
+  const raw = await buildPage(
+    '# Page\n\n<form action="javascript:alert(1)"><button formaction="javascript:alert(2)">Go</button></form>\n\n<object data="javascript:x"></object> <video poster=javascript:x></video> <q cite="&#106;avascript:x">q</q>\n',
+    'page.md',
+  );
+  assert.equal(raw.warnings.filter((warning) => warning.includes('javascript:')).length, 5);
+  assert.doesNotMatch(String(raw.files.get('page/index.html')?.data), /javascript/i);
+  assert.doesNotMatch(String(raw.files.get('page.md')?.data), /javascript/i);
+});
+
 test('attribute values can be objects of plain data, with negative numbers, null, lists and nested objects', async () => {
   const site = await buildPage(
     `${FRONT}<TypeTable\n  type={{\n    a: { type: 'number', default: -1.5 },\n    "b-c": { type: \`text\`, default: null, required: true, deprecated: false },\n    3: { type: 'list', default: [1, 'two', { three: [true] }] },\n    __proto__: { type: 'kept' },\n  }}\n/>\n`,

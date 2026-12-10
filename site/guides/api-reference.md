@@ -69,16 +69,18 @@ Each operation has a heading, so it is in the table of contents and is a search 
 - its description;
 - how it signs in, from `security`;
 - its parameters, grouped into path, query, header and cookie parameters, with `style` and `explode` when they aren't the default;
-- its request body, as JSON, a form or a file upload, in the [JSON Schema view](components.mdx#json-schema), with its examples;
-- each response, with its headers, schema and examples;
+- its request body, as JSON, a form or a file upload, in the [JSON Schema view](components.mdx#json-schema), with its examples. Fields marked `readOnly` are left out, since only the API sends them;
+- each response, with its headers, schema and examples. Fields marked `writeOnly`, such as a password, are left out;
 - sample requests in curl, JavaScript (`fetch`) and Python (`requests`), as code tabs that remember the reader's choice;
 - the [Try it](#trying-a-request) panel.
 
-The samples use the first server listed for the operation, its path parameters and other required parameters, and its example body. When the server isn't a full address, such as `/v1`, `https://api.example.com` stands in. Sign-in values come from environment variables, `$TOKEN`, `$API_KEY`, `$USERNAME` and `$PASSWORD`, so a sample never holds a real one.
+The samples use the first server listed for the operation, its path parameters and other required parameters, and its example body, without `readOnly` fields. Query parameters are written in their `style` the same way the Try it panel sends them. When the server isn't a full address, such as `/v1`, `https://api.example.com` stands in. Sign-in values come from environment variables, `$TOKEN`, `$API_KEY`, `$USERNAME` and `$PASSWORD`, so a sample never holds a real one.
 
 `$ref`s work as they do in the [`Schema` component](components.mdx#json-schema): inside the file, or to other files inside the content folder.
 
-Text from the file is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, and only links to web pages, to pages of the site and to `#` anchors are kept. A `$ref` that leads nowhere, a sign-in scheme the file doesn't define, and an `operationId` used twice are warnings, so `--strict` catches them.
+Text from the file is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, only links to web pages, to pages of the site and to `#` anchors are kept, and code blocks in them are shown as written, without `[!code …]` marks. A `$ref` that leads nowhere, a sign-in scheme the file doesn't define, and an `operationId` used twice are warnings, so `--strict` catches them.
+
+A file can't make the build slow or huge. A schema, an example or a description nested more than 64 levels deep is shown cut short there, and an example or a sample longer than 20 KB is cut short too, each with a note under it and a warning naming the file.
 
 ## Webhooks
 
@@ -126,6 +128,7 @@ The panel is built so that a reader's sign-in values can't leak:
 - Requests go from the reader's browser straight to the API. There is no proxy: one would pass readers' tokens through your docs host, and a static host can't run one anyway.
 - The browser sends none of the reader's cookies with the request.
 - It sends only to a full `https://` address, or to `http://localhost`, `http://127.0.0.1` or `http://[::1]` for testing. A server written as a path, such as `/v1`, an `http://` address on another computer, and an address with a user name or password in it are refused, so a token can't go to the docs site by mistake. "Another address" follows the same rules.
+- It doesn't follow redirects, so sign-in values only ever go to the server chosen. When the API answers with a redirect, the panel says so and points to the curl sample.
 - Everything from the file and from the answer is shown as text.
 
 ### What a browser can't do

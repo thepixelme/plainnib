@@ -1,4 +1,6 @@
+import { cutShort, type Cut } from '../limits.ts';
 import { isObject } from '../schema/resolve.ts';
+import { withoutControls } from '../util.ts';
 import type { ApiMediaType, ApiModel, ApiOperation, ApiParameter, ApiServer } from './model.ts';
 import { exampleValue, objectFields, schemaFacts, type Direction } from './values.ts';
 
@@ -18,6 +20,8 @@ export interface CodeSamples {
   curl: string;
   javascript: string;
   python: string;
+  /** Says that the samples were cut short, because the values they send are too long. */
+  note?: string;
 }
 
 /** The address samples use when the file gives no full server address (none, or a relative one such as `/v1`). */
@@ -56,10 +60,12 @@ interface SampleRequest {
   body?: Body;
 }
 
-/** Sample requests for an operation. */
+/** Sample requests for an operation, each cut short when it is too long to show. */
 export function samples(operation: ApiOperation, model: ApiModel): CodeSamples {
   const request = buildRequest(operation, model);
-  return { curl: curl(request), javascript: javascript(request), python: python(request) };
+  const cut: Cut = {};
+  const made: CodeSamples = { curl: cutShort(curl(request), cut), javascript: cutShort(javascript(request), cut), python: cutShort(python(request), cut) };
+  return cut.long ? { ...made, note: 'Cut short: the values this sample sends are too long to show in full.' } : made;
 }
 
 // ---- The request ---------------------------------------------------------------------------------
@@ -114,7 +120,8 @@ function serverAddress(server: ApiServer | undefined): string {
   let url = server ? server.url.replace(/\{([^{}]*)\}/g, (whole, name: string) => server.variables.find((variable) => variable.name === name)?.default ?? whole) : '';
   if (url.startsWith('//')) url = `https:${url}`;
   else if (!/^[a-z][a-z\d+.-]*:\/\//i.test(url)) url = PLACEHOLDER_SERVER + (url === '' || url.startsWith('/') ? '' : '/') + url;
-  return url.replace(/\/+$/, '');
+  // The look-behind keeps this quick on a long run of slashes that isn't at the end.
+  return url.replace(/(?<!\/)\/+$/, '');
 }
 
 /** Adds the sign-in of the operation's first way to sign in, as placeholders. */
@@ -215,23 +222,39 @@ function pathValue(parameter: ApiParameter, value: unknown): string {
   return prefix + encode(scalar(value));
 }
 
-/** A query parameter as `name=value` pairs, in its style and percent-encoded. */
+/**
+ * A query parameter as `name=value` pairs, in its style (`form`, `spaceDelimited`, `pipeDelimited`
+ * or `deepObject`, exploded or not) and percent-encoded. The "Try it" panel's `queryParts`, in
+ * `assets/try-it.js`, writes them the same way, and a test holds the two to it.
+ */
 function queryValue(parameter: ApiParameter, value: unknown): string {
   const name = encode(parameter.name);
-  if (parameter.mediaType) return `${name}=${encode(JSON.stringify(value))}`;
+  const valueOf = (inner: unknown) => encodeValue(scalar(inner), parameter.allowReserved);
+  if (parameter.mediaType) return `${name}=${encodeValue(JSON.stringify(value) ?? '', parameter.allowReserved)}`;
+  const separator = parameter.style === 'spaceDelimited' ? '%20' : parameter.style === 'pipeDelimited' ? '%7C' : ',';
   if (Array.isArray(value)) {
-    const items = value.map((item) => encode(scalar(item)));
-    if (items.length === 0) return '';
-    if (parameter.style === 'spaceDelimited') return `${name}=${items.join('%20')}`;
-    if (parameter.style === 'pipeDelimited') return `${name}=${items.join('%7C')}`;
-    return parameter.explode ? items.map((item) => `${name}=${item}`).join('&') : `${name}=${items.join(',')}`;
+    if (value.length === 0) return '';
+    if (parameter.explode) return value.map((item) => `${name}=${valueOf(item)}`).join('&');
+    return `${name}=${value.map(valueOf).join(separator)}`;
   }
   if (isObject(value)) {
-    const pairs = Object.entries(value).map(([key, inner]) => [encode(key), encode(scalar(inner))] as const);
-    if (parameter.style === 'deepObject') return pairs.map(([key, inner]) => `${name}%5B${key}%5D=${inner}`).join('&');
-    return parameter.explode ? pairs.map(([key, inner]) => `${key}=${inner}`).join('&') : `${name}=${pairs.flat().join(',')}`;
+    if (parameter.style === 'deepObject') return deepParts(name, value, valueOf).join('&');
+    const pairs = Object.entries(value).map(([key, inner]) => [encode(key), valueOf(inner)]);
+    if (parameter.explode) return pairs.map(([key, inner]) => `${key}=${inner}`).join('&');
+    return `${name}=${pairs.flat().join(separator)}`;
   }
-  return `${name}=${encode(scalar(value))}`;
+  return `${name}=${valueOf(value)}`;
+}
+
+/** An object as `name[key]=value` parts, objects inside it as `name[key][inner]=value`, and a list as one part per item. */
+function deepParts(prefix: string, value: Record<string, unknown>, valueOf: (inner: unknown) => string, parts: string[] = []): string[] {
+  for (const [key, inner] of Object.entries(value)) {
+    const name = `${prefix}%5B${encode(key)}%5D`;
+    if (isObject(inner)) deepParts(name, inner, valueOf, parts);
+    else if (Array.isArray(inner)) for (const item of inner) parts.push(`${name}=${valueOf(item)}`);
+    else parts.push(`${name}=${valueOf(inner)}`);
+  }
+  return parts;
 }
 
 /** A header or cookie value, in the `simple` style. */
@@ -252,6 +275,12 @@ function scalar(value: unknown): string {
 
 function encode(text: string): string {
   return encodeURIComponent(text.toWellFormed());
+}
+
+/** A query value, percent-encoded. `allowReserved` leaves the reserved characters that can't break the query (`:/?[]@$,;`) as they are. */
+function encodeValue(text: string, allowReserved: boolean): string {
+  const encoded = encode(text);
+  return allowReserved ? encoded.replace(/%(3A|2F|3F|5B|5D|40|24|2C|3B)/gi, (ch) => decodeURIComponent(ch)) : encoded;
 }
 
 function oneLine(text: string): string {
@@ -315,10 +344,6 @@ function shellWord(parts: Part[]): string {
     return `"${parts.map((part) => (typeof part === 'string' ? withoutControls(part) : `$${part.env}`)).join('')}"`;
   }
   return parts.map((part) => (typeof part !== 'string' ? `"$${part.env}"` : part === '' ? '' : shellQuote(part))).join('');
-}
-
-function withoutControls(text: string): string {
-  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
 }
 
 function cookieParts(cookies: NamedValue[]): Part[] {

@@ -197,9 +197,11 @@ function readWords(meta: string, problem: (message: string) => void): FenceWords
 
 /**
  * A comment at the end of a line that holds only marks, in any of the usual comment styles:
- * `//`, `#`, `--`, `<!-- -->`, `/* *\/` and MDX's `{/* *\/}`.
+ * `//`, `#`, `--`, `<!-- -->`, `/* *\/` and MDX's `{/* *\/}`. It is matched against the line
+ * without its trailing spaces. A mark's words can't hold `[!code`, and each run of spaces can be
+ * read only one way, so a long line takes no longer than its length to check.
  */
-const MARK_COMMENT = /\s*(\/\/|#|--|<!--|\{\/\*|\/\*)\s*((?:\[!code\s+[^\]]+\]\s*)+)(-->|\*\/\}|\*\/)?\s*$/;
+const MARK_COMMENT = /(\/\/|#|--|<!--|\{\/\*|\/\*)\s*((?:\[!code\s+[^\]\s](?:[^\][]|\[(?!!code))*\]\s*)+)(-->|\*\/\}|\*\/)?$/;
 const CLOSERS: Record<string, string | undefined> = { '<!--': '-->', '/*': '*/', '{/*': '*/}' };
 
 interface Mark {
@@ -234,13 +236,13 @@ export function readMarks(source: string, problem: (line: number, message: strin
   source.split('\n').forEach((raw, index) => {
     let text = raw;
     let found: Mark[] = [];
-    const match = MARK_COMMENT.exec(raw);
+    const match = raw.includes('[!code') ? MARK_COMMENT.exec(raw.trimEnd()) : null;
     if (match && CLOSERS[match[1] ?? ''] === match[3]) {
       const written = [...(match[2] ?? '').matchAll(/\[!code\s+([^\]]+)\]/g)].map((mark) => mark[1] ?? '');
       const marks = written.map(readMark);
       if (marks.every((mark) => mark !== undefined)) {
         found = marks;
-        text = raw.slice(0, match.index);
+        text = raw.slice(0, match.index).trimEnd();
       } else {
         const unknown = written.filter((_, i) => !marks[i]).map((mark) => `[!code ${mark}]`);
         problem(index, `${unknown.join(', ')} isn't a mark plainnib knows, so it is shown as written. The marks are highlight, word, ++, -- and focus.`);
