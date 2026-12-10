@@ -212,7 +212,8 @@ export function parsePage(file: string, source: string): Page | undefined {
   if (title === undefined) {
     const heading = /^(?:[ \t]*\r?\n)*[ \t]{0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/.exec(text);
     if (heading?.[1]) {
-      title = heading[1].trim();
+      // Marks for headings, such as `[#intro]` or `[!toc]`, mean nothing on the page's title.
+      title = heading[1].replace(/(?:[ \t]+\[(?:#[^\]\s]*|!?toc)\])+$/, '').trim() || heading[1].trim();
       text = text.slice(heading[0].length);
     }
   }

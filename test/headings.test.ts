@@ -302,3 +302,10 @@ test('<InlineTOC> on a page without headings shows nothing, and holds only its l
   const other = await buildFiles({ 'page.mdx': `${FRONT}<InlineTOC items={toc.filter((x) => x.depth < 3)} open={false} />\n\n## A\n` });
   assert.deepEqual(other.build.warnings, ['page.mdx:5:1: <InlineTOC> has no "open" attribute, so it is ignored.']);
 });
+
+test('marks at the end of the page title are left out of the title', async () => {
+  const { parsePage } = await import('../src/content/load.ts');
+  assert.equal(parsePage('intro.md', '# Getting started [#start]\n\nText.\n')?.title, 'Getting started');
+  assert.equal(parsePage('intro.md', '# Notes [!toc] [#n]\n')?.title, 'Notes');
+  assert.equal(parsePage('intro.md', '# [toc]\n')?.title, '[toc]');
+});
