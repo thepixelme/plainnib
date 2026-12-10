@@ -1,0 +1,6 @@
+/* plainnib: math drawn as a block scrolls sideways on a narrow screen instead of widening the page. */
+.math-display {
+  margin: 1em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}

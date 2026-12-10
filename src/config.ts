@@ -75,6 +75,11 @@ export interface SiteConfig {
   frontmatter?: string | Record<string, unknown>;
   /** The languages the content is written in, and how files say theirs. Default: none, one language. */
   i18n?: I18nSetting;
+  /**
+   * Draw TeX between dollar signs, and in `math` code blocks, as math, at build time. Needs the
+   * `temml` package, which the site installs. Default: false, because dollar signs are common in docs.
+   */
+  math: boolean;
 }
 
 /** The `i18n` setting. */
@@ -170,7 +175,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
       throw new Error(`${CONFIG_FILE}: "${key}" must be a string.`);
     }
   }
-  for (const key of ['credit', 'lastUpdated', 'pageHistory', 'pageActions', 'codeCopy', 'imageZoom'] as const) {
+  for (const key of ['credit', 'lastUpdated', 'pageHistory', 'pageActions', 'codeCopy', 'imageZoom', 'math'] as const) {
     if (input[key] !== undefined && typeof input[key] !== 'boolean') {
       throw new Error(`${CONFIG_FILE}: "${key}" must be true or false.`);
     }
@@ -194,6 +199,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     pageActions: (input.pageActions as boolean | undefined) ?? true,
     codeCopy: (input.codeCopy as boolean | undefined) ?? true,
     imageZoom: (input.imageZoom as boolean | undefined) ?? true,
+    math: input.math === true,
     search: readSearch(input.search),
     openapi: readOpenApi(input.openapi),
     ...readFrontmatter(input.frontmatter),

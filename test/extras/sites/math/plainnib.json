@@ -1,0 +1,6 @@
+{
+  "title": "Math test",
+  "url": "https://example.com/docs/",
+  "math": true,
+  "i18n": { "defaultLanguage": "en", "languages": ["en", "vi"] }
+}
