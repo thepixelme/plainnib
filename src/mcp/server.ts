@@ -132,6 +132,9 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
         lines.push('', `## ${section && name ? sectionLabel({ name, title: section }) : section || 'Docs'}`);
       }
       lines.push(`- ${oneLine(page.title)}: ${page.url}${page.description ? `\n  ${oneLine(page.description)}` : ''}`);
+      // A page made once for each value, such as each framework, names its values, so its pages can be told apart.
+      const values = variantLine(page);
+      if (values) lines.push(`  ${values}`);
       // The site's own frontmatter keys, as JSON on one line, so agents can tell pages apart by them.
       if (page.fields && Object.keys(page.fields).length > 0) lines.push(`  Fields: ${JSON.stringify(page.fields)}`);
     }
@@ -200,7 +203,8 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
       }
       const markdown = await docs.markdown(page);
       const newline = markdown.indexOf('\n');
-      const about = translated ? `\n${languageNote(site, page, untranslated)}` : '';
+      const values = variantLine(page);
+      const about = (values ? `\n${values}` : '') + (translated ? `\n${languageNote(site, page, untranslated)}` : '');
       const body = newline === -1 ? markdown : `${markdown.slice(0, newline)}\n\nURL: ${page.url}${about}\n${markdown.slice(newline + 1)}`;
       return text(body);
     },
@@ -265,6 +269,16 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
   );
 
   return server;
+}
+
+/**
+ * For a page made once for each value of the `[name]` folders it is in, the line that names its
+ * values: `Variant: framework = astro, pm = pnpm.` Nothing for other pages.
+ */
+function variantLine(page: PageInfo): string | undefined {
+  const props = (page as Partial<PageInfo>).props;
+  if (!props || typeof props !== 'object' || Object.keys(props).length === 0) return undefined;
+  return `Variant: ${Object.entries(props).map(([name, value]) => `${oneLine(name)} = ${oneLine(String(value))}`).join(', ')}.`;
 }
 
 /** The line under a page's URL that names its language and the other languages it is in. */

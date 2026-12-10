@@ -10,6 +10,32 @@ import type { EsNode } from './nodes.ts';
 /** What `when` may use, for messages. */
 export const WHEN_PARTS = 'props.name, text in quotes, ===, !==, &&, ||, ! and brackets';
 
+/** `{props.name}` in a page's title or description, written exactly so, which takes the page's value. */
+export const PROP_IN_TEXT = /\{props\.([A-Za-z_$][\w$]*)\}/g;
+
+/** Names in quotes, joined as words: `"a"`, `"a" and "b"`, `"a", "b" and "c"`. */
+export function listed(names: string[]): string {
+  const quoted = names.map((name) => `"${name}"`);
+  return quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}` : (quoted[0] ?? '');
+}
+
+/**
+ * Says that a page asks for a value it doesn't have. `subject` is what asks, such as
+ * `{props.framework}`, and `names` are the values the page has, from the `[name]` folders it sits in.
+ */
+export function missingValue(subject: string, name: string, names: string[]): string {
+  if (names.length === 0) {
+    return (
+      `${subject} asks for the value "${name}", but this page isn't inside a [name] folder, so it has no values. ` +
+      `Values come from the folders a page sits in, such as [${name}]/.`
+    );
+  }
+  return (
+    `${subject} asks for the value "${name}", but this page has only ${listed(names)}. ` +
+    `Each is named after its folder, without the brackets: [${names[0]}]/ gives props.${names[0]}.`
+  );
+}
+
 /** A part of `when` that isn't allowed, and why. */
 export class NotAllowed extends Error {
   readonly node: EsNode;

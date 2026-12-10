@@ -1,0 +1,18 @@
+---
+title: Run with {props.pm}
+---
+
+Start the {props.framework} dev server:
+
+<show when={props.pm === 'npm'}>
+```bash
+npm run dev
+```
+</show>
+<show when={props.pm === 'pnpm'}>
+```bash
+pnpm dev
+```
+</show>
+
+See [the install guide](../install.mdx) for {props.framework}.

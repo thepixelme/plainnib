@@ -1,0 +1,56 @@
+---
+title: Install for {props.framework}
+description: Set up {props.framework} with plainnib.
+---
+
+How to add plainnib to a {props.framework} project.
+
+## Steps for {props.framework}
+
+<Steps>
+<Step>
+
+### Make a project
+
+Make a new {props.framework} project.
+
+</Step>
+<show when={props.framework === 'astro'}>
+<Step>
+
+### Add the integration
+
+Add the integration to `astro.config.mjs`.
+
+</Step>
+</show>
+<Step>
+
+### Add the docs
+
+Add a `docs` folder.
+
+</Step>
+</Steps>
+
+## Install the package
+
+```bash tab="npm"
+npm i plainnib
+```
+
+<show when={props.framework === 'next'}>
+```bash tab="bun"
+bun add plainnib
+```
+</show>
+
+```bash tab="pnpm"
+pnpm add plainnib
+```
+
+Then [deploy it](./deploy.mdx).
+
+<show when={props.framework === 'next'}>
+Moving from an older version? See [the migration guide](./migrate.mdx#before-you-start).
+</show>

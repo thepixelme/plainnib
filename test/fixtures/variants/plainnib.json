@@ -1,0 +1,6 @@
+{
+  "title": "Variants test site",
+  "description": "Pages made once for each framework and package manager.",
+  "url": "https://docs.example.com/",
+  "github": { "repo": "thepixelme/plainnib", "edit": true }
+}

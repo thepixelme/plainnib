@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import { compareTitles, humanize, isScriptUrl } from '../util.ts';
-import { isGroupFolder, META_FILE, type Content, type FolderMeta, type Page } from './load.ts';
+import { isGroupFolder, META_FILE, variantFolderName, type Content, type FolderMeta, type Page } from './load.ts';
+import { valueTitle } from './variants.ts';
 
 /** An icon from `_meta.json` or frontmatter: text such as an emoji, or an image in the content folder. */
 export type Icon = { kind: 'text'; text: string } | { kind: 'image'; path: string; mask: boolean };
@@ -23,6 +24,8 @@ export interface TreeFolder {
   defaultOpen: boolean;
   /** A top-level folder shown as a tab of its own (`"root": true`). */
   tab: boolean;
+  /** Set on a folder made for one value of a `[name]` folder, such as `guides/astro` for `guides/[framework]`. */
+  variant?: { name: string; value: string };
   children: TreeNode[];
 }
 
@@ -66,22 +69,57 @@ export function buildTree(content: Content, language = content.i18n?.default): S
   const other = content.i18n !== undefined && language !== content.i18n.default;
   const own = other ? content.languageMetas?.get(language ?? '') : undefined;
   // Another language's sidebar falls back to the default's `_meta.json` files, whose problems the default's sidebar has said.
+  // The folders made for a `[name]` folder's values share its `_meta.json`, whose problems are said once.
   const warn = (message: string) => {
-    if (!other || !content.warnings.includes(message)) content.warnings.push(message);
+    if (!(other || content.variants) || !content.warnings.includes(message)) content.warnings.push(message);
+  };
+  /**
+   * The `_meta` files a folder's settings come from, each one's settings replacing the ones before:
+   * the default language's, then the language's own. A folder made for a value of a `[name]` folder
+   * first takes that folder's settings, then the value, capitalized, as its title.
+   */
+  const layersOf = (path: string): (FolderMeta | undefined)[] => {
+    const written = [content.metas.get(path), own?.get(path)];
+    const variant = content.variants?.get(path);
+    if (!variant) return written;
+    const shared = [content.metas.get(variant.folder), own?.get(variant.folder)].map((meta) => meta && { ...meta, title: undefined });
+    return [...shared, { title: valueTitle(variant.value) }, ...written];
   };
   /** A folder's settings, each from the language's `_meta` file if it has it, or else the default's. */
   const metaOf = (path: string): FolderMeta | undefined => {
-    const fallback = content.metas.get(path);
-    const mine = own?.get(path);
-    if (!mine) return fallback;
-    const merged: FolderMeta = { ...fallback };
-    for (const [key, value] of Object.entries(mine)) if (value !== undefined) Object.assign(merged, { [key]: value });
+    const layers = layersOf(path).filter((meta) => meta !== undefined);
+    if (layers.length < 2) return layers[0];
+    const merged: FolderMeta = {};
+    for (const layer of layers) for (const [key, value] of Object.entries(layer)) if (value !== undefined) Object.assign(merged, { [key]: value });
     return merged;
   };
   /** The `_meta` file a folder's setting comes from, for messages and for icons written relative to it. */
   const fileOf = (path: string, key: keyof FolderMeta): string => {
-    const meta = own?.get(path)?.[key] !== undefined ? own?.get(path) : content.metas.get(path);
+    const meta = layersOf(path).findLast((layer) => layer?.[key] !== undefined && layer.file !== undefined) ?? content.metas.get(path);
     return meta?.file ?? (path ? `${path}/${META_FILE}` : META_FILE);
+  };
+  /** The folders made for a `[name]` folder's values, such as `next` and `astro` for `[framework]`, among a folder's children, in the values' order. */
+  const valueFolders = (parent: TreeFolder, entry: string): TreeFolder[] => {
+    if (!content.variants || variantFolderName(entry) === undefined) return [];
+    const folder = [content.variants.get(parent.path)?.folder ?? parent.path, entry].filter(Boolean).join('/');
+    return parent.children
+      .filter((node): node is TreeFolder => node.type === 'folder' && content.variants?.get(node.path)?.folder === folder)
+      .sort((a, b) => (content.variants?.get(a.path)?.index ?? 0) - (content.variants?.get(b.path)?.index ?? 0));
+  };
+  /** Nodes with the folders made for one `[name]` folder's values put in the values' order, in the places those folders had. */
+  const inValueOrder = (nodes: TreeNode[]): TreeNode[] => {
+    if (!content.variants) return nodes;
+    const valueOf = (node: TreeNode) => (node.type === 'folder' ? content.variants?.get(node.path) : undefined);
+    const groups = new Map<string, TreeNode[]>();
+    for (const node of nodes) {
+      const value = valueOf(node);
+      if (value) groups.set(value.folder, [...(groups.get(value.folder) ?? []), node]);
+    }
+    for (const group of groups.values()) group.sort((a, b) => (valueOf(a)?.index ?? 0) - (valueOf(b)?.index ?? 0));
+    return nodes.map((node) => {
+      const value = valueOf(node);
+      return (value && groups.get(value.folder)?.shift()) || node;
+    });
   };
   // With translations in language folders, a file in the default language's folder is served without it.
   const served = (file: string) => content.i18n?.assetPath(file) ?? file;
@@ -115,6 +153,8 @@ export function buildTree(content: Content, language = content.i18n?.default): S
     const where = fileOf(folder.path, 'pages');
     const name = nameOf(folder.path);
     folder.title = meta?.title ?? folder.index?.title ?? humanize(isGroupFolder(name) ? name.slice(1, -1) : name);
+    const value = content.variants?.get(folder.path);
+    if (value) folder.variant = { name: value.name, value: value.value };
     folder.description = meta?.description ?? '';
     folder.defaultOpen = meta?.defaultOpen ?? false;
     const iconFile = fileOf(folder.path, 'icon');
@@ -139,13 +179,19 @@ export function buildTree(content: Content, language = content.i18n?.default): S
       Number(isHome(b)) - Number(isHome(a)) || compareTitles(label(a), label(b));
 
     if (!meta?.pages) {
-      folder.children.sort(byTitle);
+      folder.children = inValueOrder(folder.children.sort(byTitle));
       return;
     }
     const byKey = new Map(folder.children.map((node) => [key(node), node]));
+    // A folder made for one value can lack a page made only for other values, which its `[name]` folder's list names.
+    const template = content.variants?.get(folder.path)?.folder;
+    const inAnother = (name: string) =>
+      template !== undefined &&
+      [...folders.values()].some((other) => content.variants?.get(other.path)?.folder === template && other.children.some((node) => key(node) === name));
     const find = (entry: string, raw: string) => {
-      const node = byKey.get(entry.replace(/^\.\//, '').replace(/\.mdx?$/i, ''));
-      if (!node && !(folder.path !== '' && entry === 'index')) {
+      const name = entry.replace(/^\.\//, '').replace(/\.mdx?$/i, '');
+      const node = byKey.get(name);
+      if (!node && !(folder.path !== '' && entry === 'index') && !inAnother(name)) {
         warn(`${where} lists "${raw}", but there is no such page or folder.`);
       }
       return node;
@@ -154,8 +200,8 @@ export function buildTree(content: Content, language = content.i18n?.default): S
     const excluded = new Set<TreeNode>();
     for (const entry of meta.pages) {
       if (entry.startsWith('!')) {
-        const node = find(entry.slice(1), entry);
-        if (node) excluded.add(node);
+        const values = valueFolders(folder, entry.slice(1));
+        for (const node of values.length > 0 ? values : [find(entry.slice(1), entry)]) if (node) excluded.add(node);
       }
     }
     const listed = new Set<TreeNode>();
@@ -198,12 +244,15 @@ export function buildTree(content: Content, language = content.i18n?.default): S
         result.push(...node.children);
         continue;
       }
-      const node = find(entry, entry);
-      if (!node || listed.has(node)) continue;
-      listed.add(node);
-      result.push(node);
+      // `[framework]` stands for the folders made for its values.
+      const values = valueFolders(folder, entry);
+      for (const node of values.length > 0 ? values : [find(entry, entry)]) {
+        if (!node || listed.has(node)) continue;
+        listed.add(node);
+        result.push(node);
+      }
     }
-    const rest = folder.children.filter((node) => !listed.has(node) && !excluded.has(node)).sort(byTitle);
+    const rest = inValueOrder(folder.children.filter((node) => !listed.has(node) && !excluded.has(node)).sort(byTitle));
     const reversed = [...rest].sort((a, b) => Number(isHome(b)) - Number(isHome(a)) || compareTitles(label(b), label(a)));
     folder.children = result.flatMap((item) => (item === REST ? rest : item === REST_REVERSED ? reversed : [item]));
   };
@@ -303,4 +352,26 @@ export function breadcrumbsOf(tree: SiteTree, page: Page): TreeFolder[] {
     if (folder && folder.index !== page) crumbs.push(folder);
   }
   return crumbs;
+}
+
+/**
+ * A page's title, and for a page made for some values, the titles of their folders after it, in
+ * brackets, unless the title names the value already: `Install (Astro)`. It tells apart the pages
+ * made from one file, in search results and lists.
+ */
+export function titleWithValues(tree: SiteTree, page: Page): string {
+  if (!page.props) return page.title;
+  const parts = page.baseFile.split('/');
+  const named: string[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    const folder = tree.folders.get(parts.slice(0, i).join('/'));
+    if (folder?.variant && !mentions(page.title, folder.variant.value)) named.push(folder.title);
+  }
+  return named.length > 0 ? `${page.title} (${named.join(', ')})` : page.title;
+}
+
+/** Whether a title has a word, without regard to capitals: `Install for Astro` has `astro`. */
+function mentions(title: string, word: string): boolean {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(title);
 }

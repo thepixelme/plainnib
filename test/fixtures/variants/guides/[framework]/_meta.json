@@ -1,0 +1,4 @@
+{
+  "staticParams": [{ "framework": "next" }, { "framework": "astro" }],
+  "pages": ["install", "deploy", "migrate", "[pm]"]
+}

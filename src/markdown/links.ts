@@ -18,6 +18,13 @@ export interface LinkTargets {
    * part after `#`, so a link stays in the language of the page it is written in.
    */
   localize?: (page: Page, fragment: string | undefined) => Page;
+  /**
+   * With `[name]` folders: the page a link to a file in one goes to, given a page made from that
+   * file and the part after `#`. The file is a page for each value, so this is the one with the
+   * linking page's values, in its language. `note` says, for a warning, when the link can't tell
+   * which page it means: it follows "links to <file>, ".
+   */
+  variant?: (page: Page, fragment: string | undefined) => { page: Page; note?: string };
   urls: SiteUrls;
 }
 
@@ -26,7 +33,10 @@ export interface ResolvedLink {
   html: string;
   /** Link for the Markdown copy: a full URL when the site URL is known. */
   markdown: string;
-  /** Set when the link points at a page or file that doesn't exist. */
+  /**
+   * Set when the link points at a page or file that doesn't exist, or for a warning, such as for a
+   * link to a file in a `[name]` folder that can't tell which value's page it means.
+   */
   broken?: string;
   /** The page linked to, when it is one. */
   page?: Page;
@@ -42,6 +52,8 @@ export interface ResolvedLink {
 export const SCRIPT_LINK = 'has a javascript: link, which would run code, so it is not linked';
 
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:/i;
+/** A path through a `[name]` folder. */
+const VARIANT_FOLDER = /(?:^|\/)\[[^/]*\]\//;
 
 /**
  * Resolves a link written in `fromFile`. Links to `.md` and `.mdx` files become page links (and links to
@@ -81,7 +93,9 @@ export function resolveLink(url: string, fromFile: string, targets: LinkTargets)
     // Keep it as written.
   }
   const toPage = (found: Page, byFile: boolean): ResolvedLink => {
-    const page = targets.localize?.(found, fragment) ?? found;
+    // A file in a `[name]` folder is a page for each value. A link to a page's own file, or to its address, names one already.
+    const variant = byFile && found.variant && targets.variant && VARIANT_FOLDER.test(target) ? targets.variant(found, fragment) : undefined;
+    const page = variant?.page ?? targets.localize?.(found, fragment) ?? found;
     // A page shown untranslated has no Markdown copy of its own: its original's is the same.
     const copy = page.untranslated ? page.basePath : page.path;
     return {
@@ -89,6 +103,7 @@ export function resolveLink(url: string, fromFile: string, targets: LinkTargets)
       markdown: (byFile ? urls.absolute(urls.markdownPath(copy)) : urls.absolutePage(page.path)) + suffix,
       page,
       ...(fragment ? { fragment } : {}),
+      ...(variant?.note ? { broken: `links to ${path}, ${variant.note}` } : {}),
     };
   };
 
