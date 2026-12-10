@@ -127,7 +127,8 @@ export function renderPage(view: PageView): string {
 
   return [
     '<!doctype html>',
-    `<html lang="en" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}>`,
+    // `data-search-server` has the browser ask the search endpoint, and tells `serve` to answer it.
+    `<html lang="en" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${config.search.server ? ' data-search-server' : ''}>`,
     `<head>\n${head.filter(Boolean).join('\n')}\n</head>`,
     `<body>\n${body.filter(Boolean).join('\n')}\n</body>`,
     '</html>',

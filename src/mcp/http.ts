@@ -63,9 +63,9 @@ export function createDocsMcpHandler(options: DocsMcpHandlerOptions): DocsMcpHan
   };
 }
 
-/** Bridges Node's `http` to a web-standard handler. */
+/** Bridges Node's `http` to a web-standard handler, such as the MCP or the search endpoint. */
 export async function handleNodeRequest(
-  handler: DocsMcpHandler,
+  handler: Pick<DocsMcpHandler, 'fetch'>,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {

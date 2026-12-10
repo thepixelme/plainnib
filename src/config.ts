@@ -59,8 +59,20 @@ export interface SiteConfig {
   codeCopy: boolean;
   /** Let readers click an image shown smaller than its real size to see it full size. Default: true. */
   imageZoom: boolean;
+  /** Search settings: `{"server": true}` has pages ask the site's search endpoint. */
+  search: SearchSetting;
   /** API reference pages made from OpenAPI files. Default: none. */
   openapi: OpenApiSetting[];
+}
+
+/** The `search` setting. */
+export interface SearchSetting {
+  /**
+   * Pages ask `<base>_plainnib/search`, which `serve`, `dev` and `createDocsSearchHandler` answer,
+   * instead of downloading the whole index; if it doesn't answer, they download the index as
+   * before. Default: false.
+   */
+  server: boolean;
 }
 
 /**
@@ -140,6 +152,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     pageActions: (input.pageActions as boolean | undefined) ?? true,
     codeCopy: (input.codeCopy as boolean | undefined) ?? true,
     imageZoom: (input.imageZoom as boolean | undefined) ?? true,
+    search: readSearch(input.search),
     openapi: readOpenApi(input.openapi),
   };
   if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');
@@ -298,6 +311,19 @@ function repoFolder(written: string): string | undefined {
 export function isPictureForm(value: string): boolean {
   if (/^https:\/\//i.test(value)) return URL.canParse(value);
   return !value.startsWith('//') && !/^[a-z][a-z\d+.-]*:/i.test(value);
+}
+
+/** Reads `search`: `{"server": true}` or `{"server": false}`. */
+function readSearch(value: unknown): SearchSetting {
+  if (value === undefined) return { server: false };
+  if (!isObject(value)) throw new Error(`${CONFIG_FILE}: "search" must be an object, such as {"server": true}.`);
+  for (const key of Object.keys(value)) {
+    if (key !== 'server') throw new Error(`${CONFIG_FILE}: "search" has "${key}", which isn't one of its settings: "server".`);
+  }
+  if (value.server !== undefined && typeof value.server !== 'boolean') {
+    throw new Error(`${CONFIG_FILE}: "search.server" must be true or false.`);
+  }
+  return { server: value.server === true };
 }
 
 function readBanner(value: unknown): Banner {

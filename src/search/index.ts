@@ -25,14 +25,24 @@ export interface SearchFile {
   index: AsPlainObject;
 }
 
+/** One result, as the browser's search shows it and the search endpoint answers it. */
 export interface SearchHit {
   path: string;
   anchor: string;
+  /** The page's top-level folder, `''` for pages outside one. */
+  section: string;
   title: string;
   heading: string;
   url: string;
   snippet: string;
+  /** The words of the page that matched, which the browser marks in the snippet. */
+  terms: string[];
 }
+
+/** How many results the browser's search shows: the search endpoint's default `limit`. */
+export const SHOWN_RESULTS = 10;
+/** The longest query the search endpoint takes, in characters. */
+export const MAX_QUERY = 200;
 
 /** Longest stored text per section; enough for a snippet around the match. */
 const MAX_TEXT = 2000;
@@ -53,8 +63,22 @@ export function buildSearchFile(docs: SearchDoc[]): SearchFile {
 export interface SearchIndex {
   /** Whether results can be limited to one section (search.json version 2 and later). */
   sections: boolean;
-  /** The best matches; with `section`, only matches in that top-level folder. */
+  /** The best matches, as `findResults` finds them; with `section`, only matches in that top-level folder. */
   search(query: string, limit: number, section?: string): SearchHit[];
+}
+
+/**
+ * The search rules, which the browser, the MCP server and the search endpoint all follow: every
+ * word must match, and if nothing does, any word may. With `section`, only results in that
+ * top-level folder count; no section, or `''`, searches them all. The filter runs inside the
+ * search, so a limit counts only results that pass it.
+ *
+ * `findResults` in assets/app.js is the browser's copy: keep the two the same.
+ */
+export function findResults(search: MiniSearch<SearchDoc>, query: string, section?: string): SearchResult[] {
+  const filter = section ? (result: SearchResult) => result.section === section : undefined;
+  const results = search.search(query, { combineWith: 'AND', filter });
+  return results.length > 0 ? results : search.search(query, { filter });
 }
 
 export const OLD_SEARCH_FILE =
@@ -68,25 +92,24 @@ export function loadSearchFile(file: SearchFile): SearchIndex {
   return {
     sections: file.version >= 2,
     search(query, limit, section) {
-      if (section !== undefined && file.version < 2) throw new Error(OLD_SEARCH_FILE);
-      // The filter runs inside the search, so `limit` counts only matching results.
-      const filter = section === undefined ? undefined : (result: SearchResult) => result.section === section;
-      // Every word must match; if nothing does, any word may.
-      let results = search.search(query, { combineWith: 'AND', filter });
-      if (results.length === 0) results = search.search(query, { filter });
-      return results.slice(0, limit).map((result) => ({
-        path: String(result.path),
-        anchor: String(result.anchor),
-        title: String(result.title),
-        heading: String(result.heading),
-        url: String(result.url),
-        snippet: makeSnippet(String(result.text), result.terms),
-      }));
+      if (section && file.version < 2) throw new Error(OLD_SEARCH_FILE);
+      return findResults(search, query, section)
+        .slice(0, limit)
+        .map((result) => ({
+          path: String(result.path),
+          anchor: String(result.anchor),
+          section: typeof result.section === 'string' ? result.section : '',
+          title: String(result.title),
+          heading: String(result.heading),
+          url: String(result.url),
+          snippet: makeSnippet(String(result.text), result.terms),
+          terms: result.terms,
+        }));
     },
   };
 }
 
-/** About `length` characters of `text` around the first matched term. */
+/** About `length` characters of `text` around the first matched term. assets/app.js has the same function. */
 export function makeSnippet(text: string, terms: string[], length = 160): string {
   const lower = text.toLowerCase();
   let at = -1;
