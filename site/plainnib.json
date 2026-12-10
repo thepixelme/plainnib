@@ -1,5 +1,6 @@
 {
   "title": "plainnib",
+  "url": "https://plainnib.com/",
   "description": "Turn a folder of Markdown into a docs website, with a built-in MCP server for AI agents.",
   "github": "https://github.com/thepixelme/plainnib",
   "openapi": [{ "file": "examples/shop-api.yaml", "folder": "reference/example-api" }]
