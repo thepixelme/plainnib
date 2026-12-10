@@ -239,7 +239,14 @@ export class MarkdownRenderer {
     }
     const { start, end } = source;
     let markdown = source.body.slice(start, end);
-    const inside = edits.filter((edit) => edit.start >= start && edit.end <= end);
+    // Only the part of each edit inside the part shown counts. Taking out a heading takes the blank
+    // line after it too, which runs past the end of a section that the heading ends.
+    const inside: SourceEdit[] = [];
+    for (const edit of edits) {
+      const from = Math.max(edit.start, start);
+      const to = Math.min(edit.end, end);
+      if (from < to || (from === to && edit.start === edit.end)) inside.push({ ...edit, start: from, end: to });
+    }
     for (const edit of inside.sort((a, b) => b.start - a.start)) {
       markdown = markdown.slice(0, edit.start - start) + edit.text + markdown.slice(edit.end - start);
     }

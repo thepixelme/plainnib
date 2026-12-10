@@ -3,7 +3,7 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { PAGE_FILE, sourceOf, withoutFrontmatter, type Page } from '../content/load.ts';
-import { MAX_INCLUDE_BYTES, MAX_INCLUDE_DEPTH } from '../limits.ts';
+import { MAX_INCLUDE_BYTES, MAX_INCLUDE_DEPTH, MAX_INCLUDED_BYTES, MAX_INCLUDES } from '../limits.ts';
 import type { OpenApiFiles } from '../openapi/site.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { createSlugger } from '../util.ts';
@@ -90,6 +90,9 @@ export class PageSources {
   readonly root: Source;
   #context: IncludeContext;
   #sourceOf = new WeakMap<MdNode, Source>();
+  /** The includes read so far for the page, through other files too, and the bytes of text they read. */
+  #includes = 0;
+  #includedBytes = 0;
 
   constructor(context: IncludeContext) {
     this.#context = context;
@@ -222,6 +225,13 @@ export class PageSources {
     const start = slot.position?.start.offset ?? 0;
     const end = slot.position?.end.offset ?? start;
     const tag = `<include>${written}</include>`;
+    // Counted before anything is read, so files that include each other many times stop the build before the page grows.
+    if (++this.#includes > MAX_INCLUDES) {
+      throw new Error(
+        `${at}: ${tag} would give ${page.file} more than ${MAX_INCLUDES} includes, counting each time a file is included, through other files too. ` +
+          `A page can have at most ${MAX_INCLUDES}.`,
+      );
+    }
     const refuse = (problem: string): MdNode[] => {
       warn(`${at}: ${tag} ${problem}.`);
       const words = `Couldn't include ${written || 'a file'}.`;
@@ -279,6 +289,14 @@ export class PageSources {
     }
     // A NUL byte near the start means a picture, an archive or the like, which would show as noise.
     if (raw.slice(0, BINARY_CHECK).includes('\0')) return refuse(`points to ${file}, which isn't a text file`);
+    // The whole file counts, even when only a section or a region of it is shown, since all of it is read.
+    this.#includedBytes += Buffer.byteLength(raw);
+    if (this.#includedBytes > MAX_INCLUDED_BYTES) {
+      throw new Error(
+        `${at}: ${tag} would give ${page.file} more than ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB of included text, counting a file again each time it is included. ` +
+          `A page can include at most ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB in all.`,
+      );
+    }
 
     if (!markdown) {
       let code = raw.replace(/\r\n?/g, '\n');
