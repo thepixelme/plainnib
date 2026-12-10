@@ -38,7 +38,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `url` | none | Where the site will live. Gives `llms.txt`, the Markdown copies and the MCP tools full URLs, sets the sub-path, such as `/my-project/`, and turns on the "Open in" links |
 | `logo` | none | An image shown before the title, and used as the page icon. A path in your content folder, or a full URL; or `{"light": …, "dark": …}` for one per mode |
 | `image` | none | The picture shown when a link to a page is shared: a file in the content folder, or a full `https://` address. A page can set its own; see [Link previews](../guides/home-and-look.md#link-previews) |
-| `socialImages` | `false` | Draws a 1200 × 630 picture for each page without an `image` of its own, with the logo, the site's and page's titles and the page's description, when the site is built. Needs `url` and the `takumi-js` package: run `npm i -D takumi-js` in the site's folder. Its font draws Latin letters; for other scripts, name font files in the content folder: `{"font": "fonts/NotoSansJP.ttf"}`, or a list |
+| `socialImages` | `false` | `true` draws a 1200 × 630 picture for each page without an `image` of its own, with the logo, the site's and page's titles and the page's description, when the site is built. Needs `url` and the [`takumi-js` package](#optional-packages). Its font draws Latin letters; for other scripts, name font files in the content folder: `{"font": "fonts/NotoSansJP.ttf"}`, or a list. See [Pictures drawn for each page](../guides/home-and-look.md#pictures-drawn-for-each-page) |
 | `github` | none | The repository's address adds a GitHub link to the header. `{"repo": "owner/name", …}` can also add edit links and the star count; see [GitHub and page history](../guides/github.md) |
 | `links` | none | Links in the header, and in the menu on phones: a list of `{"text": …, "href": …}` |
 | `banner` | none | A message above the header on every page: `{"text": …}`, with an optional `href`, and an `id` that lets readers close it |
@@ -48,8 +48,8 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `pageActions` | `true` | Shows "Copy Markdown", "Open in ChatGPT" and "Open in Claude" under each page's title |
 | `codeCopy` | `true` | Gives every code block a button that copies its code. Set it to `false` to remove the buttons |
 | `imageZoom` | `true` | Opens an image shown smaller than its file at full size when it is clicked. Set it to `false` to turn this off |
-| `math` | `false` | Draws TeX between dollar signs, `$…$` in a line and `$$` on lines of their own, and in `math` code blocks, as math when the site is built. Needs the `temml` package: run `npm i -D temml` in the site's folder |
-| `mermaid` | `false` | Draws `mermaid` code blocks as diagrams, with Mermaid in the reader's browser; without JavaScript they show as code. Needs the `mermaid` package: run `npm i -D mermaid` in the site's folder |
+| `math` | `false` | Draws TeX between dollar signs, `$…$` in a line and `$$` on lines of their own, and in `math` code blocks, as math when the site is built. Needs the [`temml` package](#optional-packages). See [Math](../guides/math.md) |
+| `mermaid` | `false` | Draws `mermaid` code blocks as diagrams, with Mermaid in the reader's browser; without JavaScript they show as code. Needs the [`mermaid` package](#optional-packages). See [Diagrams](../guides/diagrams.md) |
 | `search` | `{"server": false}` | `{"server": true}` sends each search to a [search endpoint](../guides/search.md#a-search-endpoint) instead of downloading the index |
 | `feedback` | none | Asks "Was this page helpful?" under each page: `{"url": …}` posts the answer to your own address, and `{"github": true}` opens a GitHub issue with it. See [Feedback](../guides/feedback.md) |
 | `frontmatter` | none | A JSON Schema that each page's frontmatter is checked against: the path of a JSON or YAML file in the content folder, or the schema itself. See [Your own keys](../guides/writing-pages.md#your-own-keys) |
@@ -58,6 +58,26 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `credit` | `true` | Shows "Built with plainnib" in the footer and a `generator` tag in each page. Set it to `false` to remove both |
 
 Without `url`, links in `llms.txt` and the Markdown copies are paths, and `build` prints a note saying so. Link previews then have no picture, and [changelog pages](../guides/changelog.md) no feed. A `javascript:` link in `links`, `banner` or `github` stops the build, since it would be on every page. [Home page and look](../guides/home-and-look.md) shows the logo, links, banner and accent in use.
+
+## Optional packages
+
+Three settings use a package that plainnib doesn't install. A site that turns one on installs its package itself:
+
+| Setting | Package | Oldest version that works | Install it with |
+|---|---|---|---|
+| `math` | `temml` | 0.14.0 | `npm i -D temml` |
+| `mermaid` | `mermaid` | 12.0.0 | `npm i -D mermaid` |
+| `socialImages` | `takumi-js` | 2.22.0 | `npm i -D takumi-js` |
+
+Install it in the project that holds the content folder, with npm or another package manager that makes a `node_modules` folder. The build looks for the package as Node would from the content folder: in its `node_modules`, then in the `node_modules` of each folder above it. When it isn't there, the build looks beside plainnib itself, so a package installed in the same place as plainnib is found too.
+
+A package is looked for only when its setting is on, and for `socialImages` only by `build`, since `dev` draws no pictures. Its version is checked too. Missing, older than the version above, or damaged, it stops the build, with a message naming the setting, where it looked and the command to run:
+
+```text
+error: Math needs the package temml 0.14.0 or newer, because plainnib.json has "math": true, but it isn't installed: it was looked for from /projects/shop/docs and from plainnib's own folder. To install it, run this in the site's folder: npm i -D temml@^0.14.1
+```
+
+plainnib doesn't list these packages as dependencies, not even optional ones, so a site that doesn't use them downloads nothing more.
 
 ## Dates from git
 
