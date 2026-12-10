@@ -48,47 +48,81 @@ export function readHeadingMarks(tree: MdNode, context: MarkContext): SourceEdit
   return edits;
 }
 
-function readMarks(heading: MdNode, context: MarkContext, edits: SourceEdit[]): void {
+/** The marks at the end of a heading, read without changing it. */
+interface Marks {
+  id?: string;
+  toc?: 'hide' | 'only';
+  /** The heading's last text without the marks. */
+  value: string;
+  /** Where the marks start in the source, and where the heading's last text ends. */
+  end?: number;
+  textEnd?: number;
+  /** An id mark that can't be used, such as `[#a b]`, which stays as text. */
+  bad?: string;
+}
+
+function scanMarks(heading: MdNode, body: string): Marks | undefined {
   const children = heading.children ?? [];
   const last = children.at(-1);
-  if (last?.type !== 'text' || !last.value) return;
+  if (last?.type !== 'text' || !last.value) return undefined;
   const start = last.position?.start.offset;
   const textEnd = last.position?.end.offset;
-  let end = textEnd;
-  let value = last.value;
-  let id: string | undefined;
-  let toc: 'hide' | 'only' | undefined;
+  const marks: Marks = { value: last.value, end: textEnd, textEnd };
   // Read from the end, one mark at a time. Done by hand rather than with a pattern, so a long heading takes no time to read.
   for (;;) {
-    const trimmed = value.trimEnd();
+    const trimmed = marks.value.trimEnd();
     const open = trimmed.lastIndexOf('[');
     if (!trimmed.endsWith(']') || open === -1) break;
     const mark = trimmed.slice(open + 1, -1);
     if (mark !== 'toc' && mark !== '!toc' && !mark.startsWith('#')) break;
     const before = trimmed.slice(0, open).trimEnd();
-    const tail = value.slice(before.length);
+    const tail = marks.value.slice(before.length);
     // A mark needs words before it, and counts only as written: `\[toc]` stays as text.
     if (!before && children.length === 1) break;
-    if (start !== undefined && end !== undefined && !context.body.slice(start, end).endsWith(tail)) break;
+    if (start !== undefined && marks.end !== undefined && !body.slice(start, marks.end).endsWith(tail)) break;
     if (mark.startsWith('#')) {
-      if (id !== undefined) break;
-      const wanted = mark.slice(1);
-      if (!ID.test(wanted)) {
-        context.warn(
-          wanted
-            ? `${context.placeOf(heading)}: the heading id "${wanted}" can have only letters, digits, - and _, so [${mark}] is kept as text.`
-            : `${context.placeOf(heading)}: [#] needs an id after the #, so it is kept as text.`,
-        );
+      if (marks.id !== undefined) break;
+      if (!ID.test(mark.slice(1))) {
+        marks.bad = mark;
         break;
       }
-      id = wanted;
+      marks.id = mark.slice(1);
     } else {
-      if (toc !== undefined) break;
-      toc = mark === 'toc' ? 'only' : 'hide';
+      if (marks.toc !== undefined) break;
+      marks.toc = mark === 'toc' ? 'only' : 'hide';
     }
-    value = before;
-    if (end !== undefined) end -= tail.length;
+    marks.value = before;
+    if (marks.end !== undefined) marks.end -= tail.length;
   }
+  return marks;
+}
+
+/**
+ * A heading's words without its marks, and the id its `[#id]` mark sets, read without changing
+ * it. Used to find a heading's section in a file another page includes.
+ */
+export function headingWords(heading: MdNode, body: string): { text: string; id?: string } {
+  const marks = scanMarks(heading, body);
+  if (!marks || (marks.id === undefined && marks.toc === undefined)) return { text: mdText(heading) };
+  const children = [...(heading.children ?? [])];
+  children[children.length - 1] = { type: 'text', value: marks.value };
+  return { text: mdText({ type: 'heading', children }), ...(marks.id === undefined ? {} : { id: marks.id }) };
+}
+
+function readMarks(heading: MdNode, context: MarkContext, edits: SourceEdit[]): void {
+  const children = heading.children ?? [];
+  const last = children.at(-1);
+  const marks = scanMarks(heading, context.body);
+  if (!last || !marks) return;
+  if (marks.bad !== undefined) {
+    const wanted = marks.bad.slice(1);
+    context.warn(
+      wanted
+        ? `${context.placeOf(heading)}: the heading id "${wanted}" can have only letters, digits, - and _, so [${marks.bad}] is kept as text.`
+        : `${context.placeOf(heading)}: [#] needs an id after the #, so it is kept as text.`,
+    );
+  }
+  const { id, toc, value, end, textEnd } = marks;
   if (id === undefined && toc === undefined) return;
 
   last.value = value;

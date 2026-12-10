@@ -136,6 +136,11 @@ export interface MdxCheck {
   files?: DataFiles;
   /** Reads OpenAPI files, for `<APIOperation>` and the pages made from the `openapi` setting. */
   apis?: OpenApiFiles;
+  /**
+   * The ids set by hand so far, with where each is set, shared with the files the page includes.
+   * A new map when missing.
+   */
+  ids?: Map<string, string>;
 }
 
 /** Parses an MDX page. Syntax errors stop the build, pointing at the line in the file. */
@@ -151,11 +156,12 @@ export function parseMdx(page: Page): MdNode {
 
 /**
  * Checks an MDX tree and gets it ready to render: drops comments, reads attribute values, resolves
- * the links in attributes, and stops on anything plainnib doesn't do. Returns the ids set by hand,
- * so headings can't take them too.
+ * the links in attributes, and stops on anything plainnib doesn't do. Each `<include>` is left
+ * in its place as a node of type `lgInclude`, for `src/markdown/include.ts` to read. Returns the ids
+ * set by hand, so headings can't take them too.
  */
 export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
-  const ids = new Map<string, string>();
+  const ids = check.ids ?? new Map<string, string>();
   const { page } = check;
 
   const claimId = (id: PropValue | undefined, node: MdNode) => {
@@ -223,10 +229,33 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
     return resolved;
   };
 
+  /**
+   * An `<include>`'s place: its attributes read, and its path taken from the source as written, so
+   * a name such as `_setup_.md` isn't read as emphasis.
+   */
+  const includeSlot = (node: MdNode): MdNode => {
+    const props: Props = {};
+    for (const attribute of node.attributes ?? []) {
+      if (attribute.type !== 'mdxJsxAttribute' || !attribute.name) {
+        fail(page, node, "<include> takes its attributes one by one; {...} can't be used, because pages run no code.");
+      }
+      props[attribute.name] = readValue(attribute, node);
+    }
+    const children = node.children ?? [];
+    const from = children[0]?.position?.start.offset;
+    const to = children.at(-1)?.position?.end.offset;
+    const path = from !== undefined && to !== undefined ? page.body.slice(from, to).trim() : mdText(node);
+    return { type: 'lgInclude', position: node.position, data: { include: { path, props, at: where(page, node) } } };
+  };
+
   /** Checks an element and reads its attributes. Returns the blocks that take its place, for a component that expands. */
   const prepareElement = (node: MdNode, parentName: string | undefined): MdNode[] | undefined => {
     const name = node.name;
     if (!name) fail(page, node, 'fragments (<>…</>) have no use in plainnib pages. Leave out the empty tags.');
+    if (name === 'include') {
+      // One on a line of its own is taken before this; this one is among other words.
+      fail(page, node, '<include> has to be on a line of its own, with a blank line before and after it.');
+    }
     const values: Props = {};
     for (const attribute of node.attributes ?? []) {
       if (attribute.type !== 'mdxJsxAttribute' || !attribute.name) {
@@ -382,6 +411,12 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
           fail(page, node, 'a {…} expression is code, and plainnib pages run no code. Write the text out, or use {/* … */} for a comment.');
         }
         continue; // a comment
+      }
+      // `<include>` on a line of its own, or around lines of its own, keeps its place for the file it names.
+      const include = node.type === 'mdxJsxFlowElement' && node.name === 'include' ? node : node.type === 'paragraph' ? onlyInclude(node) : undefined;
+      if (include) {
+        kept.push(includeSlot(include));
+        continue;
       }
       // A line holding only components, such as `<Tab value="npm">Text</Tab>`, is read as those components.
       if (node.type === 'paragraph' && onlyComponents(node)) {
@@ -543,6 +578,15 @@ function readData(node: EsNode): DataValue {
     default:
       throw new NotData(node, 'it is more than plain data');
   }
+}
+
+/** The `<include>` element of a paragraph that holds nothing else. */
+function onlyInclude(paragraph: MdNode): MdNode | undefined {
+  const children = paragraph.children ?? [];
+  const elements = children.filter(isElement);
+  const element = elements[0];
+  if (elements.length !== 1 || element?.name !== 'include') return undefined;
+  return children.every((child) => child === element || (child.type === 'text' && !child.value?.trim())) ? element : undefined;
 }
 
 function onlyComponents(paragraph: MdNode): boolean {
@@ -722,6 +766,7 @@ export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) =>
     }
     if (!isElement(node)) {
       if (node.data?.copyUrl !== undefined) node.url = node.data.copyUrl;
+      if (node.data?.copyValue !== undefined) node.value = node.data.copyValue;
       if (node.children) node.children = all(node.children);
       return [node];
     }
