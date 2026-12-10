@@ -127,8 +127,8 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
         } else if (PAGE_FILE.test(entry.name)) {
           const page = parsePage(rel, await readFile(full, 'utf8'), pageOptions);
           if (!page) continue;
-          // Addresses are compared without capitals: on a Mac or Windows, /Intro and /intro are one folder, so one page would replace the other.
-          const key = page.path.toLowerCase();
+          // On a Mac or Windows, /Intro and /intro are one folder, so one page would replace the other.
+          const key = addressKey(page.path);
           const clash = byPath.get(key);
           if (clash !== undefined) {
             // A page whose address isn't its file's has a `slug`, which may be the thing to change.
@@ -136,7 +136,7 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
             const where =
               clash.path === page.path
                 ? `would both be the page at /${page.path}`
-                : `would be the pages at /${clash.path} and /${page.path}, which differ only in capitals, so on a Mac or Windows one would replace the other`;
+                : `would be the pages at /${clash.path} and /${page.path}, ${sameFolder}`;
             throw new Error(`${clash.file} and ${rel} ${where}. Rename one of them${slugged ? ', or change its "slug"' : ''}.`);
           }
           byPath.set(key, page);
@@ -194,6 +194,18 @@ export function isGroupFolder(name: string): boolean {
  * The URL path of the page a Markdown file makes: without its extension, without folders in
  * brackets, and `index` stands for its folder. `guides/(basics)/setup.md` → `guides/setup`.
  */
+/**
+ * A page's address as a Mac or Windows disk compares folder names: without capitals, and with
+ * accented letters written one way (`é` as one character or as `e` and an accent).
+ */
+export function addressKey(path: string): string {
+  return path.normalize('NFC').toLowerCase();
+}
+
+/** Says why two addresses whose `addressKey` is the same can't both be pages. */
+export const sameFolder =
+  'which differ only in capitals or in how accented letters are written, so on a Mac or Windows one would replace the other';
+
 export function pathOfFile(file: string): string {
   const segments = file.replace(PAGE_FILE, '').split('/').filter((segment, i, all) => i === all.length - 1 || !isGroupFolder(segment));
   if ((segments.at(-1) ?? '').toLowerCase() === 'index') segments.pop();

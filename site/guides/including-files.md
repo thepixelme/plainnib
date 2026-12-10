@@ -104,10 +104,11 @@ plainnib reads only text files inside the content folder. It won't include:
 
 Each of these, and a file, section or region that isn't there, is a warning, and the page shows "Couldn't include" and the path in its place. With `--strict`, the build fails.
 
-Three things stop the build, with the file and line:
+These stop the build, with the file and line:
 
 - a loop, where a file includes itself, directly or through other files;
 - includes nested more than 10 deep;
+- more than 1,000 includes in one page, or more than 5 MB of included text, counting a file each time it is included, so a few small files that include each other many times can't make a huge page;
 - a `cwd` attribute, which reads the path from the project folder, outside the content folder. Write the path relative to the file instead.
 
 The same warning from a file included on many pages is given once.

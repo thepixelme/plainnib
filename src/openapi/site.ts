@@ -1,5 +1,5 @@
 import { CONFIG_FILE, type OpenApiSetting } from '../config.ts';
-import { pathOfFile, type Content, type Page } from '../content/load.ts';
+import { addressKey, pathOfFile, sameFolder, type Content, type Page } from '../content/load.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { loadOpenApi } from './load.ts';
 import type { ApiModel } from './model.ts';
@@ -71,19 +71,21 @@ export class OpenApiFiles {
  * an error naming both when a page would get the address of another page, written or made.
  */
 export function addApiPages(content: Content, settings: OpenApiSetting[], apis: OpenApiFiles): void {
-  /** Which page has each address. */
-  const taken = new Map<string, Page>(content.pages.map((page) => [page.path, page]));
+  /** Which page has each address, compared as a Mac or Windows disk compares folder names. */
+  const taken = new Map<string, Page>(content.pages.map((page) => [addressKey(page.path), page]));
   /** Folders whose order plainnib set, because they have no `_meta.json`. */
   const ordered = new Set<string>();
   const claim = (page: Page) => {
-    const earlier = taken.get(page.path);
+    const earlier = taken.get(addressKey(page.path));
     if (earlier) {
       const hint = earlier.generated
         ? 'Give each openapi entry a folder of its own, or rename one of the two.'
         : 'Rename or move the file, or put the API pages in another folder with "folder" in the openapi setting.';
-      throw new Error(`${describe(earlier)} and ${describe(page)} would both be the page at /${page.path}. ${hint}`);
+      const where =
+        earlier.path === page.path ? `would both be the page at /${page.path}` : `would be the pages at /${earlier.path} and /${page.path}, ${sameFolder}`;
+      throw new Error(`${describe(earlier)} and ${describe(page)} ${where}. ${hint}`);
     }
-    taken.set(page.path, page);
+    taken.set(addressKey(page.path), page);
   };
 
   for (const setting of settings) {

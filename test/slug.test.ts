@@ -168,12 +168,22 @@ test('two addresses that differ only in capitals stop the build, as a Mac or Win
   const bySlug = await siteOf({ 'a.md': '---\nslug: Intro\n---\n# First\n', 'intro.md': '# Second\n' });
   await assert.rejects(loadContent(bySlug), {
     message:
-      'a.md and intro.md would be the pages at /Intro and /intro, which differ only in capitals, so on a Mac or Windows one would replace the other. ' +
+      'a.md and intro.md would be the pages at /Intro and /intro, which differ only in capitals or in how accented letters are written, so on a Mac or Windows one would replace the other. ' +
       'Rename one of them, or change its "slug".',
   });
   // By file name too: these two names differ on any disk, and so would Intro.md and intro.md on one that tells capitals apart.
   const byName = await siteOf({ 'Guide.md': '# A\n', 'guide/index.mdx': '# B\n' });
   await assert.rejects(loadContent(byName), {
-    message: 'Guide.md and guide/index.mdx would be the pages at /Guide and /guide, which differ only in capitals, so on a Mac or Windows one would replace the other. Rename one of them.',
+    message: 'Guide.md and guide/index.mdx would be the pages at /Guide and /guide, which differ only in capitals or in how accented letters are written, so on a Mac or Windows one would replace the other. Rename one of them.',
   });
+  // "café" written with é as one character, and with e and an accent: a Mac keeps both in one folder.
+  const accents = await siteOf({ 'a.md': '---\nslug: caf\u00e9\n---\n# A\n', 'b.md': '---\nslug: cafe\u0301\n---\n# B\n' });
+  await assert.rejects(loadContent(accents), /^Error: a\.md and b\.md would be the pages at \/caf\u00e9 and \/cafe\u0301, which differ only in capitals or in how accented letters are written/);
+  // API pages are compared the same way, with written pages and with each other.
+  const api = await siteOf({
+    'plainnib.json': JSON.stringify({ openapi: [{ file: 'spec.yaml', folder: 'api' }] }),
+    'spec.yaml': 'openapi: 3.1.0\ninfo: { title: T, version: "1" }\npaths:\n  /pets:\n    get: { tags: [Pets], responses: {} }\n',
+    'api/Pets.md': '# Pets by hand\n',
+  });
+  await assert.rejects(buildSite(api), /^Error: .*api\/Pets\.md.* would be the pages at \/api\/Pets and \/api\/pets, which differ only in capitals/);
 });
