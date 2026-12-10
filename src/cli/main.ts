@@ -6,6 +6,7 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { buildSite, writeSite, type SiteBuild } from '../build.ts';
 import { checkLinks } from '../check/links.ts';
 import { initSite } from './init.ts';
+import { saveReleases } from './releases.ts';
 import { headersFromEnv, labelOf, listTools, type McpTarget } from '../mcp/client.ts';
 import { docsMcpServerFactory } from '../mcp/server.ts';
 import { openSource } from '../mcp/source.ts';
@@ -26,16 +27,21 @@ Usage:
   plainnib tools <url>      Save the tools an MCP server lists (tools/list) as JSON
   plainnib tools -- <command> [args...]
                             The same, from a server that command starts (stdio)
+  plainnib releases <owner/repo>
+                            Save a GitHub repository's releases as a changelog page
 
 Options:
   -o, --out <path>   Output folder for build (default: dist), or the file for tools
-                     (default: standard output)
+                     and releases (default: standard output)
   -p, --port <n>     Port for dev and serve (default: 4180, or the next free one)
       --host         Let other machines reach serve (listens on all addresses)
       --strict       Fail build or check on any warning, such as a broken link
       --header-env <Name=VAR>
                      For tools: send the header Name with the value of the environment
                      variable VAR, so a token stays out of the command line. Repeatable
+      --token-env <VAR>
+                     For releases: send GitHub the token in the environment variable VAR,
+                     for a private repository or a higher rate limit
   -h, --help         Show this help
   -v, --version      Show the version
 
@@ -54,6 +60,7 @@ async function main(argv: string[]): Promise<number> {
       host: { type: 'boolean' },
       strict: { type: 'boolean' },
       'header-env': { type: 'string', multiple: true },
+      'token-env': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -169,6 +176,15 @@ async function main(argv: string[]): Promise<number> {
         process.stdout.write(json);
       }
       console.error(`Saved ${count(tools.length, 'tool')} from ${labelOf(server)}${values.out ? ` to ${values.out}` : ''}.`);
+      return 0;
+    }
+    case 'releases': {
+      if (target === undefined) throw new Error("Give the repository's owner and name, as in plainnib releases thepixelme/plainnib");
+      const saved = await saveReleases(target, { out: values.out, tokenEnv: values['token-env'] });
+      for (const note of saved.notes) console.error(`note: ${note}`);
+      if (!values.out) process.stdout.write(saved.markdown);
+      const drafts = saved.drafts > 0 ? ` (${count(saved.drafts, 'draft')} left out)` : '';
+      console.error(`Saved ${count(saved.count, 'release')} from ${saved.repo}${values.out ? ` to ${values.out}` : ''}${drafts}.`);
       return 0;
     }
     default:

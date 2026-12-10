@@ -9,6 +9,7 @@ import type { Page } from '../content/load.ts';
 import type { OpenApiFiles } from '../openapi/site.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { createSlugger, isScriptUrl } from '../util.ts';
+import { changelogTimeline } from './changelog.ts';
 import type { SourceEdit } from './headings.ts';
 import { CodeHighlighter } from './highlight.ts';
 import { followLead, PageSources, type Source } from './include.ts';
@@ -200,6 +201,7 @@ export class MarkdownRenderer {
     const lead = page.description ? `${writeMarkdown({ type: 'blockquote', children: [{ type: 'paragraph', children: [words(page.description)] }] })}\n\n` : '';
     const markdown = `${title}\n\n${lead}${body.trim()}\n`;
     componentsToHtml(tree);
+    if (page.layout === 'changelog') changelogTimeline(tree);
 
     await this.#code.prepare(code.map((node) => node.data?.code?.lang ?? node.lang ?? ''));
     for (const node of code) {

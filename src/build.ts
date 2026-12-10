@@ -7,7 +7,9 @@ import { gitDates, gitHistory, type FileHistory } from './content/git.ts';
 import { editLinks } from './content/github.ts';
 import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, type TreeFolder } from './content/tree.ts';
 import { accentWarnings } from './theme/colour.ts';
+import { buildFeed, feedPath } from './feed/rss.ts';
 import { buildLlmsFull, buildLlmsTxt, llmsSections, type LlmsPage } from './llms/index.ts';
+import { changelogEntries } from './markdown/changelog.ts';
 import { resolveLink, type LinkTargets } from './markdown/links.ts';
 import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown/render.ts';
 import { addApiPages, OpenApiFiles } from './openapi/site.ts';
@@ -167,6 +169,11 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       });
       const inSidebar = sequenceOf(page);
       const position = inSidebar.indexOf(page);
+      // A changelog page's feed sits beside it. Feed readers need full addresses, so without `url` there is none.
+      const feed = page.layout === 'changelog' && config.url ? feedPath(page.path) : undefined;
+      if (page.layout === 'changelog' && !config.url) {
+        notes.push(`${page.file} is a changelog page, but gets no RSS feed: a feed needs full addresses, so add "url" to ${CONFIG_FILE}.`);
+      }
       const html = renderPage({
         config,
         urls,
@@ -184,9 +191,11 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         prev: position > 0 ? inSidebar[position - 1] : undefined,
         next: position !== -1 ? inSidebar[position + 1] : undefined,
         tryIt: rendered.tryIt,
+        feed: feed && urls.href(feed),
         dev: options.dev,
       });
       generated(htmlPath(page), { data: html });
+      if (feed) generated(feed, { data: buildFeed({ config, urls, page, entries: changelogEntries(rendered.html) }) });
       const markdownPath = urls.markdownPath(page.path);
       generated(markdownPath, { data: rendered.markdown });
 

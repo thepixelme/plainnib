@@ -39,6 +39,8 @@ export interface PageView {
   editUrl?: string;
   /** The page has a "Try it" panel, so it loads the panel's styles and script. */
   tryIt?: boolean;
+  /** A changelog page's RSS feed, linked from its head. */
+  feed?: string;
   /** Adds the live-reload script used by `plainnib dev`. */
   dev?: boolean;
 }
@@ -73,6 +75,7 @@ export function renderPage(view: PageView): string {
     page && config.url && `<link rel="canonical" href="${esc(urls.absolutePage(page.path))}">`,
     ...(page ? socialTags({ config, urls, page, title, description, image: view.image }) : []),
     page && `<link rel="alternate" type="text/markdown" href="${esc(urls.href(urls.markdownPath(page.path)))}">`,
+    view.feed && `<link rel="alternate" type="application/rss+xml" title="${esc(docTitle)}" href="${esc(view.feed)}">`,
     logo && logo.light === logo.dark && `<link rel="icon" href="${esc(assetHref(logo.light, urls))}">`,
     logo &&
       logo.light !== logo.dark &&
