@@ -1,3 +1,5 @@
+import type { LanguageInfo, PagesFile } from '../build.ts';
+import { defaultLanguage, languagesOf, searchIndexOf } from '../mcp/languages.ts';
 import { openSource, type DocsSource } from '../mcp/source.ts';
 import { MAX_QUERY, OLD_SEARCH_FILE, SHOWN_RESULTS, type SearchHit } from './index.ts';
 
@@ -20,10 +22,10 @@ export interface SearchAnswer {
 }
 
 /**
- * The search endpoint: `GET <base>_plainnib/search?q=…&section=…&limit=…`, answered with JSON from
- * the site's own search index, with the same results as the browser's search. It reads only the
- * query, so any path can be sent to it. Works on any host that speaks `Request`/`Response`, and
- * inside `plainnib serve` and `dev`.
+ * The search endpoint: `GET <base>_plainnib/search?q=…&lang=…&section=…&limit=…`, answered with JSON
+ * from the site's own search index of the language asked for, the default one without `lang`, with
+ * the same results as the browser's search. It reads only the query, so any path can be sent to
+ * it. Works on any host that speaks `Request`/`Response`, and inside `plainnib serve` and `dev`.
  *
  * It sets no CORS headers, and refuses requests a browser marks as coming from another site's
  * page, so other sites can't use it through their readers' browsers.
@@ -56,14 +58,23 @@ export function createDocsSearchHandler(options: DocsSearchHandlerOptions): Docs
       }
       const asked = readQuery(new URL(request.url).searchParams);
       if ('error' in asked) return answer(400, asked, head);
+      const unavailable = { error: "The site's search index couldn't be loaded, so search isn't available here." };
       let docs;
       try {
         docs = await source.load();
       } catch {
-        return answer(500, { error: "The site's search index couldn't be loaded, so search isn't available here." }, head);
+        return answer(500, unavailable, head);
       }
-      if (asked.section && !docs.search.sections) return answer(500, { error: OLD_SEARCH_FILE }, head);
-      const results = docs.search.search(asked.query, asked.limit, asked.section);
+      const language = pickLang(docs.site, asked.lang);
+      if ('error' in language) return answer(400, language, head);
+      let index;
+      try {
+        index = await searchIndexOf(docs, language);
+      } catch {
+        return answer(500, unavailable, head);
+      }
+      if (asked.section && !index.sections) return answer(500, { error: OLD_SEARCH_FILE }, head);
+      const results = index.search(asked.query, asked.limit, asked.section);
       return answer(200, { results } satisfies SearchAnswer, head);
     },
   };
@@ -71,13 +82,14 @@ export function createDocsSearchHandler(options: DocsSearchHandlerOptions): Docs
 
 interface Query {
   query: string;
+  lang?: string;
   section?: string;
   limit: number;
 }
 
-/** Reads `q`, `section` and `limit`, or says in plain words what is wrong with them. */
+/** Reads `q`, `lang`, `section` and `limit`, or says in plain words what is wrong with them. */
 function readQuery(params: URLSearchParams): Query | { error: string } {
-  for (const name of ['q', 'section', 'limit']) {
+  for (const name of ['q', 'lang', 'section', 'limit']) {
     if (params.getAll(name).length > 1) return { error: `Give "${name}" once.` };
   }
   const query = (params.get('q') ?? '').trim();
@@ -85,6 +97,8 @@ function readQuery(params: URLSearchParams): Query | { error: string } {
   if (query.length > MAX_QUERY) {
     return { error: `"q" is ${query.length} characters long; search for at most ${MAX_QUERY}.` };
   }
+  const lang = params.get('lang') ?? '';
+  if (lang.length > MAX_QUERY) return { error: `"lang" is the code of one of the site's languages, such as "vi", at most ${MAX_QUERY} characters long.` };
   const section = params.get('section') ?? '';
   if (section.length > MAX_QUERY) return { error: `"section" is the name of a top-level folder, at most ${MAX_QUERY} characters long.` };
   let limit = SHOWN_RESULTS;
@@ -95,7 +109,25 @@ function readQuery(params: URLSearchParams): Query | { error: string } {
       return { error: `"limit" must be a whole number from 1 to ${MAX_LIMIT}, not ${JSON.stringify(written)}.` };
     }
   }
-  return section ? { query, section, limit } : { query, limit };
+  return { query, limit, ...(lang ? { lang } : {}), ...(section ? { section } : {}) };
+}
+
+/**
+ * The language `lang` names, matched without regard to capitals, or the default one when it is
+ * left out. An unknown code is an error that lists the codes.
+ */
+function pickLang(site: PagesFile, lang: string | undefined): LanguageInfo | { error: string } {
+  const main = defaultLanguage(site);
+  if (!lang) return main;
+  const languages = languagesOf(site);
+  const found = languages.find((language) => language.code.toLowerCase() === lang.toLowerCase());
+  if (found) return found;
+  const codes = languages.map((language) => JSON.stringify(language.code));
+  const valid =
+    languages.length > 1
+      ? `Give "lang" as one of ${codes.join(', ')}, or leave it out to search the default language, ${JSON.stringify(main.code)}.`
+      : `These docs are in one language, ${JSON.stringify(main.code)}, so leave out "lang".`;
+  return { error: `There is no language ${JSON.stringify(lang)}. ${valid}` };
 }
 
 function answer(status: number, body: object, head: boolean, headers: Record<string, string> = {}): Response {

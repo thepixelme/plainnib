@@ -344,7 +344,7 @@ function setupToc() {
 /**
  * A result from the downloaded index, and the index itself.
  * @typedef {{ title: string, heading: string, url: string, section?: string, text: string, terms: string[] }} Result
- * @typedef {{ search(query: string, options?: object): Result[] }} Index
+ * @typedef {{ search(query: string | object, options?: object): Result[] }} Index
  * A result as search shows it, from the index or the search endpoint.
  * @typedef {{ title: string, heading: string, url: string, snippet: string, terms: string[] }} Hit
  */
@@ -429,9 +429,15 @@ function setupSearch() {
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   for (const key of document.querySelectorAll('[data-search-key]')) key.textContent = isMac ? '⌘ K' : 'Ctrl K';
 
+  // Search looks in the page's language. The default language's index is `search.json`; each
+  // other language has its own, `search.vi.json`, which the endpoint is asked for with `lang`.
+  const path = location.pathname.startsWith(base) ? location.pathname.slice(base.length) : '';
+  const language = searchLanguage(root.lang, path);
+
   // With `"search": {"server": true}`, each search asks the site's search endpoint, so the index
-  // isn't downloaded. If the endpoint fails once, the rest of the visit searches the index instead.
-  const serverOff = SEARCH_SERVER_KEY + base;
+  // isn't downloaded. If the endpoint fails once, the rest of the visit searches the index instead,
+  // in that language.
+  const serverOff = SEARCH_SERVER_KEY + base + (language && `:${language}`);
   let asking = root.hasAttribute('data-search-server');
   try {
     if (sessionStorage.getItem(serverOff)) asking = false;
@@ -449,14 +455,17 @@ function setupSearch() {
 
   /** @type {Promise<Index> | undefined} */
   let loading;
+  const indexFile = `search${language && `.${language}`}.json`;
   const load = () => {
     loading ??= Promise.all([
       import(`${base}_plainnib/minisearch.js`),
-      fetch(`${base}_plainnib/search.json`).then((response) => {
-        if (!response.ok) throw new Error(`search.json: ${response.status}`);
+      fetch(`${base}_plainnib/${indexFile}`).then(async (response) => {
+        // A site in one language, which may have a folder named like a language, has only `search.json`.
+        if (response.status === 404 && language) response = await fetch(`${base}_plainnib/search.json`);
+        if (!response.ok) throw new Error(`${indexFile}: ${response.status}`);
         return response.json();
       }),
-    ]).then(([module, file]) => module.default.loadJS(file.index, { ...file.options, searchOptions: file.searchOptions }));
+    ]).then(([module, file]) => module.default.loadJS(file.index, { ...file.options, tokenize: searchTerms, searchOptions: file.searchOptions }));
     loading.catch(() => {
       loading = undefined;
     });
@@ -499,6 +508,7 @@ function setupSearch() {
     try {
       // A longer query is searched by its start, as the endpoint takes no more.
       const params = new URLSearchParams({ q: query.slice(0, MAX_QUERY), limit: String(SHOWN) });
+      if (language) params.set('lang', language);
       if (section) params.set('section', section);
       const response = await fetch(`${base}_plainnib/search?${params}`, {
         signal: controller.signal,
@@ -599,45 +609,189 @@ function setupSearch() {
   });
 }
 
+/*
+ * The search rules, from here to `makeSnippet`: the same functions and constants as in
+ * src/search/index.ts, written the same way, so the browser finds what the search endpoint and the
+ * MCP server find. A test compares them. Keep the two the same.
+ */
+
 /**
- * The search rules, as `findResults` in src/search/index.ts has them: every word must match, and if
- * nothing does, any word may. With a section, only results in it count. A word also matches the
- * start of longer words, except a one-letter word before the last. Keep the two the same.
+ * Every word must match, and if nothing does, any word may. A word written without spaces is a
+ * phrase: all its pairs of characters must match. Only the first `MAX_TERMS` terms count. With a
+ * section, only results in it count. A word also matches the start of longer words, except a
+ * one-letter word before the last.
  * @param {Index} index
  * @param {string} query
  * @param {string} section `''` searches every section
+ * @param {(text: string) => string[]} terms how the index splits words
  * @returns {Result[]}
  */
-function findResults(index, query, section) {
+function findResults(index, query, section, terms = searchTerms) {
   const filter = section ? (/** @type {Result} */ result) => result.section === section : undefined;
-  const words = firstWords(query);
-  const results = index.search(words, { combineWith: 'AND', filter, prefix: startsWords });
-  return results.length > 0 ? results : index.search(words, { filter, prefix: startsWords });
+  const words = queryWords(query, terms);
+  // Each word is a query of its own, whose terms must all match.
+  const queries = words.map((word, i) => ({ queries: word, combineWith: 'AND', prefix: (/** @type {string} */ term) => startsWords(term, i, words) }));
+  const results = index.search({ queries, combineWith: 'AND' }, { filter });
+  return results.length > 0 ? results : index.search({ queries, combineWith: 'OR' }, { filter });
 }
 
 /**
- * Whether a word of a query also matches the words of the index it starts, as `startsWords` in
- * src/search/index.ts has it: a one-letter word starts so many that it does only as the last word,
- * the one still being typed.
- * @param {string} word
+ * Whether a term of a query's word also matches the terms of the index it starts: a one-letter
+ * term starts so many that it does only in the last word, the one still being typed.
+ * @param {string} term
  * @param {number} index
- * @param {string[]} words
+ * @param {unknown[]} words
  */
-function startsWords(word, index, words) {
-  return word.length > 1 || index === words.length - 1;
+function startsWords(term, index, words) {
+  return term.length > 1 || index === words.length - 1;
 }
 
-/** The most words a search looks for, as in src/search/index.ts: long queries of short words are slow. */
-const MAX_WORDS = 20;
+/** The most terms a search looks for, words and pairs of characters: long queries of short terms are slow. */
+const MAX_TERMS = 20;
+
+/** Spaces and punctuation, which split text into words, as MiniSearch splits it. */
+const SPACE_OR_PUNCTUATION = /[\n\r\p{Z}\p{P}]+/u;
 
 /**
- * The first `MAX_WORDS` words of a query, split as MiniSearch splits it, as `firstWords` in
- * src/search/index.ts does.
+ * A query's words, each as the terms `terms` splits it into, up to `MAX_TERMS` terms in all.
  * @param {string} query
+ * @param {(text: string) => string[]} terms
+ * @returns {string[][]}
  */
-function firstWords(query) {
-  const words = query.split(/[\n\r\p{Z}\p{P}]+/u).filter(Boolean);
-  return words.length > MAX_WORDS ? words.slice(0, MAX_WORDS).join(' ') : query;
+function queryWords(query, terms = searchTerms) {
+  /** @type {string[][]} */
+  const words = [];
+  let count = 0;
+  for (const word of query.split(SPACE_OR_PUNCTUATION)) {
+    const kept = terms(word).filter(Boolean).slice(0, MAX_TERMS - count);
+    if (kept.length > 0) words.push(kept);
+    count += kept.length;
+  }
+  return words;
+}
+
+/** Text with nothing but ASCII, which needs no more than small letters. */
+const ASCII = /^[\0-\x7f]*$/;
+
+/** The accents search ignores: the marks of the Combining Diacritical Marks blocks. Marks in other scripts are part of their letter. */
+const ACCENTS = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g;
+
+/** Letters that aren't accented forms of another, and the letters typed for them. @type {Record<string, string>} */
+const LETTERS = { đ: 'd', ð: 'd', ø: 'o', ł: 'l', æ: 'ae', œ: 'oe', ß: 'ss', þ: 'th', ı: 'i' };
+const SPECIAL = /[đðøłæœßþı]/g;
+
+/**
+ * Text as search compares it: in small letters, without accents, and with the forms Unicode
+ * counts as the same letter made one.
+ * @param {string} text
+ * @returns {string}
+ */
+function foldText(text) {
+  if (ASCII.test(text)) return text.toLowerCase();
+  return text
+    .normalize('NFKD')
+    .replace(ACCENTS, '')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(SPECIAL, (letter) => LETTERS[letter] ?? letter);
+}
+
+/** Runs of the scripts written without spaces between words: Chinese, Japanese, Thai, Lao, Khmer and Burmese. */
+const UNSPACED = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]+/gu;
+
+/** One character as a reader sees it: a letter with the marks written on it. */
+const LETTER = /\P{M}\p{M}*|\p{M}+/gu;
+
+/**
+ * The terms of a text, for the index and for queries alike: its words, folded by `foldText`, and
+ * for a run of a script written without spaces, its overlapping pairs of characters.
+ * @param {string} text
+ * @returns {string[]}
+ */
+function searchTerms(text) {
+  const folded = foldText(text);
+  const words = folded.split(SPACE_OR_PUNCTUATION).filter(Boolean);
+  // Most text has no script written without spaces, and its words are its terms.
+  if (folded.search(UNSPACED) === -1) return words;
+  /** @type {string[]} */
+  const terms = [];
+  for (const word of words) {
+    let at = 0;
+    for (const run of word.matchAll(UNSPACED)) {
+      if (run.index > at) terms.push(word.slice(at, run.index));
+      const letters = run[0].match(LETTER) ?? [];
+      if (letters.length === 1) terms.push(run[0]);
+      for (let i = 1; i < letters.length; i++) terms.push(`${letters[i - 1]}${letters[i]}`);
+      at = run.index + run[0].length;
+    }
+    if (word.length > at) terms.push(word.slice(at));
+  }
+  return terms;
+}
+
+/**
+ * Where a result's terms are in a text, found as search finds them, without accents or capitals.
+ * Each place is [start, end], in order, with places that touch or overlap joined.
+ * @param {string} text
+ * @param {string[]} terms
+ * @returns {[number, number][]}
+ */
+function termSpans(text, terms) {
+  // The text as search compares it, and, unless that is only ASCII in small letters, where in the
+  // text each of its characters comes from.
+  const ascii = ASCII.test(text);
+  let folded = ascii ? text.toLowerCase() : '';
+  /** @type {number[]} */
+  const starts = [];
+  /** @type {number[]} */
+  const ends = [];
+  if (!ascii) {
+    // Text repeats its letters, so each is folded once.
+    /** @type {Map<string, string>} */
+    const folds = new Map();
+    for (const letter of text.matchAll(LETTER)) {
+      let part = folds.get(letter[0]);
+      if (part === undefined) {
+        part = foldText(letter[0]);
+        folds.set(letter[0], part);
+      }
+      folded += part;
+      for (let i = 0; i < part.length; i++) {
+        starts.push(letter.index);
+        ends.push(letter.index + letter[0].length);
+      }
+    }
+  }
+  /** @type {[number, number][]} */
+  const spans = [];
+  for (const term of new Set(terms.map(foldText))) {
+    if (!term) continue;
+    for (let at = folded.indexOf(term); at !== -1; at = folded.indexOf(term, at + 1)) {
+      const end = at + term.length;
+      spans.push(ascii ? [at, end] : [starts[at] ?? 0, ends[end - 1] ?? 0]);
+    }
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  /** @type {[number, number][]} */
+  const joined = [];
+  for (const span of spans) {
+    const last = joined.at(-1);
+    if (last && span[0] <= last[1]) last[1] = Math.max(last[1], span[1]);
+    else joined.push(span);
+  }
+  return joined;
+}
+
+/**
+ * The language search looks in: the page's own, or `''` for the site's default language, whose
+ * index is `search.json`. With translations, the other languages' addresses start with their code,
+ * `vi/guides/install/`, and the default language's never do.
+ * @param {string} lang the page's language, from `<html lang>`
+ * @param {string} path the page's address after the site's base
+ */
+function searchLanguage(lang, path) {
+  const first = path.split('/')[0] ?? '';
+  return lang && first.toLowerCase() === lang.toLowerCase() ? lang : '';
 }
 
 /**
@@ -721,13 +875,8 @@ function resultItem(result, i) {
  * @param {string[]} terms
  */
 function makeSnippet(text, terms, length = 160) {
-  const lower = text.toLowerCase();
-  let at = -1;
-  for (const term of terms) {
-    const found = lower.indexOf(term.toLowerCase());
-    if (found !== -1 && (at === -1 || found < at)) at = found;
-  }
   if (text.length <= length) return text;
+  const at = termSpans(text, terms)[0]?.[0] ?? -1;
   let start = Math.max(0, at - Math.floor(length / 3));
   if (start > 0) {
     const space = text.indexOf(' ', start);
@@ -742,21 +891,24 @@ function makeSnippet(text, terms, length = 160) {
 }
 
 /**
- * Splits text into plain parts and <mark> parts for the matched terms.
+ * Splits text into plain parts and <mark> parts for the matched terms, found as search finds them:
+ * `duong` marks `đường`.
  * @param {string} text
  * @param {string[]} terms
  * @returns {(string | HTMLElement)[]}
  */
 function highlight(text, terms) {
-  const words = terms.filter(Boolean).map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  if (words.length === 0) return [text];
-  const pattern = new RegExp(`(${words.join('|')})`, 'gi');
-  return text.split(pattern).map((part, i) => {
-    if (i % 2 === 0) return part;
+  /** @type {(string | HTMLElement)[]} */
+  const parts = [];
+  let at = 0;
+  for (const [start, end] of termSpans(text, terms)) {
     const mark = document.createElement('mark');
-    mark.textContent = part;
-    return mark;
-  });
+    mark.textContent = text.slice(start, end);
+    parts.push(text.slice(at, start), mark);
+    at = end;
+  }
+  parts.push(text.slice(at));
+  return parts;
 }
 
 /**

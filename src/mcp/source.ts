@@ -1,12 +1,12 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { PageInfo, PagesFile, SiteBuild } from '../build.ts';
-import { loadSearchFile, type SearchFile, type SearchIndex } from '../search/index.ts';
+import { loadSearchFile, searchFilePath, type SearchFile, type SearchIndex } from '../search/index.ts';
 import { encodePath, VERSION } from '../util.ts';
 
 /**
- * What the MCP tools read: the build's output only. `pages.json`, `search.json`
- * and the Markdown copies, from a build in memory, a built folder, or a site's URL.
+ * What the MCP tools read: the build's output only. `pages.json`, the search index of each
+ * language and the Markdown copies, from a build in memory, a built folder, or a site's URL.
  */
 export interface DocsSource {
   /** Where the docs come from, for messages. */
@@ -16,12 +16,18 @@ export interface DocsSource {
 
 export interface LoadedDocs {
   site: PagesFile;
+  /** The default language's search index, `search.json`. */
   search: SearchIndex;
+  /**
+   * A language's search index, by its code as pages.json lists it: `search.vi.json` for `vi`, read
+   * the first time it is asked for. The default language's is `search`.
+   */
+  languageSearch(code: string): Promise<SearchIndex>;
   markdown(page: PageInfo): Promise<string>;
 }
 
 const PAGES = '_plainnib/pages.json';
-const SEARCH = '_plainnib/search.json';
+const SEARCH = searchFilePath();
 
 function checkPages(value: unknown, where: string): PagesFile {
   const file = value as PagesFile;
@@ -34,6 +40,27 @@ function checkPages(value: unknown, where: string): PagesFile {
   return file;
 }
 
+/**
+ * Gives each language's search index, reading its file with `read` the first time it is asked
+ * for. A site without languages, or built before they were listed, has only the default one.
+ */
+function languageSearches(site: PagesFile, search: SearchIndex, read: (path: string) => Promise<string>): (code: string) => Promise<SearchIndex> {
+  const loaded = new Map<string, Promise<SearchIndex>>();
+  return (code) => {
+    const language = site.languages?.find((each) => each.code === code);
+    if (!site.languages?.length || language?.default) return Promise.resolve(search);
+    if (!language) return Promise.reject(new Error(`These docs have no language ${JSON.stringify(code)}.`));
+    let index = loaded.get(code);
+    if (!index) {
+      index = read(searchFilePath(code)).then((text) => loadSearchFile(JSON.parse(text) as SearchFile));
+      loaded.set(code, index);
+      // A file that couldn't be read is read again next time.
+      index.catch(() => loaded.delete(code));
+    }
+    return index;
+  };
+}
+
 /** A build that is already in memory, as `plainnib mcp <content folder>` makes. */
 export function buildSource(build: SiteBuild): DocsSource {
   const text = (path: string) => {
@@ -41,9 +68,12 @@ export function buildSource(build: SiteBuild): DocsSource {
     if (data === undefined) throw new Error(`The build has no ${path}.`);
     return typeof data === 'string' ? data : Buffer.from(data).toString('utf8');
   };
+  const site = checkPages(JSON.parse(text(PAGES)), PAGES);
+  const search = loadSearchFile(JSON.parse(text(SEARCH)) as SearchFile);
   const docs: LoadedDocs = {
-    site: checkPages(JSON.parse(text(PAGES)), PAGES),
-    search: loadSearchFile(JSON.parse(text(SEARCH)) as SearchFile),
+    site,
+    search,
+    languageSearch: languageSearches(site, search, async (path) => text(path)),
     markdown: async (page) => text(page.markdown),
   };
   return { label: build.root, load: async () => docs };
@@ -58,11 +88,11 @@ export function folderSource(dir: string): DocsSource {
     return readFile(full, 'utf8');
   };
   let loaded: Promise<LoadedDocs> | undefined;
-  const load = async (): Promise<LoadedDocs> => ({
-    site: checkPages(JSON.parse(await read(PAGES)), join(dir, PAGES)),
-    search: loadSearchFile(JSON.parse(await read(SEARCH)) as SearchFile),
-    markdown: (page) => read(page.markdown),
-  });
+  const load = async (): Promise<LoadedDocs> => {
+    const site = checkPages(JSON.parse(await read(PAGES)), join(dir, PAGES));
+    const search = loadSearchFile(JSON.parse(await read(SEARCH)) as SearchFile);
+    return { site, search, languageSearch: languageSearches(site, search, read), markdown: (page) => read(page.markdown) };
+  };
   return {
     label: root,
     load() {
@@ -97,12 +127,10 @@ export function urlSource(siteUrl: string, maxAgeMs = 5 * 60_000): DocsSource {
   };
   let loaded: { at: number; docs: Promise<LoadedDocs> } | undefined;
   const load = async (): Promise<LoadedDocs> => {
-    const [pages, search] = await Promise.all([get(PAGES), get(SEARCH)]);
-    return {
-      site: checkPages(JSON.parse(pages), new URL(PAGES, base).href),
-      search: loadSearchFile(JSON.parse(search) as SearchFile),
-      markdown: (page) => get(page.markdown),
-    };
+    const [pages, searchText] = await Promise.all([get(PAGES), get(SEARCH)]);
+    const site = checkPages(JSON.parse(pages), new URL(PAGES, base).href);
+    const search = loadSearchFile(JSON.parse(searchText) as SearchFile);
+    return { site, search, languageSearch: languageSearches(site, search, get), markdown: (page) => get(page.markdown) };
   };
   return {
     label: base.href,

@@ -203,9 +203,11 @@ for (const [layout, build] of [['dot', () => dot], ['dir', () => dir]] as const)
 
   test(`${layout}: copies are left out of search, the llms files, the Markdown copies and pages.json`, () => {
     const site = build();
-    const search = text(site, '_plainnib/search.json');
-    const paths = new Set([...search.matchAll(/"path":"([^"]*)"/g)].map((match) => match[1]));
-    assert.deepEqual([...paths].sort(), ['', 'about', 'guides/installing', 'guides/setup', 'ja/guides/installing', ...(layout === 'dot' ? ['notes.v2'] : []), 'vi', 'vi/guides/installing', 'vi/guides/meo']);
+    // Each language has its own search index.
+    const paths = (file: string) => [...new Set([...text(site, file).matchAll(/"path":"([^"]*)"/g)].map((match) => match[1]))].sort();
+    assert.deepEqual(paths('_plainnib/search.json'), ['', 'about', 'guides/installing', 'guides/setup', ...(layout === 'dot' ? ['notes.v2'] : [])]);
+    assert.deepEqual(paths('_plainnib/search.vi.json'), ['vi', 'vi/guides/installing', 'vi/guides/meo']);
+    assert.deepEqual(paths('_plainnib/search.ja.json'), ['ja/guides/installing']);
     for (const file of ['llms.txt', 'llms-full.txt', 'guides/llms-full.txt', 'vi/llms.txt', 'vi/llms-full.txt', 'vi/guides/llms-full.txt', 'ja/llms.txt', 'ja/llms-full.txt']) {
       assert.doesNotMatch(text(site, file), /vi\/guides\/setup|ja\/about|docs\/ja\.md|vi\/about/, file);
     }

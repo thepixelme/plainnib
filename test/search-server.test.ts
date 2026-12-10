@@ -4,18 +4,17 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import MiniSearch from 'minisearch';
 import { buildSite, writeSite } from '../src/build.ts';
 import { loadConfig } from '../src/config.ts';
 import { buildSource, folderSource, type DocsSource } from '../src/mcp/source.ts';
-import { loadSearchFile, MAX_QUERY, MAX_WORDS, OLD_SEARCH_FILE, SHOWN_RESULTS, type SearchFile } from '../src/search/index.ts';
+import { loadSearchFile, MAX_QUERY, MAX_TERMS, OLD_SEARCH_FILE, SHOWN_RESULTS, type SearchFile } from '../src/search/index.ts';
 import { createDocsSearchHandler, type DocsSearchHandler } from '../src/search/server.ts';
 import { startDev } from '../src/server/dev.ts';
 import { startServe } from '../src/server/serve.ts';
+import { APP_JS, browser, browserIndex as loadBrowserIndex, type Shown } from './browser-search.ts';
 
 /** The only port these tests start servers on; `listen` moves up from it if it is taken. */
 const PORT = 4181;
-const APP_JS = new URL('../assets/app.js', import.meta.url);
 
 let tmp: string;
 /** The small site's content, and its builds with the setting on and off. */
@@ -66,14 +65,6 @@ after(async () => {
 const ask = (handler: DocsSearchHandler, query: string, init?: RequestInit) =>
   handler.fetch(new Request(`http://localhost/docs/_plainnib/search${query}`, init));
 
-interface Shown {
-  title: string;
-  heading: string;
-  url: string;
-  snippet: string;
-  terms: string[];
-}
-
 /** What a reader sees of each result: the fields the browser shows. */
 const shown = (hits: Shown[]): Shown[] =>
   hits.map(({ title, heading, url, snippet, terms }) => ({ title, heading, url, snippet, terms }));
@@ -85,31 +76,9 @@ async function results(response: Response): Promise<Shown[]> {
   return body.results;
 }
 
-interface Browser {
-  /** Searches the downloaded index, as the browser does without the endpoint. */
-  searchHere(index: unknown, query: string, section: string, limit: number): Shown[];
-  /** Whether the browser takes the endpoint's answer, rather than falling back to the index. */
-  isHitList(value: unknown): boolean;
-}
-
-/** The browser's own search functions, taken from assets/app.js as written. */
-function browser(): Browser {
-  const source = readFileSync(APP_JS, 'utf8');
-  const parts = ['findResults', 'startsWords', 'firstWords', 'makeSnippet', 'searchHere', 'isHitList'].map((name) => {
-    const start = source.indexOf(`\nfunction ${name}(`);
-    assert.notEqual(start, -1, `app.js has a function ${name}`);
-    // A function at the top level of app.js ends at the first line that is only "}".
-    return source.slice(start, source.indexOf('\n}\n', start) + 2);
-  });
-  const constant = /^const MAX_WORDS = \d+;$/m.exec(source)?.[0];
-  assert.ok(constant, 'app.js has MAX_WORDS');
-  return new Function(`${constant}\n${parts.join('\n')}\nreturn { searchHere, isHitList };`)();
-}
-
 /** Loads a built site's index as the browser does. */
 async function browserIndex(dist: string): Promise<unknown> {
-  const file = JSON.parse(await readFile(join(dist, '_plainnib', 'search.json'), 'utf8')) as SearchFile;
-  return MiniSearch.loadJS(file.index, { ...file.options, searchOptions: file.searchOptions });
+  return loadBrowserIndex(JSON.parse(await readFile(join(dist, '_plainnib', 'search.json'), 'utf8')) as SearchFile);
 }
 
 test('the search setting is off by default, and takes only {"server": true} or false', async () => {
@@ -260,8 +229,7 @@ test("the browser's search and the endpoint give the same results", async () => 
   const source = readFileSync(APP_JS, 'utf8');
   assert.equal(Number(/^const SHOWN = (\d+);$/m.exec(source)?.[1]), SHOWN_RESULTS, 'the endpoint shows as many as the browser');
   assert.equal(Number(/^const MAX_QUERY = (\d+);$/m.exec(source)?.[1]), MAX_QUERY);
-  assert.equal(Number(/^const MAX_WORDS = (\d+);$/m.exec(source)?.[1]), MAX_WORDS);
-  const { searchHere, isHitList } = browser();
+    const { searchHere, isHitList } = browser();
   const index = await browserIndex(distOn);
   const handler = createDocsSearchHandler({ site: distOn });
   const queries: [string, string][] = [
@@ -487,12 +455,18 @@ test('a 1,000-page site answers each search in under 100 ms, through the handler
   }
 });
 
-test('a search looks for its first 20 words only, as MiniSearch splits them', async () => {
-  const { firstWords } = await import('../src/search/index.ts');
-  assert.equal(firstWords('install npm'), 'install npm');
+test('a search looks for its first 20 terms only, in words split as MiniSearch splits them', async () => {
+  const { queryWords } = await import('../src/search/index.ts');
+  assert.deepEqual(queryWords('install npm'), [['install'], ['npm']]);
+  assert.deepEqual(queryWords('  "Serve" command? '), [['serve'], ['command']]);
   const many = Array.from({ length: 25 }, (_, i) => `w${i}`);
-  assert.equal(firstWords(many.join(' ')), many.slice(0, MAX_WORDS).join(' '));
-  assert.equal(firstWords(many.join('.')), many.slice(0, MAX_WORDS).join(' '));
+  assert.deepEqual(queryWords(many.join(' ')), many.slice(0, MAX_TERMS).map((word) => [word]));
+  assert.deepEqual(queryWords(many.join('.')), many.slice(0, MAX_TERMS).map((word) => [word]));
+  // Text written without spaces counts each of its pairs of characters.
+  assert.deepEqual(queryWords('node インストール'), [['node'], ['イン', 'ンス', 'スト', 'トー', 'ール']]);
+  const long = 'あいうえおかきくけこさしすせそたちつてとなにぬねの';
+  const pairs = [...long].slice(1).map((letter, i) => `${long[i]}${letter}`);
+  assert.deepEqual(queryWords(`node ${long}`), [['node'], pairs.slice(0, MAX_TERMS - 1)]);
 });
 
 test('a one-letter word matches the start of longer words only as the last word, the one being typed', async () => {
