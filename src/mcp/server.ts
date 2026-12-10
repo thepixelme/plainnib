@@ -1,8 +1,24 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
-import type { PageInfo, PagesFile } from '../build.ts';
+import type { LanguageInfo, PageInfo, PagesFile } from '../build.ts';
 import { VERSION } from '../util.ts';
 import { OLD_SEARCH_FILE } from '../search/index.ts';
+import {
+  basePathOf,
+  defaultLanguage,
+  isTranslated,
+  languageLabel,
+  languagesLine,
+  languagesOf,
+  listed,
+  pageIn,
+  pageLanguage,
+  pagesIn,
+  pickLanguage,
+  searchIn,
+  splitAddress,
+  translationsOf,
+} from './languages.ts';
 import type { DocsSource, LoadedDocs } from './source.ts';
 
 export const MAX_QUERY = 200;
@@ -39,6 +55,22 @@ const sectionLabel = (section: DocsSection) => `${oneLine(section.title)} (\`${s
 export interface DocsMcpServerOptions {
   /** The site's sections, named in the search tool's description so an agent knows what to pass. */
   sections?: DocsSection[];
+  /**
+   * The site's languages, named in the tools' `language` so an agent knows what to pass. `[]` for
+   * docs in one language, whose tools then take no `language`, as before there were languages.
+   * Left out, the tools take any code, and say when it isn't one of the site's.
+   */
+  languages?: LanguageInfo[];
+}
+
+/** What the tools' `language` says: the site's languages when they are known. */
+function languageHelp(languages: LanguageInfo[] | undefined): string {
+  const named = (language: LanguageInfo) => {
+    const about = [...(language.name !== language.code ? [oneLine(language.name)] : []), ...(language.default ? ['the default'] : [])];
+    return about.length > 0 ? `${language.code} (${about.join(', ')})` : language.code;
+  };
+  const known = languages?.length ? `One of: ${languages.map(named).join(', ')}.` : 'By its code, such as "vi".';
+  return `The language of the docs to use. ${known} Without it, the default language`;
 }
 
 /**
@@ -48,12 +80,15 @@ export interface DocsMcpServerOptions {
 export function docsMcpServerFactory(source: DocsSource): () => Promise<McpServer> {
   return async () => {
     let sections: DocsSection[] | undefined;
+    let languages: LanguageInfo[] | undefined;
     try {
-      sections = sectionsOf((await source.load()).site);
+      const { site } = await source.load();
+      sections = sectionsOf(site);
+      languages = isTranslated(site) ? languagesOf(site) : [];
     } catch {
       // Each tool reports the problem itself.
     }
-    return createDocsMcpServer(source, { sections });
+    return createDocsMcpServer(source, { sections, ...(languages ? { languages } : {}) });
   };
 }
 
@@ -62,6 +97,11 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
   const named = options.sections?.length
     ? ` To search one part of the docs, pass section, one of: ${options.sections.map(sectionLabel).join(', ')}.`
     : '';
+  // Docs known to be in one language take no `language`: their tools stay as they were.
+  const language = options.languages?.length === 0 ? undefined : z.string().min(1).max(50).optional().describe(languageHelp(options.languages));
+  /** A tool's input, with `language` unless the docs are in one language, when it is always unset. */
+  const input = <Shape extends z.ZodRawShape>(shape: Shape) =>
+    z.object({ ...shape, ...(language ? { language } : {}) }) as unknown as z.ZodObject<Shape & { language: z.ZodOptional<z.ZodString> }>;
   const server = new McpServer(
     { name: 'plainnib', version: VERSION, websiteUrl: 'https://github.com/thepixelme/plainnib' },
     {
@@ -71,55 +111,97 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
     },
   );
 
-  server.registerTool(
-    'list_pages',
-    {
-      title: 'List pages',
-      description:
-        "Lists every page of the docs, in the sidebar's order, with its URL, a short description " +
-        'and any fields the site gives its pages (such as an audience or a product), as JSON.',
-      annotations: READ_ONLY,
-    },
-    async () => {
-      const { site } = await source.load();
-      const lines = [`${site.title}: ${site.pages.length} page${site.pages.length === 1 ? '' : 's'}.`];
-      let section: string | undefined;
-      for (const page of site.pages) {
-        if (page.section !== section) {
-          section = page.section;
-          const name = (page as Partial<PageInfo>).sectionName;
-          lines.push('', `## ${section && name ? sectionLabel({ name, title: section }) : section || 'Docs'}`);
-        }
-        lines.push(`- ${oneLine(page.title)}: ${page.url}${page.description ? `\n  ${oneLine(page.description)}` : ''}`);
-        // The site's own frontmatter keys, as JSON on one line, so agents can tell pages apart by them.
-        if (page.fields && Object.keys(page.fields).length > 0) lines.push(`  Fields: ${JSON.stringify(page.fields)}`);
+  const listPages = async (code: string | undefined) => {
+    const { site } = await source.load();
+    const chosen = pickLanguage(site, code);
+    if ('error' in chosen) return { ...text(chosen.error), isError: true };
+    const translated = isTranslated(site);
+    const pages = translated ? pagesIn(site, chosen) : site.pages;
+    const count = `${pages.length} page${pages.length === 1 ? '' : 's'}`;
+    const lines = [`${site.title}: ${count}.`];
+    if (translated) {
+      const missing = chosen.default ? '' : ' Pages not yet translated are listed in the default language only.';
+      lines[0] = `${site.title}: ${count} in ${languageLabel(chosen)}.${missing}`;
+      lines.push(`${languagesLine(site)} Pass language to list another.`);
+    }
+    let section: string | undefined;
+    for (const page of pages) {
+      if (page.section !== section) {
+        section = page.section;
+        const name = (page as Partial<PageInfo>).sectionName;
+        lines.push('', `## ${section && name ? sectionLabel({ name, title: section }) : section || 'Docs'}`);
       }
-      return text(lines.join('\n'));
-    },
-  );
+      lines.push(`- ${oneLine(page.title)}: ${page.url}${page.description ? `\n  ${oneLine(page.description)}` : ''}`);
+      // The site's own frontmatter keys, as JSON on one line, so agents can tell pages apart by them.
+      if (page.fields && Object.keys(page.fields).length > 0) lines.push(`  Fields: ${JSON.stringify(page.fields)}`);
+    }
+    return text(lines.join('\n'));
+  };
+  const listing = {
+    title: 'List pages',
+    description:
+      "Lists every page of the docs, in the sidebar's order, with its URL, a short description " +
+      'and any fields the site gives its pages (such as an audience or a product), as JSON.' +
+      (language ? ' Docs in several languages are listed one language at a time.' : ''),
+    annotations: READ_ONLY,
+  };
+  if (language) server.registerTool('list_pages', { ...listing, inputSchema: z.object({ language }) }, ({ language: code }) => listPages(code));
+  else server.registerTool('list_pages', listing, () => listPages(undefined));
 
   server.registerTool(
     'read_page',
     {
       title: 'Read a page',
       description:
-        'Returns one page of the docs as Markdown. Pass its URL or path, as list_pages or search_docs give it.',
-      inputSchema: z.object({
+        'Returns one page of the docs as Markdown. Pass its URL or path, as list_pages or search_docs give it.' +
+        (language ? " With language, gives that language's version of the page, and the path may leave out the language." : ''),
+      inputSchema: input({
         url: z.string().min(1).max(500).describe('The page URL or path, e.g. "/guides/setup"'),
       }),
       annotations: READ_ONLY,
     },
-    async ({ url }) => {
+    async ({ url, language: code }) => {
       const docs = await source.load();
-      const page = findPage(docs.site, url);
+      const { site } = docs;
+      const picked = code === undefined ? undefined : pickLanguage(site, code);
+      if (picked && 'error' in picked) return { ...text(picked.error), isError: true };
+      const translated = isTranslated(site);
+      // Without translations, the one language there is changes nothing.
+      const chosen = translated ? picked : undefined;
+      const found = findPage(site, url);
+      let page = found;
+      /** Set when the page isn't translated into the language asked for, so its original is given. */
+      let untranslated: LanguageInfo | undefined;
+      if (translated && (chosen || !found)) {
+        // The address without its language, so any language's address, or none, finds the version asked for.
+        // An address in a language that isn't in the list, such as `vi/guides/setup`, is a page not yet translated into it.
+        const path = found ? undefined : toPath(site, url);
+        const prefixed = path === undefined ? undefined : splitAddress(site, path);
+        const basePath = found ? basePathOf(site, found) : (prefixed?.basePath ?? path);
+        const wanted = chosen ?? prefixed?.language;
+        if (wanted && basePath !== undefined) {
+          page = pageIn(site, wanted, basePath);
+          if (!page) {
+            page = pageIn(site, defaultLanguage(site), basePath);
+            if (page) untranslated = wanted;
+          }
+          const elsewhere = page ? [] : languagesOf(site).filter((language) => pageIn(site, language, basePath));
+          if (elsewhere.length > 0) {
+            const where = listed(elsewhere.map((language) => languageLabel(language)));
+            return { ...text(`The page at ${JSON.stringify(url)} isn't in ${languageLabel(wanted)}. It is in ${where}.`), isError: true };
+          }
+        }
+      }
       if (!page) {
-        const close = suggest(docs, url);
+        const close = suggest(docs, url, chosen);
+        const where = chosen ? ` in ${languageLabel(chosen)}` : '';
         const hint = close.length > 0 ? ` Close matches:\n${close.map((p) => `- ${p.title}: ${p.url}`).join('\n')}` : '';
-        return { ...text(`There is no page at ${JSON.stringify(url)}.${hint}`), isError: true };
+        return { ...text(`There is no page at ${JSON.stringify(url)}${where}.${hint}`), isError: true };
       }
       const markdown = await docs.markdown(page);
       const newline = markdown.indexOf('\n');
-      const body = newline === -1 ? markdown : `${markdown.slice(0, newline)}\n\nURL: ${page.url}\n${markdown.slice(newline + 1)}`;
+      const about = translated ? `\n${languageNote(site, page, untranslated)}` : '';
+      const body = newline === -1 ? markdown : `${markdown.slice(0, newline)}\n\nURL: ${page.url}${about}\n${markdown.slice(newline + 1)}`;
       return text(body);
     },
   );
@@ -131,7 +213,7 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
       description:
         'Searches the docs and returns the best-matching parts of pages: page title, heading, URL and a snippet. ' +
         `Read a whole page with read_page.${named}`,
-      inputSchema: z.object({
+      inputSchema: input({
         query: z.string().min(1).max(MAX_QUERY).describe('Words to search for'),
         limit: z.number().int().min(1).max(20).default(8).describe('How many results to return, 1 to 20'),
         section: z
@@ -143,8 +225,11 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
       }),
       annotations: READ_ONLY,
     },
-    async ({ query, limit, section }) => {
-      const { site, search } = await source.load();
+    async ({ query, limit, section, language: code }) => {
+      const docs = await source.load();
+      const { site, search } = docs;
+      const chosen = pickLanguage(site, code);
+      if ('error' in chosen) return { ...text(chosen.error), isError: true };
       if (section !== undefined) {
         const sections = sectionsOf(site);
         if (!sections || !search.sections) return { ...text(OLD_SEARCH_FILE), isError: true };
@@ -156,9 +241,17 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
         }
       }
       const byPath = new Map(site.pages.map((page) => [page.path, page]));
-      const hits = search.search(query, limit, section);
+      // With translations, only the pages in one language are searched: the default one unless another is asked for.
+      const translated = isTranslated(site);
+      const hits = translated ? searchIn(docs, chosen, query, limit, section) : search.search(query, limit, section);
+      let languages = '';
+      if (translated) {
+        const missing = chosen.default ? '' : ' Pages not yet translated are searched in the default language only.';
+        languages = `\n\n${languagesLine(site)} Pass language to search another.${missing}`;
+      }
       if (hits.length === 0) {
-        return text(`No results for ${JSON.stringify(query)}${section ? ` in the ${JSON.stringify(section)} section` : ''}.`);
+        const where = translated ? ` in ${languageLabel(chosen)}` : '';
+        return text(`No results for ${JSON.stringify(query)}${where}${section ? ` in the ${JSON.stringify(section)} section` : ''}.${languages}`);
       }
       const lines = hits.map((hit, i) => {
         const page = byPath.get(hit.path);
@@ -166,11 +259,21 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
         const heading = hit.heading && hit.heading !== hit.title ? ` › ${oneLine(hit.heading)}` : '';
         return `${i + 1}. ${oneLine(hit.title)}${heading}\n   ${url}\n   ${oneLine(hit.snippet)}`;
       });
-      return text(lines.join('\n\n'));
+      const intro = translated ? `Results in ${languageLabel(chosen)}:\n\n` : '';
+      return text(`${intro}${lines.join('\n\n')}${languages}`);
     },
   );
 
   return server;
+}
+
+/** The line under a page's URL that names its language and the other languages it is in. */
+function languageNote(site: PagesFile, page: PageInfo, untranslated?: LanguageInfo): string {
+  const own = `Language: ${languageLabel(pageLanguage(site, page))}`;
+  const others = translationsOf(site, page).map((language) => languageLabel(language));
+  const also = others.length > 0 ? ` Also in ${listed(others)}: pass language to read one.` : '';
+  if (untranslated) return `${own}, as this page isn't translated into ${languageLabel(untranslated)} yet.${also}`;
+  return `${own}.${also || ' Only in this language.'}`;
 }
 
 /**
@@ -215,12 +318,18 @@ function toPath(site: PagesFile, input: string): string | undefined {
   return path === 'index' ? '' : path;
 }
 
-/** Up to three pages close to what was asked: similar paths first, then search hits. */
-function suggest(docs: LoadedDocs, input: string): PageInfo[] {
+/**
+ * Up to three pages close to what was asked: similar paths first, then search hits. With
+ * `language`, only that language's pages, and the default language's, which stand in for pages not
+ * yet translated.
+ */
+function suggest(docs: LoadedDocs, input: string, language?: LanguageInfo): PageInfo[] {
   const found: PageInfo[] = [];
+  const main = defaultLanguage(docs.site);
+  const pages = language ? docs.site.pages.filter((page) => [language.code, main.code].includes(pageLanguage(docs.site, page).code)) : docs.site.pages;
   const path = (toPath(docs.site, input) ?? '').toLowerCase();
   if (path) {
-    const near = docs.site.pages
+    const near = pages
       .map((page) => ({ page, distance: editDistance(path, page.path.toLowerCase()) }))
       .filter(({ distance }) => distance <= Math.max(2, Math.floor(path.length * 0.3)))
       .sort((a, b) => a.distance - b.distance);
@@ -233,7 +342,7 @@ function suggest(docs: LoadedDocs, input: string): PageInfo[] {
     .join(' ')
     .slice(0, MAX_QUERY);
   if (words && found.length < 3) {
-    const byPath = new Map(docs.site.pages.map((page) => [page.path, page]));
+    const byPath = new Map(pages.map((page) => [page.path, page]));
     for (const hit of docs.search.search(words, 20)) {
       const page = byPath.get(hit.path);
       if (page && !found.includes(page)) found.push(page);

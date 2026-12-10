@@ -4,7 +4,7 @@
  * command instead.
  */
 export { buildSite, writeSite } from './build.ts';
-export type { BuildOptions, OutputFile, PageInfo, PagesFile, SiteBuild } from './build.ts';
+export type { BuildOptions, LanguageInfo, OutputFile, PageInfo, PagesFile, SiteBuild } from './build.ts';
 export type { SiteConfig } from './config.ts';
 export { createDocsMcpHandler } from './mcp/http.ts';
 export type { DocsMcpHandler, DocsMcpHandlerOptions } from './mcp/http.ts';

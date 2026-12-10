@@ -25,7 +25,10 @@ const SEARCH = '_plainnib/search.json';
 
 function checkPages(value: unknown, where: string): PagesFile {
   const file = value as PagesFile;
-  if (file?.version !== 1 || !Array.isArray(file.pages)) {
+  // A list made before languages were listed has none, and is read as one language.
+  const languages = file?.languages;
+  const named = languages === undefined || (Array.isArray(languages) && languages.every((language) => typeof language?.code === 'string' && typeof language.name === 'string'));
+  if (file?.version !== 1 || !Array.isArray(file.pages) || !named) {
     throw new Error(`${where} is not a plainnib page list, or was made by a different version. Rebuild the site.`);
   }
   return file;

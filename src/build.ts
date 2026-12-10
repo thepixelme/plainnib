@@ -10,7 +10,7 @@ import { editLinks } from './content/github.ts';
 import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, type SiteTree, type TreeFolder } from './content/tree.ts';
 import { accentWarnings } from './theme/colour.ts';
 import { buildFeed, feedPath } from './feed/rss.ts';
-import { buildLlmsFull, buildLlmsTxt, llmsSections, type LlmsPage } from './llms/index.ts';
+import { llmsFiles, type LlmsPage } from './llms/index.ts';
 import { changelogEntries } from './markdown/changelog.ts';
 import { resolveLink, type LinkTargets } from './markdown/links.ts';
 import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown/render.ts';
@@ -52,6 +52,16 @@ export interface PageInfo {
   fields?: Record<string, unknown>;
 }
 
+/** One of the site's languages, in `/_plainnib/pages.json`. */
+export interface LanguageInfo {
+  /** Its code, such as `vi`, which starts its pages' addresses, except in the default language. */
+  code: string;
+  /** Its name, from `names` in the `i18n` setting, or else its code. */
+  name: string;
+  /** Set on the default language, whose pages' addresses have no prefix. */
+  default?: true;
+}
+
 /** `/_plainnib/pages.json`: the list the MCP server reads. */
 export interface PagesFile {
   version: 1;
@@ -60,6 +70,11 @@ export interface PagesFile {
   url: string | null;
   /** Set when pages ask the search endpoint (`"search": {"server": true}`), so `serve` answers it. */
   searchServer?: true;
+  /**
+   * With the `i18n` setting, every language, the default first. Without it, and in files made
+   * before languages were listed, the site has one language: its pages'.
+   */
+  languages?: LanguageInfo[];
   pages: PageInfo[];
 }
 
@@ -365,14 +380,15 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     description: config.description,
     url: config.url ?? null,
     ...(config.search.server ? { searchServer: true as const } : {}),
+    ...(languages
+      ? { languages: languages.all.map((code): LanguageInfo => ({ code, name: languages.name(code), ...(code === languages.default ? { default: true } : {}) })) }
+      : {}),
     pages,
   };
   generated('_plainnib/pages.json', { data: JSON.stringify(pagesFile, null, 2) });
-  generated('llms.txt', { data: buildLlmsTxt(config, urls, llmsPages) });
-  generated('llms-full.txt', { data: buildLlmsFull(config, urls, llmsPages) });
-  for (const section of llmsSections(llmsPages)) {
-    generated(section.file, { data: buildLlmsFull(config, urls, llmsPages, section) });
-  }
+  // With translations, each language has its own llms files: `llms.txt` for the default language, `vi/llms.txt` for Vietnamese.
+  const llmsLanguages = languages?.all.map((code) => ({ code, name: languages.name(code), home: languages.address(code, '') }));
+  for (const [path, data] of llmsFiles(config, urls, llmsPages, llmsLanguages)) generated(path, { data });
 
   // Header, banner and folder-file links are site paths such as `/status/`; check them against every file made.
   for (const link of navLinks) {

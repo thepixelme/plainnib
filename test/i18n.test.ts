@@ -200,10 +200,10 @@ for (const [layout, build] of [['dot', () => dot], ['dir', () => dir]] as const)
     const search = text(site, '_plainnib/search.json');
     const paths = new Set([...search.matchAll(/"path":"([^"]*)"/g)].map((match) => match[1]));
     assert.deepEqual([...paths].sort(), ['', 'about', 'guides/installing', 'guides/setup', 'ja/guides/installing', ...(layout === 'dot' ? ['notes.v2'] : []), 'vi', 'vi/guides/installing', 'vi/guides/meo']);
-    for (const file of ['llms.txt', 'llms-full.txt', 'guides/llms-full.txt']) {
+    for (const file of ['llms.txt', 'llms-full.txt', 'guides/llms-full.txt', 'vi/llms.txt', 'vi/llms-full.txt', 'vi/guides/llms-full.txt', 'ja/llms.txt', 'ja/llms-full.txt']) {
       assert.doesNotMatch(text(site, file), /vi\/guides\/setup|ja\/about|docs\/ja\.md|vi\/about/, file);
     }
-    assert.match(text(site, 'llms.txt'), /\[Cài đặt\]\(https:\/\/example\.com\/docs\/vi\/guides\/installing\.md\)/);
+    assert.match(text(site, 'vi/llms.txt'), /\[Cài đặt\]\(https:\/\/example\.com\/docs\/vi\/guides\/installing\.md\)/);
     for (const path of ['vi/guides/setup.md', 'vi/about.md', 'ja.md', 'ja/about.md', 'ja/guides/setup.md']) assert.equal(site.files.has(path), false, path);
     for (const path of ['vi.md', 'vi/guides/installing.md', 'vi/guides/meo.md', 'ja/guides/installing.md']) assert.equal(site.files.has(path), true, path);
     assert.equal(site.pages.some((page) => page.path === 'vi/guides/setup'), false);
