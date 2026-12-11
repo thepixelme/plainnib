@@ -4,7 +4,7 @@ import { addressKey, DEFAULT_LANGUAGE, pathOfFile, sameFolder, type Content, typ
 import { inFolder, withPrefix, type VersionPlace, type Versions } from '../content/versions.ts';
 import { encodePath } from '../util.ts';
 import type { ApiFiles } from './files.ts';
-import type { ApiReader, ReaderLinks, ReaderPage } from './reader.ts';
+import type { ApiReader, ReaderLinks, ReaderPage, ReaderSite } from './reader.ts';
 import { API_READERS } from './readers.ts';
 
 /*
@@ -21,9 +21,11 @@ import { API_READERS } from './readers.ts';
  * Makes the pages of every API setting's entries in `content`'s version (all of them, without
  * versions), and adds them to `content.pages`, in the order of `API_SETTINGS`. Stops the build
  * with an error naming both when a page would get the address of another page, written or made,
- * and when a setting has entries but no reader yet.
+ * and when a setting has entries but no reader yet. `settings` may also hold the site's settings a
+ * reader needs, such as `github` (see `ReaderSite`).
  */
-export function addApiPages(content: Content, settings: ApiSettings, versions: Versions | undefined, apis: ApiFiles): void {
+export function addApiPages(content: Content, settings: ApiSettings & ReaderSite, versions: Versions | undefined, apis: ApiFiles): void {
+  const site: ReaderSite = settings.github ? { github: settings.github } : {};
   const readers = new Map<ApiSettingName, ApiReader>();
   for (const name of API_SETTING_NAMES) {
     if (settings[name].length === 0) continue;
@@ -69,7 +71,7 @@ export function addApiPages(content: Content, settings: ApiSettings, versions: V
   for (const [name, reader] of readers) {
     const all: ApiEntry[] = settings[name];
     const entries = versions ? apiEntriesIn(all, name, versions, content.version as VersionPlace) : all;
-    for (const entry of entries) addEntryPages(content, name, entry, reader, apis, claim, ordered);
+    for (const entry of entries) addEntryPages(content, name, entry, reader, apis, site, claim, ordered);
   }
 }
 
@@ -80,6 +82,7 @@ function addEntryPages(
   entry: ApiEntry,
   reader: ApiReader,
   apis: ApiFiles,
+  site: ReaderSite,
   claim: (page: Page, name: ApiSettingName, entry: ApiEntry) => void,
   ordered: Set<string>,
 ): void {
@@ -94,7 +97,8 @@ function addEntryPages(
         `With "parser": "dir" in the "i18n" setting, API pages go in the default language's folder, such as "${inFolder(version?.folder, `${main}/${inner}`)}".`,
     );
   }
-  const made = reader.pages(entry, apis);
+  const made = reader.pages(entry, apis, site);
+  if (made.hideFile) content.assets = content.assets.filter((file) => file !== made.from);
   const folder = tidyFolder(entry.folder);
   // A site made from one API file has its pages at the top, in the folder `''` (see site.ts).
   const within = (path: string) => (folder ? `${folder}/${path}` : path);

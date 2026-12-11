@@ -1,0 +1,11 @@
+{
+  "title": "Geometry",
+  "description": "A Python package's pages, made from griffe's JSON.",
+  "url": "https://docs.example.com/",
+  "github": { "repo": "example/geometry", "branch": "main" },
+  "python": [
+    { "file": "api/geometry-google.json", "folder": "reference/python", "source": "src" },
+    { "file": "api/geometry-numpy.json", "folder": "reference/numpy", "source": "src" },
+    { "file": "api/geometry-plain.json", "folder": "reference/plain" }
+  ]
+}

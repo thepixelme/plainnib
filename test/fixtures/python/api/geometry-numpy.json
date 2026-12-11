@@ -1,0 +1,2211 @@
+{
+  "geometry": {
+    "analysis": "static",
+    "docstring": {
+      "endlineno": 8,
+      "lineno": 1,
+      "parsed": [
+        {
+          "kind": "text",
+          "value": "Points and shapes on a flat plane, and the distances between them.\n\nImport what you need from the package itself:\n\n```python\nfrom geometry import Point, distance\n```"
+        }
+      ],
+      "value": "Points and shapes on a flat plane, and the distances between them.\n\nImport what you need from the package itself:\n\n```python\nfrom geometry import Point, distance\n```"
+    },
+    "exports": [
+      "Point",
+      "Circle",
+      "Unit",
+      "distance",
+      "ORIGIN",
+      "make_unit"
+    ],
+    "filepath": "/home/dev/pylib/src/geometry/__init__.py",
+    "imports": {
+      "Circle": "geometry.shapes.Circle",
+      "Point": "geometry.shapes.Point",
+      "Unit": "geometry._units.Unit",
+      "distance": "geometry.measure.distance"
+    },
+    "is_class_private": false,
+    "is_deprecated": false,
+    "is_exported": false,
+    "is_imported": false,
+    "is_private": false,
+    "is_public": true,
+    "is_special": false,
+    "is_wildcard_exposed": false,
+    "kind": "module",
+    "members": {
+      "Circle": {
+        "analysis": "static",
+        "endlineno": 12,
+        "inherited": false,
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": true,
+        "is_imported": true,
+        "is_private": false,
+        "is_public": true,
+        "is_special": false,
+        "is_wildcard_exposed": true,
+        "kind": "alias",
+        "lineno": 12,
+        "name": "Circle",
+        "path": "geometry.Circle",
+        "runtime": true,
+        "target_path": "geometry.shapes.Circle"
+      },
+      "ORIGIN": {
+        "analysis": "static",
+        "annotation": {
+          "cls": "ExprName",
+          "member": null,
+          "name": "Point"
+        },
+        "docstring": {
+          "endlineno": 17,
+          "lineno": 17,
+          "parsed": [
+            {
+              "kind": "text",
+              "value": "The point where both axes cross."
+            }
+          ],
+          "value": "The point where both axes cross."
+        },
+        "endlineno": 16,
+        "filepath": "/home/dev/pylib/src/geometry/__init__.py",
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": true,
+        "is_imported": false,
+        "is_private": false,
+        "is_public": true,
+        "is_special": false,
+        "is_wildcard_exposed": true,
+        "kind": "attribute",
+        "labels": [
+          "module-attribute"
+        ],
+        "lineno": 16,
+        "name": "ORIGIN",
+        "path": "geometry.ORIGIN",
+        "relative_filepath": "src/geometry/__init__.py",
+        "relative_package_filepath": "geometry/__init__.py",
+        "runtime": true,
+        "value": {
+          "arguments": [
+            "0.0",
+            "0.0"
+          ],
+          "cls": "ExprCall",
+          "function": {
+            "cls": "ExprName",
+            "member": null,
+            "name": "Point"
+          }
+        }
+      },
+      "Point": {
+        "analysis": "static",
+        "endlineno": 12,
+        "inherited": false,
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": true,
+        "is_imported": true,
+        "is_private": false,
+        "is_public": true,
+        "is_special": false,
+        "is_wildcard_exposed": true,
+        "kind": "alias",
+        "lineno": 12,
+        "name": "Point",
+        "path": "geometry.Point",
+        "runtime": true,
+        "target_path": "geometry.shapes.Point"
+      },
+      "Unit": {
+        "analysis": "static",
+        "endlineno": 10,
+        "inherited": false,
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": true,
+        "is_imported": true,
+        "is_private": false,
+        "is_public": true,
+        "is_special": false,
+        "is_wildcard_exposed": true,
+        "kind": "alias",
+        "lineno": 10,
+        "name": "Unit",
+        "path": "geometry.Unit",
+        "runtime": true,
+        "target_path": "geometry._units.Unit"
+      },
+      "__all__": {
+        "analysis": "static",
+        "endlineno": 14,
+        "filepath": "/home/dev/pylib/src/geometry/__init__.py",
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": false,
+        "is_imported": false,
+        "is_private": false,
+        "is_public": false,
+        "is_special": true,
+        "is_wildcard_exposed": false,
+        "kind": "attribute",
+        "labels": [
+          "module-attribute"
+        ],
+        "lineno": 14,
+        "name": "__all__",
+        "path": "geometry.__all__",
+        "relative_filepath": "src/geometry/__init__.py",
+        "relative_package_filepath": "geometry/__init__.py",
+        "runtime": true,
+        "value": {
+          "cls": "ExprList",
+          "elements": [
+            "'Point'",
+            "'Circle'",
+            "'Unit'",
+            "'distance'",
+            "'ORIGIN'",
+            "'make_unit'"
+          ]
+        }
+      },
+      "_registry": {
+        "analysis": "static",
+        "annotation": {
+          "cls": "ExprSubscript",
+          "left": {
+            "cls": "ExprName",
+            "member": null,
+            "name": "dict"
+          },
+          "slice": {
+            "cls": "ExprTuple",
+            "elements": [
+              {
+                "cls": "ExprName",
+                "member": null,
+                "name": "str"
+              },
+              {
+                "cls": "ExprName",
+                "member": null,
+                "name": "Point"
+              }
+            ],
+            "implicit": true
+          }
+        },
+        "endlineno": 19,
+        "filepath": "/home/dev/pylib/src/geometry/__init__.py",
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": false,
+        "is_imported": false,
+        "is_private": true,
+        "is_public": false,
+        "is_special": false,
+        "is_wildcard_exposed": false,
+        "kind": "attribute",
+        "labels": [
+          "module-attribute"
+        ],
+        "lineno": 19,
+        "name": "_registry",
+        "path": "geometry._registry",
+        "relative_filepath": "src/geometry/__init__.py",
+        "relative_package_filepath": "geometry/__init__.py",
+        "runtime": true,
+        "value": {
+          "cls": "ExprDict",
+          "keys": [],
+          "values": []
+        }
+      },
+      "_units": {
+        "analysis": "static",
+        "docstring": {
+          "endlineno": 1,
+          "lineno": 1,
+          "parsed": [
+            {
+              "kind": "text",
+              "value": "Units of length, kept in a private module and exported by the package."
+            }
+          ],
+          "value": "Units of length, kept in a private module and exported by the package."
+        },
+        "filepath": "/home/dev/pylib/src/geometry/_units.py",
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": false,
+        "is_imported": false,
+        "is_private": true,
+        "is_public": false,
+        "is_special": false,
+        "is_wildcard_exposed": false,
+        "kind": "module",
+        "members": {
+          "Unit": {
+            "analysis": "static",
+            "bases": [],
+            "decorators": [],
+            "docstring": {
+              "endlineno": 10,
+              "lineno": 5,
+              "parsed": [
+                {
+                  "kind": "text",
+                  "value": "A unit of length.\n\nArgs:\n    name: What the unit is called.\n    metres: How many metres one unit is."
+                }
+              ],
+              "value": "A unit of length.\n\nArgs:\n    name: What the unit is called.\n    metres: How many metres one unit is."
+            },
+            "endlineno": 25,
+            "filepath": "/home/dev/pylib/src/geometry/_units.py",
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": false,
+            "is_private": false,
+            "is_public": true,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "class",
+            "lineno": 4,
+            "members": {
+              "__init__": {
+                "analysis": "static",
+                "decorators": [],
+                "endlineno": 14,
+                "filepath": "/home/dev/pylib/src/geometry/_units.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": true,
+                "is_wildcard_exposed": false,
+                "kind": "function",
+                "lineno": 12,
+                "name": "__init__",
+                "parameters": [
+                  {
+                    "annotation": null,
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "self"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "__init__",
+                      "name": "str"
+                    },
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "name"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "__init__",
+                      "name": "float"
+                    },
+                    "default": "1.0",
+                    "kind": "positional or keyword",
+                    "name": "metres"
+                  }
+                ],
+                "path": "geometry._units.Unit.__init__",
+                "relative_filepath": "src/geometry/_units.py",
+                "relative_package_filepath": "geometry/_units.py",
+                "returns": "None",
+                "runtime": true
+              },
+              "metres": {
+                "analysis": "static",
+                "endlineno": 14,
+                "filepath": "/home/dev/pylib/src/geometry/_units.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "attribute",
+                "labels": [
+                  "instance-attribute"
+                ],
+                "lineno": 14,
+                "name": "metres",
+                "path": "geometry._units.Unit.metres",
+                "relative_filepath": "src/geometry/_units.py",
+                "relative_package_filepath": "geometry/_units.py",
+                "runtime": true,
+                "value": {
+                  "cls": "ExprName",
+                  "member": null,
+                  "name": "metres"
+                }
+              },
+              "name": {
+                "analysis": "static",
+                "endlineno": 13,
+                "filepath": "/home/dev/pylib/src/geometry/_units.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "attribute",
+                "labels": [
+                  "instance-attribute"
+                ],
+                "lineno": 13,
+                "name": "name",
+                "path": "geometry._units.Unit.name",
+                "relative_filepath": "src/geometry/_units.py",
+                "relative_package_filepath": "geometry/_units.py",
+                "runtime": true,
+                "value": {
+                  "cls": "ExprName",
+                  "member": null,
+                  "name": "name"
+                }
+              },
+              "to_metres": {
+                "analysis": "static",
+                "decorators": [],
+                "docstring": {
+                  "endlineno": 24,
+                  "lineno": 17,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "Turn a length in this unit into metres.\n\nArgs:\n    length: The length, in this unit.\n\nReturns:\n    The length, in metres."
+                    }
+                  ],
+                  "value": "Turn a length in this unit into metres.\n\nArgs:\n    length: The length, in this unit.\n\nReturns:\n    The length, in metres."
+                },
+                "endlineno": 25,
+                "filepath": "/home/dev/pylib/src/geometry/_units.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "function",
+                "lineno": 16,
+                "name": "to_metres",
+                "parameters": [
+                  {
+                    "annotation": null,
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "self"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "to_metres",
+                      "name": "float"
+                    },
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "length"
+                  }
+                ],
+                "path": "geometry._units.Unit.to_metres",
+                "relative_filepath": "src/geometry/_units.py",
+                "relative_package_filepath": "geometry/_units.py",
+                "returns": {
+                  "cls": "ExprName",
+                  "member": "to_metres",
+                  "name": "float"
+                },
+                "runtime": true
+              }
+            },
+            "name": "Unit",
+            "path": "geometry._units.Unit",
+            "relative_filepath": "src/geometry/_units.py",
+            "relative_package_filepath": "geometry/_units.py",
+            "runtime": true
+          },
+          "_scale": {
+            "analysis": "static",
+            "decorators": [],
+            "docstring": {
+              "endlineno": 29,
+              "lineno": 29,
+              "parsed": [
+                {
+                  "kind": "text",
+                  "value": "A private helper."
+                }
+              ],
+              "value": "A private helper."
+            },
+            "endlineno": 30,
+            "filepath": "/home/dev/pylib/src/geometry/_units.py",
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": false,
+            "is_private": true,
+            "is_public": false,
+            "is_special": false,
+            "is_wildcard_exposed": false,
+            "kind": "function",
+            "lineno": 28,
+            "name": "_scale",
+            "parameters": [
+              {
+                "annotation": {
+                  "cls": "ExprName",
+                  "member": "_scale",
+                  "name": "float"
+                },
+                "default": null,
+                "kind": "positional or keyword",
+                "name": "factor"
+              }
+            ],
+            "path": "geometry._units._scale",
+            "relative_filepath": "src/geometry/_units.py",
+            "relative_package_filepath": "geometry/_units.py",
+            "returns": {
+              "cls": "ExprName",
+              "member": "_scale",
+              "name": "float"
+            },
+            "runtime": true
+          }
+        },
+        "name": "_units",
+        "path": "geometry._units",
+        "relative_filepath": "src/geometry/_units.py",
+        "relative_package_filepath": "geometry/_units.py",
+        "runtime": true
+      },
+      "distance": {
+        "analysis": "static",
+        "endlineno": 11,
+        "inherited": false,
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": true,
+        "is_imported": true,
+        "is_private": false,
+        "is_public": true,
+        "is_special": false,
+        "is_wildcard_exposed": true,
+        "kind": "alias",
+        "lineno": 11,
+        "name": "distance",
+        "path": "geometry.distance",
+        "runtime": true,
+        "target_path": "geometry.measure.distance"
+      },
+      "io": {
+        "analysis": "static",
+        "docstring": {
+          "endlineno": 1,
+          "lineno": 1,
+          "parsed": [
+            {
+              "kind": "text",
+              "value": "Reading and writing shapes."
+            }
+          ],
+          "value": "Reading and writing shapes."
+        },
+        "filepath": "/home/dev/pylib/src/geometry/io/__init__.py",
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": false,
+        "is_imported": false,
+        "is_private": false,
+        "is_public": true,
+        "is_special": false,
+        "is_wildcard_exposed": false,
+        "kind": "module",
+        "members": {
+          "svg": {
+            "analysis": "static",
+            "docstring": {
+              "endlineno": 1,
+              "lineno": 1,
+              "parsed": [
+                {
+                  "kind": "text",
+                  "value": "Shapes as SVG."
+                }
+              ],
+              "value": "Shapes as SVG."
+            },
+            "filepath": "/home/dev/pylib/src/geometry/io/svg.py",
+            "imports": {
+              "Circle": "geometry.shapes.Circle"
+            },
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": false,
+            "is_private": false,
+            "is_public": true,
+            "is_special": false,
+            "is_wildcard_exposed": false,
+            "kind": "module",
+            "members": {
+              "Circle": {
+                "analysis": "static",
+                "endlineno": 3,
+                "inherited": false,
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": true,
+                "is_private": false,
+                "is_public": false,
+                "is_special": false,
+                "is_wildcard_exposed": true,
+                "kind": "alias",
+                "lineno": 3,
+                "name": "Circle",
+                "path": "geometry.io.svg.Circle",
+                "runtime": true,
+                "target_path": "geometry.shapes.Circle"
+              },
+              "to_svg": {
+                "analysis": "static",
+                "decorators": [],
+                "docstring": {
+                  "endlineno": 15,
+                  "lineno": 7,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "Draw a circle as SVG.\n\nArgs:\n    circle: The circle to draw.\n    width: How wide the picture is, in pixels.\n\nReturns:\n    The SVG, as text."
+                    }
+                  ],
+                  "value": "Draw a circle as SVG.\n\nArgs:\n    circle: The circle to draw.\n    width: How wide the picture is, in pixels.\n\nReturns:\n    The SVG, as text."
+                },
+                "endlineno": 16,
+                "filepath": "/home/dev/pylib/src/geometry/io/svg.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": true,
+                "kind": "function",
+                "lineno": 6,
+                "name": "to_svg",
+                "parameters": [
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "to_svg",
+                      "name": "Circle"
+                    },
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "circle"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "to_svg",
+                      "name": "int"
+                    },
+                    "default": "100",
+                    "kind": "keyword-only",
+                    "name": "width"
+                  }
+                ],
+                "path": "geometry.io.svg.to_svg",
+                "relative_filepath": "src/geometry/io/svg.py",
+                "relative_package_filepath": "geometry/io/svg.py",
+                "returns": {
+                  "cls": "ExprName",
+                  "member": "to_svg",
+                  "name": "str"
+                },
+                "runtime": true
+              }
+            },
+            "name": "svg",
+            "path": "geometry.io.svg",
+            "relative_filepath": "src/geometry/io/svg.py",
+            "relative_package_filepath": "geometry/io/svg.py",
+            "runtime": true
+          }
+        },
+        "name": "io",
+        "path": "geometry.io",
+        "relative_filepath": "src/geometry/io/__init__.py",
+        "relative_package_filepath": "geometry/io/__init__.py",
+        "runtime": true
+      },
+      "make_unit": {
+        "analysis": "static",
+        "decorators": [],
+        "docstring": {
+          "endlineno": 30,
+          "lineno": 23,
+          "parsed": [
+            {
+              "kind": "text",
+              "value": "Make the point one step right and one step up.\n\nArgs:\n    unit: What one step is. Without it, a step is 1.\n\nReturns:\n    The point at (1, 1), in the unit given."
+            }
+          ],
+          "value": "Make the point one step right and one step up.\n\nArgs:\n    unit: What one step is. Without it, a step is 1.\n\nReturns:\n    The point at (1, 1), in the unit given."
+        },
+        "endlineno": 31,
+        "filepath": "/home/dev/pylib/src/geometry/__init__.py",
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": true,
+        "is_imported": false,
+        "is_private": false,
+        "is_public": true,
+        "is_special": false,
+        "is_wildcard_exposed": true,
+        "kind": "function",
+        "lineno": 22,
+        "name": "make_unit",
+        "parameters": [
+          {
+            "annotation": {
+              "cls": "ExprBinOp",
+              "left": {
+                "cls": "ExprName",
+                "member": "make_unit",
+                "name": "Unit"
+              },
+              "operator": "|",
+              "right": "None"
+            },
+            "default": "None",
+            "kind": "positional or keyword",
+            "name": "unit"
+          }
+        ],
+        "path": "geometry.make_unit",
+        "relative_filepath": "src/geometry/__init__.py",
+        "relative_package_filepath": "geometry/__init__.py",
+        "returns": {
+          "cls": "ExprName",
+          "member": "make_unit",
+          "name": "Point"
+        },
+        "runtime": true
+      },
+      "measure": {
+        "analysis": "static",
+        "docstring": {
+          "endlineno": 4,
+          "lineno": 1,
+          "parsed": [
+            {
+              "kind": "text",
+              "value": "Distances between points.\n\nDocstrings here are written in NumPy's style."
+            }
+          ],
+          "value": "Distances between points.\n\nDocstrings here are written in NumPy's style."
+        },
+        "filepath": "/home/dev/pylib/src/geometry/measure.py",
+        "imports": {
+          "Point": "geometry.shapes.Point",
+          "Shape": "geometry.shapes.Shape"
+        },
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": false,
+        "is_imported": false,
+        "is_private": false,
+        "is_public": true,
+        "is_special": false,
+        "is_wildcard_exposed": false,
+        "kind": "module",
+        "members": {
+          "Point": {
+            "analysis": "static",
+            "endlineno": 6,
+            "inherited": false,
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": true,
+            "is_private": false,
+            "is_public": false,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "alias",
+            "lineno": 6,
+            "name": "Point",
+            "path": "geometry.measure.Point",
+            "runtime": true,
+            "target_path": "geometry.shapes.Point"
+          },
+          "Shape": {
+            "analysis": "static",
+            "endlineno": 6,
+            "inherited": false,
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": true,
+            "is_private": false,
+            "is_public": false,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "alias",
+            "lineno": 6,
+            "name": "Shape",
+            "path": "geometry.measure.Shape",
+            "runtime": true,
+            "target_path": "geometry.shapes.Shape"
+          },
+          "distance": {
+            "analysis": "static",
+            "decorators": [],
+            "docstring": {
+              "endlineno": 33,
+              "lineno": 10,
+              "parsed": [
+                {
+                  "kind": "text",
+                  "value": "Measure the straight line between two points."
+                },
+                {
+                  "kind": "parameters",
+                  "value": [
+                    {
+                      "annotation": {
+                        "cls": "ExprName",
+                        "member": null,
+                        "name": "Point"
+                      },
+                      "description": "The first point.",
+                      "name": "a"
+                    },
+                    {
+                      "annotation": {
+                        "cls": "ExprName",
+                        "member": null,
+                        "name": "Point"
+                      },
+                      "description": "The second point.",
+                      "name": "b"
+                    }
+                  ]
+                },
+                {
+                  "kind": "returns",
+                  "value": [
+                    {
+                      "annotation": {
+                        "cls": "ExprName",
+                        "member": null,
+                        "name": "float"
+                      },
+                      "description": "How far apart they are.\n",
+                      "name": ""
+                    }
+                  ]
+                },
+                {
+                  "kind": "raises",
+                  "value": [
+                    {
+                      "annotation": {
+                        "cls": "ExprName",
+                        "member": null,
+                        "name": "TypeError"
+                      },
+                      "description": "When either isn't a point.\n"
+                    }
+                  ]
+                },
+                {
+                  "kind": "examples",
+                  "value": [
+                    [
+                      "examples",
+                      ">>> distance(Point(0.0, 0.0), Point(3.0, 4.0))\n5.0"
+                    ]
+                  ]
+                }
+              ],
+              "value": "Measure the straight line between two points.\n\nParameters\n----------\na : Point\n    The first point.\nb : Point\n    The second point.\n\nReturns\n-------\nfloat\n    How far apart they are.\n\nRaises\n------\nTypeError\n    When either isn't a point.\n\nExamples\n--------\n>>> distance(Point(0.0, 0.0), Point(3.0, 4.0))\n5.0"
+            },
+            "endlineno": 34,
+            "filepath": "/home/dev/pylib/src/geometry/measure.py",
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": false,
+            "is_private": false,
+            "is_public": true,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "function",
+            "lineno": 9,
+            "name": "distance",
+            "parameters": [
+              {
+                "annotation": {
+                  "cls": "ExprName",
+                  "member": "distance",
+                  "name": "Point"
+                },
+                "default": null,
+                "kind": "positional or keyword",
+                "name": "a"
+              },
+              {
+                "annotation": {
+                  "cls": "ExprName",
+                  "member": "distance",
+                  "name": "Point"
+                },
+                "default": null,
+                "kind": "positional or keyword",
+                "name": "b"
+              }
+            ],
+            "path": "geometry.measure.distance",
+            "relative_filepath": "src/geometry/measure.py",
+            "relative_package_filepath": "geometry/measure.py",
+            "returns": {
+              "cls": "ExprName",
+              "member": "distance",
+              "name": "float"
+            },
+            "runtime": true
+          },
+          "perimeter": {
+            "analysis": "static",
+            "decorators": [],
+            "docstring": {
+              "endlineno": 51,
+              "lineno": 38,
+              "parsed": [
+                {
+                  "kind": "text",
+                  "value": "Measure the way round a shape."
+                },
+                {
+                  "kind": "parameters",
+                  "value": [
+                    {
+                      "annotation": {
+                        "cls": "ExprName",
+                        "member": null,
+                        "name": "Shape"
+                      },
+                      "description": "The shape.",
+                      "name": "shape"
+                    },
+                    {
+                      "annotation": {
+                        "cls": "ExprName",
+                        "member": null,
+                        "name": "bool"
+                      },
+                      "description": "Whether to work it out exactly, by default False.",
+                      "name": "exact",
+                      "value": "False"
+                    }
+                  ]
+                },
+                {
+                  "kind": "returns",
+                  "value": [
+                    {
+                      "annotation": {
+                        "cls": "ExprBoolOp",
+                        "operator": "or",
+                        "values": [
+                          {
+                            "cls": "ExprName",
+                            "member": null,
+                            "name": "float"
+                          },
+                          "None"
+                        ]
+                      },
+                      "description": "The length, or None when it can't be worked out.",
+                      "name": ""
+                    }
+                  ]
+                }
+              ],
+              "value": "Measure the way round a shape.\n\nParameters\n----------\nshape : Shape\n    The shape.\nexact : bool, optional\n    Whether to work it out exactly, by default False.\n\nReturns\n-------\nfloat or None\n    The length, or None when it can't be worked out."
+            },
+            "endlineno": 52,
+            "filepath": "/home/dev/pylib/src/geometry/measure.py",
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": false,
+            "is_private": false,
+            "is_public": true,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "function",
+            "lineno": 37,
+            "name": "perimeter",
+            "parameters": [
+              {
+                "annotation": {
+                  "cls": "ExprName",
+                  "member": "perimeter",
+                  "name": "Shape"
+                },
+                "default": null,
+                "kind": "positional or keyword",
+                "name": "shape"
+              },
+              {
+                "annotation": {
+                  "cls": "ExprName",
+                  "member": "perimeter",
+                  "name": "bool"
+                },
+                "default": "False",
+                "kind": "keyword-only",
+                "name": "exact"
+              }
+            ],
+            "path": "geometry.measure.perimeter",
+            "relative_filepath": "src/geometry/measure.py",
+            "relative_package_filepath": "geometry/measure.py",
+            "returns": {
+              "cls": "ExprBinOp",
+              "left": {
+                "cls": "ExprName",
+                "member": "perimeter",
+                "name": "float"
+              },
+              "operator": "|",
+              "right": "None"
+            },
+            "runtime": true
+          }
+        },
+        "name": "measure",
+        "path": "geometry.measure",
+        "relative_filepath": "src/geometry/measure.py",
+        "relative_package_filepath": "geometry/measure.py",
+        "runtime": true
+      },
+      "not_listed": {
+        "analysis": "static",
+        "decorators": [],
+        "docstring": {
+          "endlineno": 35,
+          "lineno": 35,
+          "parsed": [
+            {
+              "kind": "text",
+              "value": "A public function that `__all__` leaves out."
+            }
+          ],
+          "value": "A public function that `__all__` leaves out."
+        },
+        "endlineno": 35,
+        "filepath": "/home/dev/pylib/src/geometry/__init__.py",
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": false,
+        "is_imported": false,
+        "is_private": false,
+        "is_public": false,
+        "is_special": false,
+        "is_wildcard_exposed": false,
+        "kind": "function",
+        "lineno": 34,
+        "name": "not_listed",
+        "parameters": [],
+        "path": "geometry.not_listed",
+        "relative_filepath": "src/geometry/__init__.py",
+        "relative_package_filepath": "geometry/__init__.py",
+        "returns": "None",
+        "runtime": true
+      },
+      "shapes": {
+        "analysis": "static",
+        "docstring": {
+          "endlineno": 4,
+          "lineno": 1,
+          "parsed": [
+            {
+              "kind": "text",
+              "value": "Points, and the shapes made from them.\n\nDocstrings here are written in Google's style."
+            }
+          ],
+          "value": "Points, and the shapes made from them.\n\nDocstrings here are written in Google's style."
+        },
+        "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+        "imports": {
+          "ClassVar": "typing.ClassVar",
+          "annotations": "__future__.annotations",
+          "math": "math"
+        },
+        "is_class_private": false,
+        "is_deprecated": false,
+        "is_exported": false,
+        "is_imported": false,
+        "is_private": false,
+        "is_public": true,
+        "is_special": false,
+        "is_wildcard_exposed": false,
+        "kind": "module",
+        "members": {
+          "Circle": {
+            "analysis": "static",
+            "bases": [
+              {
+                "cls": "ExprName",
+                "member": "Circle",
+                "name": "Shape"
+              }
+            ],
+            "decorators": [],
+            "docstring": {
+              "endlineno": 127,
+              "lineno": 124,
+              "parsed": [
+                {
+                  "kind": "text",
+                  "value": "A circle, from its centre and radius.\n\nSee [the measures](https://example.com/measures) for more."
+                }
+              ],
+              "value": "A circle, from its centre and radius.\n\nSee [the measures](https://example.com/measures) for more."
+            },
+            "endlineno": 153,
+            "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": false,
+            "is_private": false,
+            "is_public": true,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "class",
+            "lineno": 123,
+            "members": {
+              "Style": {
+                "analysis": "static",
+                "bases": [],
+                "decorators": [],
+                "docstring": {
+                  "endlineno": 130,
+                  "lineno": 130,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "How a circle is drawn."
+                    }
+                  ],
+                  "value": "How a circle is drawn."
+                },
+                "endlineno": 133,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "class",
+                "lineno": 129,
+                "members": {
+                  "stroke": {
+                    "analysis": "static",
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": null,
+                      "name": "str"
+                    },
+                    "docstring": {
+                      "endlineno": 133,
+                      "lineno": 133,
+                      "parsed": [
+                        {
+                          "kind": "text",
+                          "value": "The colour of its edge."
+                        }
+                      ],
+                      "value": "The colour of its edge."
+                    },
+                    "endlineno": 132,
+                    "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                    "is_class_private": false,
+                    "is_deprecated": false,
+                    "is_exported": false,
+                    "is_imported": false,
+                    "is_private": false,
+                    "is_public": true,
+                    "is_special": false,
+                    "is_wildcard_exposed": false,
+                    "kind": "attribute",
+                    "labels": [
+                      "class-attribute",
+                      "instance-attribute"
+                    ],
+                    "lineno": 132,
+                    "name": "stroke",
+                    "path": "geometry.shapes.Circle.Style.stroke",
+                    "relative_filepath": "src/geometry/shapes.py",
+                    "relative_package_filepath": "geometry/shapes.py",
+                    "runtime": true,
+                    "value": "'black'"
+                  }
+                },
+                "name": "Style",
+                "path": "geometry.shapes.Circle.Style",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "runtime": true
+              },
+              "__init__": {
+                "analysis": "static",
+                "decorators": [],
+                "docstring": {
+                  "endlineno": 143,
+                  "lineno": 138,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "Make a circle.\n\nArgs:\n    centre: Where its middle is.\n    radius: How far its edge is from its middle."
+                    }
+                  ],
+                  "value": "Make a circle.\n\nArgs:\n    centre: Where its middle is.\n    radius: How far its edge is from its middle."
+                },
+                "endlineno": 145,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": true,
+                "is_wildcard_exposed": false,
+                "kind": "function",
+                "lineno": 137,
+                "name": "__init__",
+                "parameters": [
+                  {
+                    "annotation": null,
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "self"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "__init__",
+                      "name": "Point"
+                    },
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "centre"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "__init__",
+                      "name": "float"
+                    },
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "radius"
+                  }
+                ],
+                "path": "geometry.shapes.Circle.__init__",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "returns": "None",
+                "runtime": true
+              },
+              "area": {
+                "analysis": "static",
+                "decorators": [],
+                "docstring": {
+                  "endlineno": 152,
+                  "lineno": 148,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "Work out the circle's area.\n\nReturns:\n    Pi times the square of the radius."
+                    }
+                  ],
+                  "value": "Work out the circle's area.\n\nReturns:\n    Pi times the square of the radius."
+                },
+                "endlineno": 153,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "function",
+                "lineno": 147,
+                "name": "area",
+                "parameters": [
+                  {
+                    "annotation": null,
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "self"
+                  }
+                ],
+                "path": "geometry.shapes.Circle.area",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "returns": {
+                  "cls": "ExprName",
+                  "member": "area",
+                  "name": "float"
+                },
+                "runtime": true
+              },
+              "centre": {
+                "analysis": "static",
+                "endlineno": 144,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "attribute",
+                "labels": [
+                  "instance-attribute"
+                ],
+                "lineno": 144,
+                "name": "centre",
+                "path": "geometry.shapes.Circle.centre",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "runtime": true,
+                "value": {
+                  "cls": "ExprName",
+                  "member": null,
+                  "name": "centre"
+                }
+              },
+              "radius": {
+                "analysis": "static",
+                "endlineno": 145,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "attribute",
+                "labels": [
+                  "instance-attribute"
+                ],
+                "lineno": 145,
+                "name": "radius",
+                "path": "geometry.shapes.Circle.radius",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "runtime": true,
+                "value": {
+                  "cls": "ExprName",
+                  "member": null,
+                  "name": "radius"
+                }
+              },
+              "sides": {
+                "analysis": "static",
+                "annotation": {
+                  "cls": "ExprName",
+                  "member": null,
+                  "name": "int"
+                },
+                "endlineno": 135,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "attribute",
+                "labels": [
+                  "class-attribute"
+                ],
+                "lineno": 135,
+                "name": "sides",
+                "path": "geometry.shapes.Circle.sides",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "runtime": true,
+                "value": "0"
+              }
+            },
+            "name": "Circle",
+            "path": "geometry.shapes.Circle",
+            "relative_filepath": "src/geometry/shapes.py",
+            "relative_package_filepath": "geometry/shapes.py",
+            "runtime": true
+          },
+          "ClassVar": {
+            "analysis": "static",
+            "endlineno": 9,
+            "inherited": false,
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": true,
+            "is_private": false,
+            "is_public": false,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "alias",
+            "lineno": 9,
+            "name": "ClassVar",
+            "path": "geometry.shapes.ClassVar",
+            "runtime": true,
+            "target_path": "typing.ClassVar"
+          },
+          "DEFAULT_NAME": {
+            "analysis": "static",
+            "docstring": {
+              "endlineno": 15,
+              "lineno": 15,
+              "parsed": [
+                {
+                  "kind": "text",
+                  "value": "What a shape is called when nothing else names it."
+                }
+              ],
+              "value": "What a shape is called when nothing else names it."
+            },
+            "endlineno": 14,
+            "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": false,
+            "is_private": false,
+            "is_public": true,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "attribute",
+            "labels": [
+              "module-attribute"
+            ],
+            "lineno": 14,
+            "name": "DEFAULT_NAME",
+            "path": "geometry.shapes.DEFAULT_NAME",
+            "relative_filepath": "src/geometry/shapes.py",
+            "relative_package_filepath": "geometry/shapes.py",
+            "runtime": true,
+            "value": "'shape'"
+          },
+          "Pair": {
+            "analysis": "static",
+            "docstring": {
+              "endlineno": 12,
+              "lineno": 12,
+              "parsed": [
+                {
+                  "kind": "text",
+                  "value": "Two coordinates: how far right, then how far up."
+                }
+              ],
+              "value": "Two coordinates: how far right, then how far up."
+            },
+            "endlineno": 11,
+            "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": false,
+            "is_private": false,
+            "is_public": true,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "type alias",
+            "lineno": 11,
+            "name": "Pair",
+            "path": "geometry.shapes.Pair",
+            "relative_filepath": "src/geometry/shapes.py",
+            "relative_package_filepath": "geometry/shapes.py",
+            "runtime": true,
+            "value": {
+              "cls": "ExprSubscript",
+              "left": {
+                "cls": "ExprName",
+                "member": "Pair",
+                "name": "tuple"
+              },
+              "slice": {
+                "cls": "ExprTuple",
+                "elements": [
+                  {
+                    "cls": "ExprName",
+                    "member": "Pair",
+                    "name": "float"
+                  },
+                  {
+                    "cls": "ExprName",
+                    "member": "Pair",
+                    "name": "float"
+                  }
+                ],
+                "implicit": true
+              }
+            }
+          },
+          "Point": {
+            "analysis": "static",
+            "bases": [],
+            "decorators": [],
+            "docstring": {
+              "endlineno": 49,
+              "lineno": 42,
+              "parsed": [
+                {
+                  "kind": "text",
+                  "value": "A point on the plane.\n\nExamples:\n    Points are made from two coordinates:\n\n    >>> Point(3.0, 4.0).norm\n    5.0"
+                }
+              ],
+              "value": "A point on the plane.\n\nExamples:\n    Points are made from two coordinates:\n\n    >>> Point(3.0, 4.0).norm\n    5.0"
+            },
+            "endlineno": 120,
+            "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": false,
+            "is_private": false,
+            "is_public": true,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "class",
+            "lineno": 41,
+            "members": {
+              "__init__": {
+                "analysis": "static",
+                "decorators": [],
+                "docstring": {
+                  "endlineno": 62,
+                  "lineno": 57,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "Make a point.\n\nArgs:\n    x: How far right.\n    y: How far up."
+                    }
+                  ],
+                  "value": "Make a point.\n\nArgs:\n    x: How far right.\n    y: How far up."
+                },
+                "endlineno": 64,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": true,
+                "is_wildcard_exposed": false,
+                "kind": "function",
+                "lineno": 56,
+                "name": "__init__",
+                "parameters": [
+                  {
+                    "annotation": null,
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "self"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "__init__",
+                      "name": "float"
+                    },
+                    "default": "0.0",
+                    "kind": "positional or keyword",
+                    "name": "x"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "__init__",
+                      "name": "float"
+                    },
+                    "default": "0.0",
+                    "kind": "positional or keyword",
+                    "name": "y"
+                  }
+                ],
+                "path": "geometry.shapes.Point.__init__",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "returns": "None",
+                "runtime": true
+              },
+              "__repr__": {
+                "analysis": "static",
+                "decorators": [],
+                "endlineno": 67,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": true,
+                "is_wildcard_exposed": false,
+                "kind": "function",
+                "lineno": 66,
+                "name": "__repr__",
+                "parameters": [
+                  {
+                    "annotation": null,
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "self"
+                  }
+                ],
+                "path": "geometry.shapes.Point.__repr__",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "returns": {
+                  "cls": "ExprName",
+                  "member": "__repr__",
+                  "name": "str"
+                },
+                "runtime": true
+              },
+              "_check": {
+                "analysis": "static",
+                "decorators": [],
+                "docstring": {
+                  "endlineno": 119,
+                  "lineno": 119,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "Check the point, privately."
+                    }
+                  ],
+                  "value": "Check the point, privately."
+                },
+                "endlineno": 120,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": true,
+                "is_public": false,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "function",
+                "lineno": 118,
+                "name": "_check",
+                "parameters": [
+                  {
+                    "annotation": null,
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "self"
+                  }
+                ],
+                "path": "geometry.shapes.Point._check",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "returns": {
+                  "cls": "ExprName",
+                  "member": "_check",
+                  "name": "bool"
+                },
+                "runtime": true
+              },
+              "from_pair": {
+                "analysis": "static",
+                "decorators": [
+                  {
+                    "endlineno": 74,
+                    "lineno": 74,
+                    "value": {
+                      "cls": "ExprName",
+                      "member": null,
+                      "name": "classmethod"
+                    }
+                  }
+                ],
+                "docstring": {
+                  "endlineno": 83,
+                  "lineno": 76,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "Make a point from a pair of coordinates.\n\nArgs:\n    pair: The coordinates.\n\nReturns:\n    The point."
+                    }
+                  ],
+                  "value": "Make a point from a pair of coordinates.\n\nArgs:\n    pair: The coordinates.\n\nReturns:\n    The point."
+                },
+                "endlineno": 84,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "function",
+                "labels": [
+                  "classmethod"
+                ],
+                "lineno": 74,
+                "name": "from_pair",
+                "parameters": [
+                  {
+                    "annotation": null,
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "cls"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "from_pair",
+                      "name": "Pair"
+                    },
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "pair"
+                  }
+                ],
+                "path": "geometry.shapes.Point.from_pair",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "returns": {
+                  "cls": "ExprName",
+                  "member": "from_pair",
+                  "name": "Point"
+                },
+                "runtime": true
+              },
+              "moved": {
+                "analysis": "static",
+                "decorators": [],
+                "docstring": {
+                  "endlineno": 113,
+                  "lineno": 95,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "Move the point.\n\nArgs:\n    dx: How far to move right.\n    dy: How far to move up.\n    *steps: More moves right, one after another.\n    scale: What to multiply each move by.\n    **labels: Names for the new point.\n\nReturns:\n    A new point; this one stays where it is.\n\nRaises:\n    ValueError: When `scale` is zero.\n\nExamples:\n    >>> Point(1.0, 2.0).moved(1.0)\n    Point(2.0, 2.0)"
+                    }
+                  ],
+                  "value": "Move the point.\n\nArgs:\n    dx: How far to move right.\n    dy: How far to move up.\n    *steps: More moves right, one after another.\n    scale: What to multiply each move by.\n    **labels: Names for the new point.\n\nReturns:\n    A new point; this one stays where it is.\n\nRaises:\n    ValueError: When `scale` is zero.\n\nExamples:\n    >>> Point(1.0, 2.0).moved(1.0)\n    Point(2.0, 2.0)"
+                },
+                "endlineno": 116,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "function",
+                "lineno": 86,
+                "name": "moved",
+                "parameters": [
+                  {
+                    "annotation": null,
+                    "default": null,
+                    "kind": "positional-only",
+                    "name": "self"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "moved",
+                      "name": "float"
+                    },
+                    "default": null,
+                    "kind": "positional-only",
+                    "name": "dx"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "moved",
+                      "name": "float"
+                    },
+                    "default": "0.0",
+                    "kind": "positional or keyword",
+                    "name": "dy"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "moved",
+                      "name": "float"
+                    },
+                    "default": "()",
+                    "kind": "variadic positional",
+                    "name": "steps"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "moved",
+                      "name": "float"
+                    },
+                    "default": "1.0",
+                    "kind": "keyword-only",
+                    "name": "scale"
+                  },
+                  {
+                    "annotation": {
+                      "cls": "ExprName",
+                      "member": "moved",
+                      "name": "str"
+                    },
+                    "default": "{}",
+                    "kind": "variadic keyword",
+                    "name": "labels"
+                  }
+                ],
+                "path": "geometry.shapes.Point.moved",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "returns": {
+                  "cls": "ExprName",
+                  "member": "moved",
+                  "name": "Point"
+                },
+                "runtime": true
+              },
+              "norm": {
+                "analysis": "static",
+                "annotation": {
+                  "cls": "ExprName",
+                  "member": "norm",
+                  "name": "float"
+                },
+                "docstring": {
+                  "endlineno": 71,
+                  "lineno": 71,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "How far the point is from the origin."
+                    }
+                  ],
+                  "value": "How far the point is from the origin."
+                },
+                "endlineno": 72,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "attribute",
+                "labels": [
+                  "property"
+                ],
+                "lineno": 70,
+                "name": "norm",
+                "path": "geometry.shapes.Point.norm",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "runtime": true
+              },
+              "x": {
+                "analysis": "static",
+                "annotation": {
+                  "cls": "ExprName",
+                  "member": null,
+                  "name": "float"
+                },
+                "docstring": {
+                  "endlineno": 52,
+                  "lineno": 52,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "How far right the point is."
+                    }
+                  ],
+                  "value": "How far right the point is."
+                },
+                "endlineno": 63,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "attribute",
+                "labels": [
+                  "instance-attribute"
+                ],
+                "lineno": 63,
+                "name": "x",
+                "path": "geometry.shapes.Point.x",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "runtime": true,
+                "value": {
+                  "cls": "ExprName",
+                  "member": null,
+                  "name": "x"
+                }
+              },
+              "y": {
+                "analysis": "static",
+                "annotation": {
+                  "cls": "ExprName",
+                  "member": null,
+                  "name": "float"
+                },
+                "docstring": {
+                  "endlineno": 54,
+                  "lineno": 54,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "How far up the point is."
+                    }
+                  ],
+                  "value": "How far up the point is."
+                },
+                "endlineno": 64,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "attribute",
+                "labels": [
+                  "instance-attribute"
+                ],
+                "lineno": 64,
+                "name": "y",
+                "path": "geometry.shapes.Point.y",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "runtime": true,
+                "value": {
+                  "cls": "ExprName",
+                  "member": null,
+                  "name": "y"
+                }
+              }
+            },
+            "name": "Point",
+            "path": "geometry.shapes.Point",
+            "relative_filepath": "src/geometry/shapes.py",
+            "relative_package_filepath": "geometry/shapes.py",
+            "runtime": true
+          },
+          "Shape": {
+            "analysis": "static",
+            "bases": [],
+            "decorators": [],
+            "docstring": {
+              "endlineno": 23,
+              "lineno": 19,
+              "parsed": [
+                {
+                  "kind": "text",
+                  "value": "A shape on the plane.\n\nAttributes:\n    name: What the shape is called."
+                }
+              ],
+              "value": "A shape on the plane.\n\nAttributes:\n    name: What the shape is called."
+            },
+            "endlineno": 38,
+            "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": false,
+            "is_private": false,
+            "is_public": true,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "class",
+            "lineno": 18,
+            "members": {
+              "area": {
+                "analysis": "static",
+                "decorators": [],
+                "docstring": {
+                  "endlineno": 37,
+                  "lineno": 30,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "Work out the shape's area.\n\nReturns:\n    The area, in square units.\n\nRaises:\n    NotImplementedError: Always, since a plain shape has no area."
+                    }
+                  ],
+                  "value": "Work out the shape's area.\n\nReturns:\n    The area, in square units.\n\nRaises:\n    NotImplementedError: Always, since a plain shape has no area."
+                },
+                "endlineno": 38,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "function",
+                "lineno": 29,
+                "name": "area",
+                "parameters": [
+                  {
+                    "annotation": null,
+                    "default": null,
+                    "kind": "positional or keyword",
+                    "name": "self"
+                  }
+                ],
+                "path": "geometry.shapes.Shape.area",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "returns": {
+                  "cls": "ExprName",
+                  "member": "area",
+                  "name": "float"
+                },
+                "runtime": true
+              },
+              "name": {
+                "analysis": "static",
+                "annotation": {
+                  "cls": "ExprName",
+                  "member": null,
+                  "name": "str"
+                },
+                "endlineno": 25,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "attribute",
+                "labels": [
+                  "class-attribute",
+                  "instance-attribute"
+                ],
+                "lineno": 25,
+                "name": "name",
+                "path": "geometry.shapes.Shape.name",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "runtime": true,
+                "value": {
+                  "cls": "ExprName",
+                  "member": null,
+                  "name": "DEFAULT_NAME"
+                }
+              },
+              "sides": {
+                "analysis": "static",
+                "annotation": {
+                  "cls": "ExprName",
+                  "member": null,
+                  "name": "int"
+                },
+                "docstring": {
+                  "endlineno": 27,
+                  "lineno": 27,
+                  "parsed": [
+                    {
+                      "kind": "text",
+                      "value": "How many straight sides the shape has."
+                    }
+                  ],
+                  "value": "How many straight sides the shape has."
+                },
+                "endlineno": 26,
+                "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+                "is_class_private": false,
+                "is_deprecated": false,
+                "is_exported": false,
+                "is_imported": false,
+                "is_private": false,
+                "is_public": true,
+                "is_special": false,
+                "is_wildcard_exposed": false,
+                "kind": "attribute",
+                "labels": [
+                  "class-attribute"
+                ],
+                "lineno": 26,
+                "name": "sides",
+                "path": "geometry.shapes.Shape.sides",
+                "relative_filepath": "src/geometry/shapes.py",
+                "relative_package_filepath": "geometry/shapes.py",
+                "runtime": true,
+                "value": "0"
+              }
+            },
+            "name": "Shape",
+            "path": "geometry.shapes.Shape",
+            "relative_filepath": "src/geometry/shapes.py",
+            "relative_package_filepath": "geometry/shapes.py",
+            "runtime": true
+          },
+          "_helper": {
+            "analysis": "static",
+            "decorators": [],
+            "docstring": {
+              "endlineno": 157,
+              "lineno": 157,
+              "parsed": [
+                {
+                  "kind": "text",
+                  "value": "A private function."
+                }
+              ],
+              "value": "A private function."
+            },
+            "endlineno": 157,
+            "filepath": "/home/dev/pylib/src/geometry/shapes.py",
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": false,
+            "is_private": true,
+            "is_public": false,
+            "is_special": false,
+            "is_wildcard_exposed": false,
+            "kind": "function",
+            "lineno": 156,
+            "name": "_helper",
+            "parameters": [],
+            "path": "geometry.shapes._helper",
+            "relative_filepath": "src/geometry/shapes.py",
+            "relative_package_filepath": "geometry/shapes.py",
+            "returns": "None",
+            "runtime": true
+          },
+          "annotations": {
+            "analysis": "static",
+            "endlineno": 6,
+            "inherited": false,
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": true,
+            "is_private": false,
+            "is_public": false,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "alias",
+            "lineno": 6,
+            "name": "annotations",
+            "path": "geometry.shapes.annotations",
+            "runtime": true,
+            "target_path": "__future__.annotations"
+          },
+          "math": {
+            "analysis": "static",
+            "endlineno": 8,
+            "inherited": false,
+            "is_class_private": false,
+            "is_deprecated": false,
+            "is_exported": false,
+            "is_imported": true,
+            "is_private": false,
+            "is_public": false,
+            "is_special": false,
+            "is_wildcard_exposed": true,
+            "kind": "alias",
+            "lineno": 8,
+            "name": "math",
+            "path": "geometry.shapes.math",
+            "runtime": true,
+            "target_path": "math"
+          }
+        },
+        "name": "shapes",
+        "path": "geometry.shapes",
+        "relative_filepath": "src/geometry/shapes.py",
+        "relative_package_filepath": "geometry/shapes.py",
+        "runtime": true
+      }
+    },
+    "name": "geometry",
+    "path": "geometry",
+    "relative_filepath": "src/geometry/__init__.py",
+    "relative_package_filepath": "geometry/__init__.py",
+    "runtime": true
+  }
+}
