@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { isMap, isScalar, isSeq, parse as parseYaml, parseDocument, type Node } from 'yaml';
 import { CONFIG_FILE, isPictureForm, readLinks, VERSIONS_FOLDER, type NavLink } from '../config.ts';
+import { HTML_FILE, htmlPageReader } from '../html/pages.ts';
 import type { ExpandContext } from '../markdown/expand.ts';
 import type { MdNode } from '../markdown/nodes.ts';
 import type { ComponentValues } from '../markdown/own-components.ts';
@@ -110,6 +111,23 @@ export interface GeneratedPage {
   what: string;
   /** Makes its content: the blocks an `.mdx` page would hold once its components are expanded. */
   expand: (context: ExpandContext) => MdNode[];
+  /** Its blocks carry the lines of `from` they were read from, so messages name them, as `reports/q3.html:12`. */
+  lines?: boolean;
+}
+
+/**
+ * Reads an HTML file of the `html` setting's folders, `file` in the content folder and `full` on
+ * disk, into its page's title, description and content (see src/html/pages.ts). Gives nothing
+ * when the file is left out, after a warning saying why.
+ */
+export type HtmlPageReader = (file: string, full: string, warn: (message: string) => void) => Promise<HtmlPageContent | undefined>;
+
+/** What an HTML file gives its page. */
+export interface HtmlPageContent {
+  /** From `<title>` or the first `<h1>`. Without either, the page is titled from its file's name, as a Markdown page is. */
+  title?: string;
+  description: string;
+  expand: GeneratedPage['expand'];
 }
 
 /** Where a page's words come from, for messages: its file, or for a page made in memory, the file it is made from and its address. */
@@ -174,11 +192,18 @@ export interface LoadOptions {
   i18n?: Languages;
   /** With the `versions` setting, the version to read: its folder, and what its addresses start with. */
   version?: VersionPlace;
+  /**
+   * The `html` setting's folders, as paths in the content folder, whose `.html` and `.htm` files
+   * become pages instead of being copied. The `parse5` package they are read with is looked for
+   * first, before anything else is read.
+   */
+  html?: string[];
 }
 
 /**
- * Reads a content folder: every `.md` and `.mdx` file becomes a page, other files are kept as
- * assets. Markdown files named `_…`, or inside a folder named `_…`, are left out (see `isPartFile`).
+ * Reads a content folder: every `.md` and `.mdx` file becomes a page, and so does every `.html`
+ * file in the folders of the `html` setting; other files are kept as assets. Markdown files named
+ * `_…`, or inside a folder named `_…`, are left out (see `isPartFile`).
  * With the `i18n` setting, each file's name or folder says its language (see `Languages`). With
  * `version`, from the `versions` setting, the folder `versions/` at the top holds copies of the
  * docs' versions, never pages of the docs, and `version` says which to read, as a site of its own.
@@ -186,6 +211,8 @@ export interface LoadOptions {
  */
 export async function loadContent(folder: string, options: LoadOptions = {}): Promise<Content> {
   const root = resolve(folder);
+  const htmlFolders = options.html ?? [];
+  const readHtml = htmlFolders.length > 0 ? await htmlPageReader(root, htmlFolders) : undefined;
   const ignore = new Set((options.ignore ?? []).map((path) => resolve(path)));
   const languages = options.i18n;
   const main = languages?.default ?? DEFAULT_LANGUAGE;
@@ -200,8 +227,12 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
   const top = version?.folder ? join(root, ...version.folder.split('/')) : root;
   const warn = (message: string) => content.warnings.push(message);
   const pageOptions: PageOptions = { frontmatter: options.frontmatter, warn, ...(version ? { version } : {}) };
-  /** Page files in the order they are found, with their language and their file as the default language names it. */
-  const found: { rel: string; full: string; language: string; baseFile: string }[] = [];
+  /**
+   * Page files in the order they are found, with their language and their file as the default
+   * language names it. An HTML file's is named as a Markdown file's would be, `reports/q3.md` for
+   * `reports/q3.html`, so its place in the sidebar, its address and its language are found the same way.
+   */
+  const found: { rel: string; full: string; language: string; baseFile: string; html?: true }[] = [];
 
   async function walk(dir: string): Promise<void> {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -247,8 +278,10 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
         } else if (isPartFile(rel)) {
           // A snippet for pages to include: neither a page nor a file of the site.
           continue;
-        } else if (PAGE_FILE.test(entry.name)) {
-          const place = languages ? languages.pageFile(inner) : { language: main, baseFile: inner };
+        } else if (PAGE_FILE.test(entry.name) || (readHtml && HTML_FILE.test(entry.name) && htmlFolders.some((html) => rel.startsWith(`${html}/`)))) {
+          const html = !PAGE_FILE.test(entry.name);
+          const named = html ? inner.replace(HTML_FILE, '.md') : inner;
+          const place = languages ? languages.pageFile(named) : { language: main, baseFile: named };
           if (!place) {
             const [first, second] = (languages?.all ?? []).map((code) => inFolder(version?.folder, `${code}/${inner}`));
             throw new Error(
@@ -256,7 +289,7 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
                 `such as ${first}${second ? ` or ${second}` : ''}.`,
             );
           }
-          found.push({ rel, full, ...place });
+          found.push({ rel, full, ...place, ...(html ? { html: true as const } : {}) });
         } else {
           // In a version whose addresses start with its name, a file can't be among a language's pages, which start with the language's code.
           if (!version?.prefix) languages?.checkAsset(inner, rel);
@@ -281,10 +314,25 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
   // The default language's pages come first, so each translation finds the page it translates.
   const pages = new Map<string, Page>();
   const originals = new Map<string, Page>();
-  const stem = (file: string) => file.replace(PAGE_FILE, '');
+  const stem = (file: string) => file.replace(PAGE_FILE, '').replace(HTML_FILE, '');
+  /** A page from a Markdown file, or one made from an HTML file. */
+  const readPage = async (file: (typeof found)[number], language: NonNullable<PageOptions['language']>): Promise<Page | undefined> => {
+    if (!file.html || !readHtml) return parsePage(file.rel, await readFile(file.full, 'utf8'), { ...pageOptions, language });
+    const read = await readHtml(file.rel, file.full, warn);
+    if (!read) return undefined;
+    // Its address, language and version are found as a Markdown file's, from its name; the rest is the HTML's.
+    const page = parsePage(file.rel, '', { warn, language, ...(version ? { version } : {}) }) as Page;
+    return {
+      ...page,
+      title: read.title ?? page.title,
+      description: read.description,
+      format: 'mdx',
+      generated: { from: file.rel, what: 'the HTML page', expand: read.expand, lines: true },
+    };
+  };
   for (const file of found) {
     if (file.language !== main) continue;
-    const page = parsePage(file.rel, await readFile(file.full, 'utf8'), { ...pageOptions, language: { code: main, baseFile: file.baseFile, prefix: '' } });
+    const page = await readPage(file, { code: main, baseFile: file.baseFile, prefix: '' });
     if (!page) continue;
     const twin = originals.get(stem(file.baseFile));
     // `install.md` and `install.en.md`. Two files that differ only in their extension are left to the address check below.
@@ -299,7 +347,7 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
     // A translation takes its original's address. A page with no original exists only in its own language.
     const original = originals.get(stem(file.baseFile));
     const language = { code: file.language, baseFile: file.baseFile, prefix: file.language, ...(original ? { original } : {}) };
-    const page = parsePage(file.rel, await readFile(file.full, 'utf8'), { ...pageOptions, language });
+    const page = await readPage(file, language);
     if (page) pages.set(file.rel, page);
   }
   content.pages = found.flatMap((file) => pages.get(file.rel) ?? []);

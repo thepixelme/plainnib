@@ -42,6 +42,8 @@ export const MERMAID: ExtraPackage = { name: 'mermaid', minimum: '12.0.0', insta
 export const TAKUMI: ExtraPackage = { name: 'takumi-js', minimum: '2.22.0', install: 'takumi-js@^2.22.1' };
 /** The `graphql` package, which reads schemas and examples written in GraphQL's own language. */
 export const GRAPHQL: ExtraPackage = { name: 'graphql', minimum: '17.0.0', install: 'graphql@^17.1.0' };
+/** The `parse5` package, which reads the HTML files of the `html` setting's folders as browsers read them. */
+export const PARSE5: ExtraPackage = { name: 'parse5', minimum: '8.0.0', install: 'parse5@^8.1.1' };
 /**
  * TypeScript 7.1, whose reader (`typescript/sync`) the TypeScript features use. Its release
  * candidate is taken too: 7.1's reader was settled by then, and its stable release hadn't come.

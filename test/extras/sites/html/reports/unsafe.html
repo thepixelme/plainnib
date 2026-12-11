@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Unsafe things</title>
+<meta http-equiv="refresh" content="0; url=https://evil.example/">
+<base href="https://evil.example/">
+<link rel="stylesheet" href="https://evil.example/x.css">
+<style>p { background: url("javascript:alert('STYLE-MARKER')") }</style>
+<script>document.write('SCRIPT-MARKER')</script>
+<script src="https://evil.example/x.js"></script>
+</head>
+<body onload="alert('ONLOAD-MARKER')">
+<main>
+<h2 onclick="alert('ONCLICK-MARKER')" style="color: red" class="evil" id="top-id">Event handlers and styles</h2>
+<p onmouseover="alert(1)" style="font-size: 100px" class="big">Text with <span style="color: red" onclick="steal()">a styled span</span> and <b onfocus="steal()" tabindex="0">bold words</b>.</p>
+<p><img src="../images/chart.png" onerror="alert('ONERROR-MARKER')" alt="A chart" width="300" style="border: 1px" srcset="https://evil.example/big.png 2x" loading="eager"></p>
+
+<h2>Addresses</h2>
+<ul>
+  <li><a href="javascript:alert('JS-MARKER')">a script link</a></li>
+  <li><a href=" JaVaScRiPt:alert(1)">spaced and capitalised</a></li>
+  <li><a href="java&#x09;script:alert(1)">with a tab inside</a></li>
+  <li><a href="vbscript:msgbox(1)">a VBScript link</a></li>
+  <li><a href="data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==">a data link</a></li>
+  <li><a href="mailto:someone@example.com">an email link</a></li>
+  <li><a href="https://example.com/" target="_blank" rel="opener" ping="https://evil.example/ping" download>a web link</a></li>
+</ul>
+<p><img src="data:image/png;base64,iVBORw0KGgo=" alt="An inline chart"> <img src="javascript:alert(1)" alt=""></p>
+
+<h2>Scripts and styles in the content</h2>
+<script>alert('BODY-SCRIPT-MARKER')</script>
+<noscript><p>NOSCRIPT-MARKER</p></noscript>
+<style>.x { color: red }</style>
+<template><p>TEMPLATE-MARKER</p></template>
+<p hidden>HIDDEN-MARKER</p>
+<svg onload="alert(1)"><script>alert('SVG-SCRIPT-MARKER')</script><a href="javascript:alert(1)"><text>SVG-TEXT-MARKER</text></a></svg>
+<p>Math stays as its text: <math><mi>x</mi><mo>+</mo><mn>1</mn><annotation encoding="application/x-tex">ANNOTATION-MARKER</annotation></math>.</p>
+<p>Kept after them.</p>
+</main>
+</body>
+</html>

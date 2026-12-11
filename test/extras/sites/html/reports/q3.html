@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sales report, third quarter</title>
+<meta name="description" content="Sales by region and month,
+  from July to September.">
+<link rel="stylesheet" href="report.css">
+<style>table { border: 1px solid; }</style>
+<script>window.analytics = 'SCRIPT-MARKER';</script>
+</head>
+<body class="report">
+<header class="site-header"><h1>ACME Analytics</h1><nav><a href="index.html">All reports</a></nav></header>
+<main id="report">
+<h1 class="title">Sales report, third quarter</h1>
+<p class="lead">Sales grew by <strong>12%</strong> over the second quarter, led by <em>the north</em>.
+The figures are in <abbr title="United States dollars">USD</abbr>, and CO<sub>2</sub> per order is <mark>down</mark>.
+Press <kbd>Ctrl</kbd> + <kbd>F</kbd> to search for a <code>region_id</code>.</p>
+
+<h2 id="summary">Summary</h2>
+<dl>
+  <dt>Orders</dt><dd>4,210, up from 3,760.</dd>
+  <dt>Returns</dt><dd><p>1.2% of orders.</p><p>The lowest this year.</p></dd>
+</dl>
+
+<h2 id="totals" class="section">Totals</h2>
+<table class="data" border="1">
+  <caption>Sales by region, in thousands</caption>
+  <thead>
+    <tr><th rowspan="2">Region</th><th colspan="3" style="text-align: center">Month</th></tr>
+    <tr><th align="right">July</th><th align="right">August</th><th align="right">September</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>North</td><td>120</td><td>131</td><td>140</td></tr>
+    <tr><td>South | coast</td><td>98</td><td>97</td><td>105</td></tr>
+    <tr><td>West</td><td colspan="3"><em>Not open yet</em></td></tr>
+  </tbody>
+  <tfoot>
+    <tr><th>All</th><td>218</td><td>228</td><td>245</td></tr>
+  </tfoot>
+</table>
+
+<h3>By month</h3>
+<p>Each month is compared with the same month last year.<br>
+July was the strongest.<br><br>September was close behind.</p>
+<ol start="3">
+  <li>July: up 15%.</li>
+  <li>August: up 9%.
+    <ul><li>Two holidays.</li></ul>
+  </li>
+  <li>September: up 12%.</li>
+</ol>
+
+<figure>
+  <img src="../images/chart.png" alt="Sales by month, as bars" title="Sales by month">
+  <figcaption>Sales by month, <a href="#totals">as in the table</a>.</figcaption>
+</figure>
+
+<h2>Method</h2>
+<p>The totals were added up with this script:</p>
+<pre class="highlight"><code class="language-python">totals = {}
+for row in rows:
+    totals[row.region] = totals.get(row.region, 0) + row.sales
+print(totals)  # &lt;done&gt;
+</code></pre>
+<blockquote><p>Figures before 1 July are from the old system.</p></blockquote>
+<details><summary>Notes on returns</summary><p>Returns are counted in the month they arrive.</p></details>
+<hr>
+<p>See also <a href="forms.html" title="The sign-up form">the sign-up form</a>,
+<a href="unsafe.html#top-id">the unsafe page</a>,
+<a href="https://example.com/analytics">the analytics tool</a>,
+and <a href="missing.html">last year's report</a>.</p>
+</main>
+<footer class="site-footer"><p>Exported on 2026-10-01.</p></footer>
+<script src="report.js"></script>
+</body>
+</html>

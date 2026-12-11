@@ -75,6 +75,12 @@ export interface SiteConfig {
   /** Pages made from GraphQL schemas. Default: none. */
   graphql: GraphQlSetting[];
   /**
+   * Folders in the content folder, written relative to it, whose `.html` files become pages: read
+   * with the `parse5` package, which the site installs, and written out again from an allow-list
+   * (see src/html/). The files themselves aren't copied into the site. Default: none.
+   */
+  html: string[];
+  /**
    * A JSON Schema for the keys pages add to their frontmatter: the path of a JSON or YAML file in
    * the content folder, written relative to it, or the schema itself. Default: none.
    */
@@ -346,6 +352,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     openapi: readApiSetting(input.openapi, 'openapi'),
     asyncapi: readApiSetting(input.asyncapi, 'asyncapi'),
     graphql: readApiSetting(input.graphql, 'graphql'),
+    html: readHtmlFolders(input.html, folder),
     ...readFrontmatter(input.frontmatter),
     typeSources: readTypeSources(input.typeSources, folder),
     styles: readSiteFiles(input.styles, 'styles', /\.css$/i, 'CSS files', 'theme/site.css'),
@@ -589,6 +596,52 @@ function readSiteFiles(value: unknown, key: 'styles' | 'scripts', pattern: RegEx
     if (!files.includes(normal)) files.push(normal);
   }
   return files;
+}
+
+const HTML_EXAMPLE = '["reports"]';
+
+/**
+ * Reads `html`: a list of folders in the content folder, written relative to it, each of which must
+ * be there, and be a folder rather than a link to one, since the content walk follows no links.
+ * The content folder itself can't be one, so that an `.html` file elsewhere is never read as a page
+ * by mistake; nor can a folder the walk leaves out, such as one starting with "." or `node_modules`.
+ */
+function readHtmlFolders(value: unknown, folder: string): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+    throw new Error(`${CONFIG_FILE}: "html" must be a list of folders in the content folder whose .html files become pages, written relative to it, such as ${HTML_EXAMPLE}.`);
+  }
+  const folders: string[] = [];
+  for (const raw of value as string[]) {
+    const written = raw.trim().replaceAll('\\', '/');
+    const normal = posix.normalize(written).replace(/^\.\/+/, '').replace(/\/+$/, '');
+    const outside = normal === '..' || normal.startsWith('../');
+    const hidden = normal.split('/').some((part) => part.startsWith('.') || part === 'node_modules');
+    if (written === '' || written.startsWith('/') || /^[a-z][a-z\d+.-]*:/i.test(written) || outside || normal === '.' || normal === '' || hidden) {
+      throw new Error(
+        `${CONFIG_FILE}: "html" has ${JSON.stringify(raw)}, which isn't a folder inside the content folder written relative to it, such as "reports". ` +
+          'The content folder itself, folders outside it, and names starting with "." or in node_modules can\'t be used.',
+      );
+    }
+    const parts = normal.split('/');
+    for (let i = 1; i <= parts.length; i++) {
+      const path = parts.slice(0, i).join('/');
+      let stat: ReturnType<typeof lstatSync>;
+      try {
+        stat = lstatSync(join(folder, ...parts.slice(0, i)));
+      } catch {
+        throw new Error(`${CONFIG_FILE}: "html" has ${JSON.stringify(raw)}, but the content folder has no folder ${path}.`);
+      }
+      if (stat.isSymbolicLink()) {
+        throw new Error(`${CONFIG_FILE}: "html" has ${JSON.stringify(raw)}, but ${path} is a link, which plainnib doesn't follow. Put the folder itself there, not a link to it.`);
+      }
+      if (!stat.isDirectory()) {
+        throw new Error(`${CONFIG_FILE}: "html" has ${JSON.stringify(raw)}, but ${path} is a file. Name the folder that holds the HTML files.`);
+      }
+    }
+    if (!folders.includes(normal)) folders.push(normal);
+  }
+  return folders;
 }
 
 const FRAME_KEYS = ['name', 'tabs'];

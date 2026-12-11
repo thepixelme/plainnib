@@ -208,7 +208,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   const parts: Content[] = [];
   const built = options.onlyVersion === undefined ? versions?.local : [onlyVersionOf(config.versions, options.onlyVersion)];
   for (const version of built ?? [undefined]) {
-    const part = await loadContent(root, { ignore: options.ignore, frontmatter, i18n: languages, ...(version ? { version: versions?.place(version.name) } : {}) });
+    const part = await loadContent(root, { ignore: options.ignore, frontmatter, i18n: languages, html: config.html, ...(version ? { version: versions?.place(version.name) } : {}) });
     leaveOutFonts(part);
     // A page in `[name]` folders becomes a page for each value, before API pages and copies of untranslated pages take their addresses.
     addVariantPages(part);

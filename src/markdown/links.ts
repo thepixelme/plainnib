@@ -126,6 +126,11 @@ export function resolveLink(url: string, fromFile: string, targets: LinkTargets)
     }
     return toPage(page, true);
   }
+  // An HTML file that became a page, in a folder of the `html` setting, isn't copied: a link to it goes to its page.
+  if (/\.html?$/i.test(target)) {
+    const page = targets.byFile.get(file);
+    if (page) return toPage(page, true);
+  }
   if (targets.assets.has(file)) {
     const served = targets.assetPaths?.get(file) ?? file;
     return { html: urls.href(served) + suffix, markdown: urls.absolute(served) + suffix, file };
