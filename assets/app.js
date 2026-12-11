@@ -522,6 +522,8 @@ function setupSearch() {
   // address there, that address, in the same way. Either way the index isn't downloaded. If one
   // fails once, or doesn't answer within 3 seconds, the rest of the visit, in that language, searches
   // as if the site didn't have it: past a service, the endpoint if there is one, and then the index.
+  // Results lead only to pages under the site's base, on the page's origin.
+  const home = new URL(base, location.href);
   const service = searchService(root.dataset.searchService);
   const server = root.getAttribute('data-search-server');
   const endpoint = server === null ? undefined : searchEndpoint(server);
@@ -546,7 +548,9 @@ function setupSearch() {
       for (const [name, value] of Object.entries({ q: query, limit: String(SHOWN), lang: language, version: pageVersion, section })) {
         if (value) url.searchParams.set(name, value);
       }
-      const response = await fetch(url, { signal, headers: { accept: 'application/json' } });
+      // An address is sent no cookies, even one on the docs' own origin. The site's own endpoint
+      // gets them, as the page's other requests do.
+      const response = await fetch(url, { signal, headers: { accept: 'application/json' }, credentials: server ? 'omit' : 'same-origin' });
       if (response.status !== 200) throw new Error(`search: ${response.status}`);
       return (await response.json())?.results;
     },
@@ -633,7 +637,7 @@ function setupSearch() {
     try {
       // A longer query is searched by its start, as the endpoint takes no more.
       const results = await Promise.race([source.ask(query.slice(0, MAX_QUERY), controller.signal), stopped]);
-      if (!isHitList(results)) throw new Error('search: not a list of results');
+      if (!isHitList(results, home)) throw new Error('search: not a list of results');
       return results;
     } catch {
       if (late || !controller.signal.aborted) stopAsking(source);
@@ -982,12 +986,13 @@ function searchHere(index, query, section, limit) {
 }
 
 /**
- * Whether the search endpoint's answer is a list of results this script can show, each linking
- * to a page of this site.
+ * Whether the answer of a search service or the search endpoint is a list of results this script
+ * can show, each linking to a page of this site.
  * @param {unknown} value
+ * @param {URL} home the site's home: its base, on the page's origin
  * @returns {value is Hit[]}
  */
-function isHitList(value) {
+function isHitList(value, home) {
   /** @param {unknown} item */
   const isText = (item) => typeof item === 'string';
   return (
@@ -999,13 +1004,29 @@ function isHitList(value) {
         isText(hit.title) &&
         isText(hit.heading) &&
         isText(hit.snippet) &&
-        // A path on this host: a slash, then not another slash or a backslash, which lead elsewhere.
-        typeof hit.url === 'string' &&
-        /^\/(?![\\/])/.test(hit.url) &&
+        isSiteLink(hit.url, home) &&
         Array.isArray(hit.terms) &&
         hit.terms.every(isText),
     )
   );
+}
+
+/**
+ * Whether a result's address leads to a page of this site: a path, one slash and then not
+ * another, without control characters or backslashes, which browsers drop or read as slashes, so
+ * that `/<tab>/evil.example` leads to `//evil.example`; and, read as the browser reads a link,
+ * on the site's origin and under its base.
+ * @param {unknown} url
+ * @param {URL} home the site's home: its base, on the page's origin
+ */
+function isSiteLink(url, home) {
+  if (typeof url !== 'string' || !/^\/(?!\/)/.test(url) || /[\u0000-\u001f\u007f-\u009f\\]/.test(url)) return false;
+  try {
+    const target = new URL(url, home);
+    return target.origin === home.origin && target.pathname.startsWith(home.pathname);
+  } catch {
+    return false;
+  }
 }
 
 /**

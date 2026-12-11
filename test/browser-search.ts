@@ -13,7 +13,7 @@ export const SHARED_FUNCTIONS = ['findResults', 'startsWords', 'queryWords', 'fo
 /** The constants those functions use, which must have the same values. */
 export const SHARED_CONSTANTS = ['MAX_TERMS', 'SPACE_OR_PUNCTUATION', 'ASCII', 'ACCENTS', 'LETTERS', 'SPECIAL', 'UNSPACED', 'LETTER'] as const;
 /** Functions only the browser has, which tests run too. */
-const BROWSER_ONLY = ['searchHere', 'isHitList', 'searchLanguage'] as const;
+const BROWSER_ONLY = ['searchHere', 'isHitList', 'isSiteLink', 'searchLanguage'] as const;
 
 export interface Shown {
   title: string;
@@ -26,8 +26,10 @@ export interface Shown {
 export interface Browser {
   /** Searches the downloaded index, as the browser does without the endpoint. */
   searchHere(index: unknown, query: string, section: string, limit: number): Shown[];
-  /** Whether the browser takes the endpoint's answer, rather than falling back to the index. */
-  isHitList(value: unknown): boolean;
+  /** Whether the browser takes the endpoint's or a service's answer, rather than falling back to the index; `home` is the site's base on the page's origin. */
+  isHitList(value: unknown, home: URL): boolean;
+  /** Whether a result's address leads to a page of the site whose home is `home`. */
+  isSiteLink(url: unknown, home: URL): boolean;
   /** The language a page searches: `''` for the default one. */
   searchLanguage(lang: string, path: string): string;
   foldText(text: string): string;

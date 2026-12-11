@@ -216,7 +216,22 @@ function answer(status: number, body: object, head: boolean, headers: Record<str
   });
 }
 
-/** The fields of each result, as plainnib's own search answers them: all strings, but `terms`. */
+/**
+ * Whether a result's `url` is a path on the site that asked, as the search dialog takes it (see
+ * `isSiteLink` in assets/app.js): one slash, then not another, and no control characters or
+ * backslashes, which browsers drop or read as slashes, so that `/\t/evil.example` leads to
+ * `//evil.example`; and still on the same origin once read as a browser reads it.
+ */
+function isSitePath(url: string): boolean {
+  if (!/^\/(?!\/)/.test(url) || /[\u0000-\u001f\u007f-\u009f\\]/.test(url)) return false;
+  const site = 'https://docs.invalid';
+  try {
+    return new URL(url, site).origin === site;
+  } catch {
+    return false;
+  }
+}
+
 /** The fields the search dialog shows, which every result must have. */
 const HIT_FIELDS = ['title', 'heading', 'url', 'snippet'] as const;
 /** Fields plainnib's own endpoint gives too, which other endpoints may leave out. */
@@ -249,8 +264,9 @@ export function checkSearchAnswer(body: unknown, limit = MAX_LIMIT): string[] {
       ...OPTIONAL_FIELDS.filter((name) => fields[name] !== undefined && typeof fields[name] !== 'string'),
     ];
     if (missing.length > 0) problems.push(`${at} must have ${missing.map((name) => `"${name}"`).join(', ')} as ${missing.length === 1 ? 'a string' : 'strings'}.`);
-    if (typeof fields.url === 'string' && !/^\/(?![/\\])/.test(fields.url)) {
-      problems.push(`${at}.url must be a path on the docs site, starting with "/", such as "/guides/install/#setup", not ${JSON.stringify(fields.url.slice(0, 100))}: the search dialog leads only to its own site's pages.`);
+    if (typeof fields.url === 'string' && !isSitePath(fields.url)) {
+      const unsafe = /[\u0000-\u001f\u007f-\u009f\\]/.test(fields.url) ? ', without tabs, line breaks or other control characters, or backslashes, which browsers read in ways that can lead to another site' : '';
+      problems.push(`${at}.url must be a path on the docs site, starting with "/"${unsafe}, such as "/guides/install/#setup", not ${JSON.stringify(fields.url.slice(0, 100))}: the search dialog leads only to its own site's pages.`);
     }
     if (!Array.isArray(fields.terms) || !fields.terms.every((term) => typeof term === 'string')) {
       problems.push(`${at}.terms must be a list of the words that matched, as strings, such as ["install"]; it may be empty.`);
@@ -273,10 +289,12 @@ export interface CheckSearchEndpointOptions {
 
 /**
  * Checks that the endpoint at `address` answers as the search dialog needs, so it can be
- * `search.server`: a search with `q` and `limit` is answered within 3 seconds with results as
- * `checkSearchAnswer` describes; with `section`, every result is in that section; and a search
- * without `q` gets status 400 with an `error`. With `origin`, each answer must allow that origin.
- * It gives what is wrong, in plain words; nothing wrong gives an empty list.
+ * `search.server`, and as the search guide's "Your own search address" asks: a search with `q` and
+ * `limit` is answered within 3 seconds, with status 200 and JSON, and results as
+ * `checkSearchAnswer` describes; and with `section`, every result is in that section. With
+ * `origin`, each answer must allow that origin. It asks only what the browser asks, so it never
+ * sends a search without `q`. It gives what is wrong, in plain words; nothing wrong gives an empty
+ * list.
  */
 export async function checkSearchEndpoint(address: string, options: CheckSearchEndpointOptions = {}): Promise<string[]> {
   const send = options.fetch ?? ((url: string, init: RequestInit) => fetch(url, init));
@@ -332,13 +350,6 @@ export async function checkSearchEndpoint(address: string, options: CheckSearchE
       if (inSection.response.status !== 200) problems.push(`?section=${section}: the answer must have status 200, not ${inSection.response.status}.`);
       else problems.push(...shape.map((problem) => `?section=${section}: ${problem}`));
       if (wrong.length > 0) problems.push(`?section=${section}: ${wrong.length} of the results are in other sections, but only results in "${section}" were asked for.`);
-    }
-  }
-  const empty = await ask({});
-  if (empty) {
-    const error = (empty.body as { error?: unknown } | null)?.error;
-    if (empty.response.status !== 400 || typeof error !== 'string') {
-      problems.push(`A search without "q" must get status 400 and {"error": "…"}, saying what to give, not status ${empty.response.status}${typeof error === 'string' ? '' : ' without an "error"'}.`);
     }
   }
   return problems;

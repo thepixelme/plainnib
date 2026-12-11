@@ -13,10 +13,10 @@ import { buildSource } from '../src/mcp/source.ts';
 import { serviceScript, type SearchFile } from '../src/search/index.ts';
 import { readSearchRecords, recordsOf } from '../src/search/records.ts';
 import { checkSearchAnswer, checkSearchEndpoint, createDocsSearchHandler } from '../src/search/server.ts';
-import { batches, hider } from '../src/search/services/api.ts';
+import { batches, hider, ServiceApi } from '../src/search/services/api.ts';
 import { uploadSearch, writeKeyFrom, type UploadOptions } from '../src/search/upload.ts';
 import { ASSETS_DIR } from '../src/util.ts';
-import { algoliaStandIn, meilisearchStandIn, searchedDuring, typesenseStandIn, type Intercept, type Snapshot, type StandIn } from './search-stand-ins.ts';
+import { algoliaStandIn, losing, meilisearchStandIn, searchedDuring, typesenseStandIn, type Intercept, type Snapshot, type StandIn } from './search-stand-ins.ts';
 
 /*
  * Search services and custom search: the settings, what pages carry, the records read back from a
@@ -459,6 +459,295 @@ test('a task that fails or never finishes stops the upload in plain words, and t
   await assert.rejects(uploadSearch(site.dist, uploadOptions()), /^Error: Couldn't reach Meilisearch at http:\/\/127\.0\.0\.1:9: .*\. The index "docs" is as it was\.$/);
 });
 
+// ---- Lost answers and leftovers ----------------------------------------------------------------
+
+/** Text to match as it is, in a regular expression. */
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The time stamp an upload `minutes` ago gave its new index, as `stampOf` in upload.ts writes it. */
+const stampAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString().replace(/[-:.Z]/g, '').toLowerCase();
+/** A request that fails without reaching the service, as when the connection drops first. */
+const unreached = (cause = 'other side closed') => Promise.reject(new TypeError('fetch failed', { cause: new Error(cause) }));
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+test('Typesense: when the answer to the alias update is lost, the alias is read again before anything is removed', async () => {
+  const stand = await typesenseStandIn({ writeKey: WRITE_KEY, searchKey: SEARCH_KEY });
+  try {
+    const site = await builtWith(typesense(stand.url), SAMPLE);
+    await uploadSearch(site.dist, uploadOptions());
+    const old = stand.aliases.get('docs') ?? '';
+    const isPut = (method: string, url: string) => method === 'PUT' && url.endsWith('/aliases/docs');
+    const reach = `Couldn't reach Typesense at ${literal(stand.url)}`;
+
+    // Carried out, its answer lost: the alias points at the new collection, so the upload went through.
+    const done = await uploadSearch(site.dist, uploadOptions({ fetch: losing(isPut) }));
+    const now = stand.aliases.get('docs') ?? '';
+    assert.notEqual(now, old);
+    assert.match(done.summary, new RegExp(`to the new collection "${now}" with \\d+ records, and removed the old collection "${old}", in `));
+    assert.deepEqual(done.notes, [`Typesense's answer to the alias update was lost (Couldn't reach Typesense at ${stand.url}: other side closed), but the alias "docs" points at "${now}", so the upload went through.`]);
+    assert.deepEqual([...stand.collections.keys()], [now]);
+
+    // Never carried out: the alias is as it was, and the new collection is removed.
+    const dropping: typeof fetch = (input, init) => (isPut(init?.method ?? 'GET', String(input)) ? unreached() : fetch(input, init));
+    await assert.rejects(uploadSearch(site.dist, uploadOptions({ fetch: dropping })), new RegExp(`^Error: ${reach}: other side closed\\. The alias "docs" is as it was\\.$`));
+    assert.equal(stand.aliases.get('docs'), now);
+    assert.deepEqual([...stand.collections.keys()], [now]);
+
+    // Another upload pointed it elsewhere meanwhile: the message says where, and only this upload's collection is removed.
+    stand.collections.set('docs-elsewhere', { fields: [], docs: new Map() });
+    const moving: typeof fetch = (input, init) => {
+      if (!isPut(init?.method ?? 'GET', String(input))) return fetch(input, init);
+      stand.aliases.set('docs', 'docs-elsewhere');
+      return unreached();
+    };
+    await assert.rejects(uploadSearch(site.dist, uploadOptions({ fetch: moving })), new RegExp(`^Error: ${reach}: other side closed\\. The alias "docs" points at "docs-elsewhere", as another upload set it\\.$`));
+    assert.deepEqual([...stand.collections.keys()].sort(), [now, 'docs-elsewhere'].sort());
+    stand.aliases.set('docs', now);
+    stand.collections.delete('docs-elsewhere');
+
+    // Carried out, and then the alias can't be read: nothing is removed, and the message says what to check.
+    let broken = false;
+    const blind = losing(isPut, () => (broken = true), (input, init) => (broken && String(input).endsWith('/aliases/docs') ? unreached('connection reset') : fetch(input, init)));
+    await assert.rejects(uploadSearch(site.dist, uploadOptions({ fetch: blind })), (error: Error) => {
+      const next = stand.aliases.get('docs') ?? '';
+      assert.equal(
+        error.message,
+        `Couldn't reach Typesense at ${stand.url}: other side closed. Reading the alias "docs" again failed too: Couldn't reach Typesense at ${stand.url}: connection reset. ` +
+          `So it may point at the new collection "${next}", or still point at "${now}". Nothing was removed: check it with GET /aliases/docs. ` +
+          `If it points at "${next}", the upload went through, and "${now}" can be removed; if not, remove "${next}".`,
+      );
+      return true;
+    });
+    assert.equal(stand.collections.size, 2, 'both collections are left');
+  } finally {
+    await stand.close();
+  }
+});
+
+test('Typesense: a later upload removes the collections earlier ones left, by their names and times, and no others', async () => {
+  const stand = await typesenseStandIn({ writeKey: WRITE_KEY, searchKey: SEARCH_KEY, delay: 5 });
+  try {
+    const site = await builtWith(typesense(stand.url), SAMPLE);
+    await uploadSearch(site.dist, uploadOptions());
+
+    // Two uploads at once, as from two deploy jobs: the one that started first points the alias first, so its collection is left behind.
+    let started!: () => void;
+    const first = new Promise<void>((done) => (started = done));
+    const a = uploadSearch(site.dist, uploadOptions({ fetch: (input, init) => (init?.method === 'POST' && String(input).endsWith('/collections') && started(), fetch(input, init)) }));
+    await first;
+    await pause(5);
+    const b = uploadSearch(site.dist, uploadOptions({ fetch: async (input, init) => (init?.method === 'PUT' && (await a.catch(() => {})), fetch(input, init)) }));
+    await Promise.all([a, b]);
+    const orphan = [...stand.collections.keys()].find((name) => name !== stand.aliases.get('docs')) ?? '';
+    assert.equal(stand.collections.size, 2, 'the first upload’s collection is left');
+
+    // The next upload removes it, with the one the alias pointed at, and says so.
+    const live = stand.aliases.get('docs') ?? '';
+    const later = await uploadSearch(site.dist, uploadOptions());
+    assert.match(later.summary, new RegExp(`, and removed the old collections "${live}" and "${orphan}", in `));
+    assert.deepEqual([...stand.collections.keys()], [stand.aliases.get('docs')]);
+
+    // By name and time: one left a day ago goes; one newer than the live collection may be an upload still running, and stays;
+    // so do names not made as uploads make them.
+    const current = stand.aliases.get('docs') ?? '';
+    await pause(5);
+    const running = `docs-plainnib-${stampAgo(0)}`;
+    const dayOld = `docs-plainnib-${stampAgo(24 * 60)}`;
+    const others = ['docs-by-hand', 'docs-plainnib-latest', 'docs-plainnib-20200101t000000000-copy', 'other-plainnib-20200101t000000000', running];
+    for (const name of [dayOld, ...others]) stand.collections.set(name, { fields: [], docs: new Map() });
+    await pause(5);
+    const result = await uploadSearch(site.dist, uploadOptions());
+    assert.match(result.summary, new RegExp(`, and removed the old collections "${current}" and "${dayOld}", in `));
+    assert.deepEqual([...stand.collections.keys()].sort(), [stand.aliases.get('docs'), ...others].sort());
+  } finally {
+    await stand.close();
+  }
+
+  // A key that may not list collections: the old one is still removed, and a note says what the key needs.
+  const unlisted = await typesenseStandIn({ writeKey: WRITE_KEY, searchKey: SEARCH_KEY, intercept: (seen) => (seen.method === 'GET' && seen.path === '/collections' ? { status: 401, body: { message: 'Forbidden - a valid `x-typesense-api-key` header must be sent.' } } : undefined) });
+  try {
+    const site = await builtWith(typesense(unlisted.url), SAMPLE);
+    await uploadSearch(site.dist, uploadOptions());
+    const old = unlisted.aliases.get('docs') ?? '';
+    const result = await uploadSearch(site.dist, uploadOptions());
+    assert.match(result.summary, new RegExp(`, and removed the old collection "${old}", in `));
+    assert.equal(result.notes.length, 1);
+    assert.match(result.notes[0] ?? '', /^Couldn't list the collections to look for ones earlier uploads left, named "docs-plainnib-" and a time: Typesense refused the key in PLAINNIB_TEST_UPLOAD_KEY \(HTTP 401\) for GET \/collections\?exclude_fields=fields: .* The key needs the action "collections:list", as the search guide lists\.$/);
+  } finally {
+    await unlisted.close();
+  }
+});
+
+test('Meilisearch: a lost answer or a late task is checked before the live index is said to be as it was', async () => {
+  const stand = await meilisearchStandIn({ writeKey: WRITE_KEY, searchKey: SEARCH_KEY });
+  try {
+    const site = await builtWith(meili(stand.url), SAMPLE);
+    const isSwap = (method: string, url: string) => method === 'POST' && url.endsWith('/swap-indexes');
+    const reach = `Couldn't reach Meilisearch at ${literal(stand.url)}`;
+
+    // The first upload's renaming, then a swap, each carried out with its answer lost: its task is found and waited for.
+    const first = await uploadSearch(site.dist, uploadOptions({ fetch: losing(isSwap) }));
+    assert.match(first.notes[0] ?? '', new RegExp(`^Meilisearch's answer when asked to name "docs-plainnib-\\d+t\\d+" "docs" was lost \\(${reach}: other side closed\\), but its task, task \\d+, was queued all the same, and succeeded\\.$`));
+    const second = await uploadSearch(site.dist, uploadOptions({ fetch: losing(isSwap) }));
+    assert.match(second.notes[0] ?? '', new RegExp(`^Meilisearch's answer when asked to swap "docs-plainnib-\\d+t\\d+" with "docs" was lost \\(${reach}: other side closed\\), but its task, task \\d+, was queued all the same, and succeeded\\.$`));
+    assert.deepEqual([...stand.indexes.keys()], ['docs'], 'the old records were deleted');
+    const kept = [...(stand.indexes.get('docs')?.docs.keys() ?? [])];
+
+    // Never carried out: no task is found, so the new index is deleted and the live one is as it was.
+    const dropping: typeof fetch = (input, init) => (isSwap(init?.method ?? 'GET', String(input)) ? unreached() : fetch(input, init));
+    await assert.rejects(uploadSearch(site.dist, uploadOptions({ fetch: dropping })), new RegExp(`^Error: ${reach}: other side closed\\. The index "docs" is as it was\\.$`));
+    assert.deepEqual([...stand.indexes.keys()], ['docs']);
+    assert.deepEqual([...(stand.indexes.get('docs')?.docs.keys() ?? [])], kept);
+
+    // Carried out, and then the tasks can't be read: nothing is said of the live index, nothing is deleted, and the message says what to check.
+    let broken = false;
+    const blind = losing(isSwap, () => (broken = true), (input, init) => (broken && String(input).includes('/tasks?') ? unreached('connection reset') : fetch(input, init)));
+    const deletes = () => stand.seen.filter((seen) => seen.method === 'DELETE').length;
+    const before = deletes();
+    await assert.rejects(
+      uploadSearch(site.dist, uploadOptions({ fetch: blind })),
+      new RegExp(
+        `^Error: ${reach}: other side closed\\. Looking for its task failed too: ${reach}: connection reset\\. So it may have been queued, and nothing was deleted\\. ` +
+          'See GET /tasks\\?types=indexSwap on the server\\. If a task to swap "(docs-plainnib-\\d+t\\d+)" with "docs" is there and succeeds, "docs" has the new records, and "\\1" the old ones: delete "\\1" by hand\\. ' +
+          'If there is none, or it fails, "docs" is as it was: delete "\\1" by hand\\.$',
+      ),
+    );
+    assert.equal(deletes(), before, 'nothing was deleted');
+    await pause(50);
+    for (const name of stand.indexes.keys()) if (name !== 'docs') stand.indexes.delete(name);
+
+    // The swap's task is still waiting when the wait runs out: the message says what happens either way.
+    const holding: typeof fetch = (input, init) => {
+      if (isSwap(init?.method ?? 'GET', String(input))) stand.hold();
+      return fetch(input, init);
+    };
+    await assert.rejects(
+      uploadSearch(site.dist, uploadOptions({ fetch: holding, taskTimeout: 300 })),
+      /^Error: Meilisearch hasn't finished its task to swap "(docs-plainnib-\d+t\d+)" with "docs" \(task (\d+)\) after 0\.3 s\. It may still finish: see GET \/tasks\/\2 on the server, then run the upload again\. Until task \2 is done, "docs" keeps the old records\. If it succeeds, "docs" has the new ones, and "\1" the old ones: delete "\1" by hand\. If it fails, "docs" is as it was: delete "\1" by hand\.$/,
+    );
+    assert.equal(stand.indexes.size, 2, 'nothing was deleted');
+  } finally {
+    await stand.close();
+  }
+});
+
+test('Meilisearch before 1.18, which has no "rename": the first upload says what to do instead', async () => {
+  const stand = await meilisearchStandIn({ writeKey: WRITE_KEY, searchKey: SEARCH_KEY, beforeRename: true });
+  try {
+    const site = await builtWith(meili(stand.url), SAMPLE);
+    await assert.rejects(
+      uploadSearch(site.dist, uploadOptions()),
+      /^Error: Meilisearch at http:\/\/127\.0\.0\.1:\d+ doesn't know "rename", which the first upload needs to name "docs-plainnib-\d+t\d+" "docs": it came in Meilisearch 1\.18\. Update the server, or make an empty index "docs" first, so that the upload swaps the new one in\. The index "docs" is as it was\.$/,
+    );
+    assert.deepEqual([...stand.indexes.keys()], [], 'the new index was deleted');
+    // With an empty index made first, the upload swaps, which older servers know.
+    stand.indexes.set('docs', { primaryKey: 'id', docs: new Map(), settings: {} });
+    const result = await uploadSearch(site.dist, uploadOptions());
+    assert.match(result.summary, /^Replaced Meilisearch index "docs" at /);
+    assert.deepEqual([...stand.indexes.keys()], ['docs']);
+    assert.ok((stand.indexes.get('docs')?.docs.size ?? 0) > 0);
+  } finally {
+    await stand.close();
+  }
+});
+
+test('Algolia: a lost answer or a late task is checked before the live index is said to be as it was', async () => {
+  const stand = await algoliaStandIn({ app: 'TESTAPP', writeKey: WRITE_KEY, searchKey: SEARCH_KEY });
+  try {
+    const site = await builtWith(algolia(), SAMPLE);
+    await uploadSearch(site.dist, uploadOptions({ fetch: stand.fetch }));
+    const isMove = (method: string, url: string) => method === 'POST' && /_tmp_\d+t\d+\/operation$/.test(url);
+    const reach = "Couldn't reach Algolia at https://TESTAPP\\.algolia\\.net";
+    const answer = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
+    const clear = () => {
+      for (const name of stand.indexes.keys()) if (name !== 'docs') stand.indexes.delete(name);
+    };
+
+    // Carried out, its answer lost: the temporary index is gone, so it moved.
+    const moved = await uploadSearch(site.dist, uploadOptions({ fetch: losing(isMove, undefined, stand.fetch) }));
+    assert.match(moved.notes[0] ?? '', new RegExp(`^Algolia's answer when asked to move "(docs_tmp_\\d+t\\d+)" onto "docs" was lost \\(${reach}: other side closed\\), but "\\1" is gone, so it moved\\.$`));
+    assert.deepEqual([...stand.indexes.keys()], ['docs']);
+
+    // Never carried out: the temporary index is still there after a wait, so nothing is deleted, and the message says what to look for.
+    const dropping: typeof fetch = (input, init) => (isMove(init?.method ?? 'GET', String(input)) ? unreached() : stand.fetch(input, init));
+    await assert.rejects(
+      uploadSearch(site.dist, uploadOptions({ fetch: dropping, taskTimeout: 300 })),
+      new RegExp(
+        `^Error: ${reach}: other side closed\\. "(docs_tmp_\\d+t\\d+)" is still there after 0\\.3 s, so the move hasn't happened, or is still waiting, and nothing was deleted\\. ` +
+          `If "\\1" is gone later, "docs" has the new records; if it stays, "docs" is as it was: delete "\\1" in Algolia's dashboard\\.$`,
+      ),
+    );
+    assert.equal(stand.indexes.size, 2);
+    clear();
+
+    // Algolia says no: nothing moved, so the temporary index is deleted.
+    const refusing: typeof fetch = (input, init) => (isMove(init?.method ?? 'GET', String(input)) ? answer(400, { message: 'Index is locked', status: 400 }) : stand.fetch(input, init));
+    await assert.rejects(uploadSearch(site.dist, uploadOptions({ fetch: refusing })), /^Error: Algolia answered POST \/1\/indexes\/docs_tmp_\d+t\d+\/operation with HTTP 400: Index is locked\. The index "docs" is as it was\.$/);
+    assert.deepEqual([...stand.indexes.keys()], ['docs']);
+
+    // The move's task never publishes: nothing is deleted, and the message says what to look for.
+    const late: typeof fetch = (input, init) => {
+      if (isMove(init?.method ?? 'GET', String(input))) return answer(200, { taskID: 999999, updatedAt: new Date().toISOString() });
+      if (String(input).endsWith('/task/999999')) return answer(200, { status: 'notPublished', pendingTask: true });
+      return stand.fetch(input, init);
+    };
+    await assert.rejects(
+      uploadSearch(site.dist, uploadOptions({ fetch: late, taskTimeout: 300 })),
+      /^Error: Algolia hasn't finished its task to move "(docs_tmp_\d+t\d+)" onto "docs" \(task 999999\) after 0\.3 s\. It may still finish: see the index in Algolia's dashboard, then run the upload again\. Nothing was deleted\. If "\1" is gone later, "docs" has the new records; if it stays, "docs" is as it was: delete "\1" in Algolia's dashboard\.$/,
+    );
+    assert.equal(stand.indexes.size, 2);
+  } finally {
+    await stand.close();
+  }
+});
+
+test('Meilisearch and Algolia: an upload deletes indexes uploads left more than an hour before, and no others', async () => {
+  const ago = { long: stampAgo(2 * 60), recent: stampAgo(5) };
+  const meiliStand = await meilisearchStandIn({ writeKey: WRITE_KEY, searchKey: SEARCH_KEY });
+  try {
+    const site = await builtWith(meili(meiliStand.url), SAMPLE);
+    await uploadSearch(site.dist, uploadOptions());
+    const left = `docs-plainnib-${ago.long}`;
+    // One from five minutes ago may belong to an upload still running.
+    const others = [`docs-plainnib-${ago.recent}`, 'docs-by-hand', 'docs-plainnib-latest', `other-plainnib-${ago.long}`];
+    for (const name of [left, ...others]) meiliStand.indexes.set(name, { primaryKey: 'id', docs: new Map(), settings: {} });
+    const result = await uploadSearch(site.dist, uploadOptions());
+    assert.match(result.summary, new RegExp(`swapped in at once, and deleted "${left}", left by an earlier upload, in `));
+    assert.deepEqual([...meiliStand.indexes.keys()].sort(), ['docs', ...others].sort());
+    assert.deepEqual(result.notes, []);
+  } finally {
+    await meiliStand.close();
+  }
+
+  const listing = { refused: false };
+  const algoliaStand = await algoliaStandIn({
+    app: 'TESTAPP',
+    writeKey: WRITE_KEY,
+    searchKey: SEARCH_KEY,
+    intercept: (seen) => (listing.refused && seen.method === 'GET' && seen.path === '/1/indexes' ? { status: 403, body: { message: 'Method not allowed with this API key', status: 403 } } : undefined),
+  });
+  try {
+    const site = await builtWith(algolia(), SAMPLE);
+    await uploadSearch(site.dist, uploadOptions({ fetch: algoliaStand.fetch }));
+    const left = `docs_tmp_${ago.long}`;
+    // Algolia's own temporary names end in a number, not a time, and are left alone.
+    const others = [`docs_tmp_${ago.recent}`, 'docs_tmp_1234567', 'docs_staging', `other_tmp_${ago.long}`];
+    for (const name of [left, ...others]) algoliaStand.indexes.set(name, { settings: {}, synonyms: [], rules: [], objects: new Map() });
+    const result = await uploadSearch(site.dist, uploadOptions({ fetch: algoliaStand.fetch }));
+    assert.match(result.summary, new RegExp(`moved in at once, and deleted "${left}", left by an earlier upload, in `));
+    assert.deepEqual([...algoliaStand.indexes.keys()].sort(), ['docs', ...others].sort());
+
+    // A key without "listIndexes": the upload goes through, and a note says what the key needs.
+    listing.refused = true;
+    const unlisted = await uploadSearch(site.dist, uploadOptions({ fetch: algoliaStand.fetch }));
+    assert.match(unlisted.summary, /moved in at once, in /);
+    assert.deepEqual(unlisted.notes, [
+      `Couldn't list the indexes to look for ones earlier uploads left, named "docs_tmp_" and a time: Algolia refused the key in PLAINNIB_TEST_UPLOAD_KEY (HTTP 403) for GET /1/indexes?page=0&hitsPerPage=100: Method not allowed with this API key. Check that it is the key that can write, and that it may do what the search guide lists. The key needs the ACL "listIndexes", as the search guide lists.`,
+    ]);
+  } finally {
+    await algoliaStand.close();
+  }
+});
+
 // ---- The write key -----------------------------------------------------------------------------
 
 test('the key is read from the environment only, and checked without being shown', async () => {
@@ -476,6 +765,67 @@ test('the key is read from the environment only, and checked without being shown
   const plain = await builtWith(undefined, SAMPLE);
   await assert.rejects(uploadSearch(plain.dist, { keyEnv: KEY_ENV, env: ENV }), /was built without "search": \{"service": …\} in plainnib\.json, so there is no service to upload to/);
   assert.equal(hider('a"b/c')('x a"b/c y a\\"b/c z a%22b%2Fc'), 'x [the key] y [the key] z [the key]');
+});
+
+test("--key-env reads only the environment's own variables, so a name every object answers to is just not set", async () => {
+  for (const name of ['toString', 'constructor', '__proto__', 'hasOwnProperty', 'valueOf']) {
+    for (const env of [{}, process.env, Object.create(null) as NodeJS.ProcessEnv]) {
+      assert.throws(() => writeKeyFrom(name, env), /^Error: The variable named with --key-env is not set\. Put the service's key that can write in it, then run the upload again\./, name);
+    }
+  }
+  // Set as a variable of its own, it is read as any other.
+  assert.equal(writeKeyFrom('toString', { toString: 'abc' } as unknown as NodeJS.ProcessEnv), 'abc');
+  const run = await runCli(['search', 'upload', join(tmp, 'nowhere'), '--key-env', 'toString'], {});
+  assert.doesNotMatch(run.stderr, /is not a function/);
+});
+
+test('the key is hidden in every form a service may echo it in, and its words are cut short without header lines', () => {
+  const key = 'k3y/Pa+ss=w"rd&<x>\'1Z';
+  const hide = hider(key);
+  const b64 = (text: string) => Buffer.from(text).toString('base64');
+  const urlSafe = (text: string) => text.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const html = (text: string, each: (char: string) => string) => [...text].map(each).join('');
+  const forms: Record<string, string> = {
+    'as it is': key,
+    JSON: JSON.stringify(key).slice(1, -1),
+    'JSON with \\/': JSON.stringify(key).slice(1, -1).replace(/\//g, '\\/'),
+    'JSON with \\u': html(key, (char) => (/[a-z0-9]/i.test(char) ? char : `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)),
+    'JSON with \\U capitals': html(key, (char) => (/[a-z0-9]/i.test(char) ? char : `\\u${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)),
+    'percent-encoded, capitals': encodeURIComponent(key),
+    'percent-encoded, small letters': encodeURIComponent(key).replace(/%[0-9A-F]{2}/g, (code) => code.toLowerCase()),
+    'percent-encoded, every character': html(key, (char) => `%${char.charCodeAt(0).toString(16)}`),
+    'form-encoded': new URLSearchParams({ key }).toString().slice(4),
+    'HTML, named': key.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;'),
+    'HTML, numbers': html(key, (char) => `&#${char.charCodeAt(0)};`),
+    'HTML, hex numbers': html(key, (char) => `&#x${char.charCodeAt(0).toString(16).toUpperCase()};`),
+    'HTML, &#39;': key.replace(/'/g, '&#39;').replace(/"/g, '&#34;').replace(/&(?!#)/g, '&#38;'),
+    base64: b64(key),
+    'base64 without padding': b64(key).replace(/=+$/, ''),
+    'base64, URL-safe': urlSafe(b64(key)),
+    'Basic header': `Basic ${b64(`user:${key}`)}`,
+    'Basic header, no user': `Basic ${b64(`:${key}`)}`,
+    'Bearer header, base64': `Bearer ${b64(key)}`,
+    'base64, two bytes in': b64(`xy${key}`),
+    hex: Buffer.from(key).toString('hex'),
+    'hex, capitals': Buffer.from(key).toString('hex').toUpperCase(),
+  };
+  for (const [form, text] of Object.entries(forms)) {
+    const shown = hide(`before ${text} after`);
+    assert.doesNotMatch(shown, /k3y|Pa\+ss|rd&/, `${form}: ${shown}`);
+    assert.ok(shown.includes('[the key]'), `${form}: ${shown}`);
+    // What is left of an encoded key is too little to tell it: a few characters at each end, from bytes shared with what is around it.
+    const left = shown.replace(/^before (?:Basic |Bearer )?/, '').replace(/ after$/, '').replace('[the key]', '');
+    assert.ok(left.length <= 10, `${form}: ${shown}`);
+  }
+  assert.equal(hide('nothing to hide: k3y'), 'nothing to hide: k3y');
+
+  // A service's words: header lines dropped, on one line, cut short.
+  const api = new ServiceApi('Meilisearch', 'http://127.0.0.1:9', {}, fetch, hide, 'the key in KEY');
+  assert.equal(api.shown(`Bad request\nAuthorization: Bearer ${key}\nX-Meili-Api-Key: ${b64(key)}\ncookie: a=b\r\nset-cookie: c=d\nTry again.`), 'Bad request Try again.');
+  const long = api.shown('word '.repeat(100));
+  assert.equal(long.length, 200);
+  assert.ok(long.endsWith('…'));
+  assert.equal(api.said({ data: { message: `${'x'.repeat(500)} ${key}` }, text: '' }).length, 200);
 });
 
 test('a dry run says what it would upload, without a key or the service', async () => {
@@ -669,7 +1019,6 @@ test("an endpoint's answers are checked against the contract: plainnib's own han
     (async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers })) as (url: string, init: RequestInit) => Promise<Response>;
   const problems = await checkSearchEndpoint('https://s.example.com/', { fetch: answering(200, { hits: [] }) });
   assert.ok(problems.includes('?q=install: The answer must be a JSON object with "results", a list of results, such as {"results": []}.'), problems.join('\n'));
-  assert.ok(problems.some((problem) => problem.startsWith('A search without "q" must get status 400 and {"error": "…"}')));
   const html = await checkSearchEndpoint('https://s.example.com/', { fetch: answering(200, '<html>', { 'content-type': 'text/html' }) });
   assert.ok(html.some((problem) => /the answer must be JSON, with Content-Type: application\/json, not "text\/html"/.test(problem)));
   assert.ok(html.some((problem) => /the answer isn't JSON/.test(problem)));
@@ -691,10 +1040,37 @@ test("an endpoint's answers are checked against the contract: plainnib's own han
   for (const url of ['', 'https://evil.example.com/', '//evil.example.com/', 'guides/a/']) {
     assert.deepEqual(checkSearchAnswer({ results: [{ ...hit, url }] }), [`"results[0]".url must be a path on the docs site, starting with "/", such as "/guides/install/#setup", not ${JSON.stringify(url)}: the search dialog leads only to its own site's pages.`], url);
   }
+  // A tab, a line break or a backslash, which a browser drops or reads as a slash: "/<tab>/evil.example" leads to "//evil.example".
+  for (const url of ['/\t/evil.example/x', '/\n/evil.example/x', '/\r/evil.example/x', '/\\evil.example/', '/guides/\u0000x/', '/a\\b/']) {
+    assert.deepEqual(
+      checkSearchAnswer({ results: [{ ...hit, url }] }),
+      [`"results[0]".url must be a path on the docs site, starting with "/", without tabs, line breaks or other control characters, or backslashes, which browsers read in ways that can lead to another site, such as "/guides/install/#setup", not ${JSON.stringify(url)}: the search dialog leads only to its own site's pages.`],
+      JSON.stringify(url),
+    );
+  }
+  for (const url of ['/guides/a/?x=//y#z', '/a%09b/', '/docs/a b/']) assert.deepEqual(checkSearchAnswer({ results: [{ ...hit, url }] }), [], url);
   assert.deepEqual(checkSearchAnswer({ results: [{ ...hit, terms: 'page' }] }), ['"results[0]".terms must be a list of the words that matched, as strings, such as ["install"]; it may be empty.']);
   assert.deepEqual(checkSearchAnswer({ results: ['x'] }), ['"results[0]" must be an object.']);
   assert.equal(checkSearchAnswer([]).length, 1);
   assert.equal(checkSearchAnswer(null).length, 1);
+});
+
+test('an endpoint is checked for what the search guide asks, and nothing more: a search without "q" is never sent', async () => {
+  // As the guide's "Your own search address" asks: status 200, JSON, at most "limit" results, and
+  // with "section" only results in that tab. What it answers without "q" isn't asked.
+  const asked: string[] = [];
+  const hit = { title: 'Install', heading: '', url: '/guides/install/', snippet: 'Install it.', terms: ['install'], section: 'guides' };
+  const following = async (url: string) => {
+    asked.push(url);
+    const query = new URL(url).searchParams;
+    const results = query.get('q') ? [hit].filter((each) => !query.get('section') || each.section === query.get('section')) : [];
+    return new Response(JSON.stringify({ results }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  assert.deepEqual(await checkSearchEndpoint('https://s.example.com/search', { fetch: following }), []);
+  assert.ok(asked.length > 0 && asked.every((url) => new URL(url).searchParams.has('q')), asked.join('\n'));
+  // One that ignores "section" is still told so.
+  const ignoring = async () => new Response(JSON.stringify({ results: [hit, { ...hit, section: 'other' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  assert.deepEqual(await checkSearchEndpoint('https://s.example.com/search', { fetch: ignoring }), ['?section=guides: 1 of the results are in other sections, but only results in "guides" were asked for.']);
 });
 
 // ---- Agents ------------------------------------------------------------------------------------

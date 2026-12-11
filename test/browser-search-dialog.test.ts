@@ -2,14 +2,15 @@
 // run here under Node with stand-ins for the browser kept in this file: `document`, with the
 // dialog's parts as the page has them; `location`; `sessionStorage`; and `fetch`, which reads a
 // built site's files, answers its search endpoint and an address with plainnib's own handler, and
-// answers as each service does. The page's `data-base` is the built site's folder as a file
-// address, so the dialog's `import()` of MiniSearch and of a service's script loads the files there,
-// as a browser loads them from the site.
+// answers as each service does. The page is on https://example.com/docs/, the sample's address,
+// with `data-base="/docs/"`, and a hook loads what the dialog imports from there, MiniSearch and a
+// service's script, from the built site's folder, as a browser loads them from the site.
 
 import assert from 'node:assert/strict';
 import { cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { registerHooks } from 'node:module';
 import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildSite, writeSite } from '../src/build.ts';
@@ -127,20 +128,22 @@ let serviceAnswer: (request: Fetched) => Response | Promise<Response>;
 const SERVICE_HOSTS = ['latin1-dsn.algolia.net', 'meili.example.com', 'typesense.example.com'];
 
 globalThis.fetch = async (input: string | URL | Request, init: RequestInit = {}) => {
-  const url = new URL(String(input));
+  // A path is on the page's origin.
+  const url = new URL(String(input), (globals.location as { href: string }).href);
   const request = { url, init };
   fetched.push(request);
   init.signal?.throwIfAborted();
-  if (url.protocol === 'file:') {
+  if (url.href.startsWith(SITE_URL)) {
     if (url.pathname.endsWith('/_plainnib/search')) return endpointAnswer(request);
     try {
-      return new Response(await readFile(fileURLToPath(url)));
+      return new Response(await readFile(join(site, decodeURIComponent(url.pathname.slice(base.length)))));
     } catch {
       return new Response('Not found.', { status: 404 });
     }
   }
   if (SERVICE_HOSTS.includes(url.hostname)) return serviceAnswer(request);
-  if (url.hostname === 'search.example.com') return addressAnswer(request);
+  // An address on another host, or on the docs' own.
+  if (url.hostname === 'search.example.com' || url.href.startsWith('https://example.com/api/search')) return addressAnswer(request);
   return new Response('Not a host the tests serve.', { status: 404 });
 };
 
@@ -183,9 +186,20 @@ const SERVICES = {
 
 let scratch: string;
 let site: string;
-let base: string;
+/** The site's address, which its pages are on, as the sample's settings give it, and its base, as `data-base` gives it. */
+const SITE_URL = 'https://example.com/docs/';
+const base = '/docs/';
 let indexFile: SearchFile;
 let opened = 0;
+
+// Scripts the page imports from the site, by path as app.js does, are read from the built site's folder.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (!specifier.startsWith(base)) return nextResolve(specifier, context);
+    const [file = '', query] = specifier.slice(base.length).split('?');
+    return { url: `${pathToFileURL(join(site, file)).href}${query === undefined ? '' : `?${query}`}`, shortCircuit: true };
+  },
+});
 
 before(async () => {
   scratch = await mkdtemp(join(tmpdir(), 'plainnib-search-dialog-'));
@@ -194,7 +208,6 @@ before(async () => {
   // The build writes the script of the service a site uses; this site has all three.
   await mkdir(join(site, '_plainnib', 'search'));
   for (const name of Object.keys(SERVICES)) await cp(fileURLToPath(new URL(`../assets/search/${name}.js`, import.meta.url)), join(site, '_plainnib', 'search', `${name}.js`));
-  base = `${pathToFileURL(site).href}/`;
   endpoint = createDocsSearchHandler({ site });
   indexFile = JSON.parse(await readFile(join(site, '_plainnib', 'search.json'), 'utf8')) as SearchFile;
 });
@@ -314,7 +327,7 @@ function fromIndex(query: string, section = ''): Shown[] {
 
 /** The addresses fetched since `from`, as written, with the site's own folder shortened to `site:`. */
 function fetchedSince(from: number): string[] {
-  return fetched.slice(from).map(({ url }) => url.href.replace(base, 'site:'));
+  return fetched.slice(from).map(({ url }) => url.href.replace(SITE_URL, 'site:'));
 }
 
 // ---- Without a service ----------------------------------------------------------------------------------------
@@ -339,6 +352,7 @@ test('with the search endpoint, as before: asked as it always was, and given up 
   assert.deepEqual(await page.search('upload'), fromIndex('upload'));
   assert.deepEqual(fetchedSince(from), ['site:_plainnib/search?q=upload&limit=10']);
   assert.deepEqual(fetched.at(-1)?.init.headers, { accept: 'application/json' });
+  assert.equal(fetched.at(-1)?.init.credentials, 'same-origin', 'the site’s own endpoint gets the page’s cookies, as before');
   endpointAnswer = failing;
   from = fetched.length;
   assert.deepEqual(await page.search('deploy'), fromIndex('deploy'));
@@ -387,7 +401,10 @@ test('with a service, each search asks it, for the page’s language, version an
 });
 
 test('a service that fails, or answers with a link off the site, is given up for the site’s own index for the rest of the visit', async () => {
-  for (const answer of [failing, () => serviceHits('algolia', [{ ...FROM_SERVICE, url: 'https://evil.example/' }], 'Upload')]) {
+  // Links that lead off the site, as a browser reads them: a tab or a line break after the first
+  // slash is dropped, which makes `//evil.example`; and a path that leaves the site's base.
+  const offSite = ['https://evil.example/', '/\t/evil.example/phish', '/\n/evil.example/phish', '/\r/evil.example/phish', '/\\evil.example/', '/docs/../admin/'];
+  for (const answer of [failing, ...offSite.map((url) => () => serviceHits('algolia', [FROM_SERVICE, { ...FROM_SERVICE, url }], 'Upload'))]) {
     storage.clear();
     serviceAnswer = answer;
     const page = await openPage({ service: SERVICES.algolia });
@@ -469,6 +486,7 @@ test('with an address, each search asks it with the endpoint’s query, kept bes
   assert.deepEqual(await page.search('upload'), fromIndex('upload', 'guides'));
   assert.deepEqual(fetchedSince(from), ['https://search.example.com/docs/search?key=abc&q=upload&limit=10&section=guides']);
   assert.deepEqual(fetched.at(-1)?.init.headers, { accept: 'application/json' });
+  assert.equal(fetched.at(-1)?.init.credentials, 'omit', 'no cookies');
   addressAnswer = failing;
   from = fetched.length;
   assert.deepEqual(await page.search('deploy'), fromIndex('deploy', 'guides'));
@@ -483,4 +501,31 @@ test('with an address, each search asks it with the endpoint’s query, kept bes
     await other.search('upload');
     assert.deepEqual(fetchedSince(from), ['site:_plainnib/search.json'], server);
   }
+});
+
+test('an address on the docs’ own origin is sent no cookies either, and a service never is', async () => {
+  const page = await openPage({ server: 'https://example.com/api/search' });
+  const from = fetched.length;
+  assert.deepEqual(await page.search('upload'), fromIndex('upload'));
+  assert.deepEqual(fetchedSince(from), ['https://example.com/api/search?q=upload&limit=10']);
+  assert.equal(fetched.at(-1)?.init.credentials, 'omit');
+  for (const [name, service] of Object.entries(SERVICES)) {
+    storage.clear();
+    serviceAnswer = () => serviceHits(name, [FROM_SERVICE], 'Upload');
+    const withService = await openPage({ service });
+    await withService.search('upload');
+    assert.equal(fetched.at(-1)?.init.credentials, 'omit', name);
+  }
+});
+
+test('results lead only under the site’s base, on the page’s origin', async () => {
+  // A result may lead anywhere on the site, but not to another app on the same host.
+  serviceAnswer = () => serviceHits('meilisearch', [{ ...FROM_SERVICE, url: '/docs/guides/deploy/?tab=npm#upload' }], 'Upload');
+  const page = await openPage({ service: SERVICES.meilisearch });
+  assert.equal((await page.search('upload'))[0]?.url, '/docs/guides/deploy/?tab=npm#upload');
+  storage.clear();
+  serviceAnswer = () => serviceHits('meilisearch', [{ ...FROM_SERVICE, url: '/admin/' }], 'Upload');
+  const other = await openPage({ service: SERVICES.meilisearch });
+  assert.deepEqual(await other.search('upload'), fromIndex('upload'));
+  assert.deepEqual([...storage.keys()], [`plainnib-search-service:${base}`]);
 });

@@ -127,7 +127,9 @@ export function writeKeyFrom(name: string | undefined, env: NodeJS.ProcessEnv): 
   if (!SHOWN_NAME.test(name)) {
     throw new Error(`--key-env takes the name of an environment variable, ${example}, not the key itself.`);
   }
-  const value = env[name]?.trim();
+  // Only the environment's own variables: not `toString` or another name every object answers to.
+  const set = Object.hasOwn(env, name) ? env[name] : undefined;
+  const value = typeof set === 'string' ? set.trim() : '';
   if (!value) {
     // A name in capitals, with an underscore or without digits, is a variable's name; anything else may be a key, and isn't repeated.
     const named = /^[A-Z_][A-Z\d_]*$/.test(name) && (name.includes('_') || !/\d/.test(name)) ? name : 'The variable named with --key-env';

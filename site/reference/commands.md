@@ -158,6 +158,8 @@ npx plainnib search upload dist --dry-run
 | `--dry-run` | Say what it would upload, and where, without a key or asking the service |
 
 - It prints how many records it read, from which languages and versions, each step, and what it replaced.
-- The key is sent only to the service, in a header. It is never printed, and is taken out of the service's answers before they are shown. The key in `search.service.searchKey` is refused, since every page carries it.
+- The key is sent only to the service, in a header. It is never printed, and is taken out of the service's answers before they are shown, in whatever form they hold it, such as escaped, percent-encoded or in base64. Only a short part of an answer is shown, without lines that look like headers. The key in `search.service.searchKey` is refused, since every page carries it.
 - It waits for each of the service's tasks, up to 5 minutes, and stops with a message saying where the task can be checked if one takes longer.
 - If a step fails before the swap, the new index is deleted and the live one is left as it was. It says so, or which index to delete by hand if that fails too.
+- If the answer to the swap itself is lost, as when the connection drops, it checks the service before saying anything: whether the alias points at the new collection, the swap's task was queued, or the temporary index has moved. If that can't be known, nothing is deleted, and the message says what may be left and what to look at.
+- Last, it removes what earlier uploads left, such as one stopped half-way: only names it makes itself, an index's name, `-plainnib-` or `_tmp_`, and a time, and only those it can tell are no longer in use. It says what it removed.

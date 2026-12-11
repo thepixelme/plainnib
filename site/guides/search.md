@@ -119,7 +119,7 @@ curl -X POST "$MEILISEARCH_URL/keys" -H "Authorization: Bearer $MEILI_MASTER_KEY
   --data '{"description": "Upload the docs", "actions": ["indexes.create", "indexes.get", "indexes.delete", "indexes.swap", "settings.update", "documents.add", "tasks.get"], "indexes": ["docs", "docs-plainnib-*"], "expiresAt": null}'
 ```
 
-Each upload fills a new index, `docs-plainnib-` and the time, sets which fields are searched and filtered, then swaps it with `docs` in one step and deletes the old records. On the first upload, the new index is renamed to `docs`. Settings changed by hand on `docs`, such as synonyms or ranking rules, aren't carried over.
+Each upload fills a new index, `docs-plainnib-` and the time, sets which fields are searched and filtered, then swaps it with `docs` in one step and deletes the old records. On the first upload, the new index is renamed to `docs`, which needs Meilisearch 1.18 or later; with an older server, make an empty index `docs` first, and the upload swaps instead. Settings changed by hand on `docs`, such as synonyms or ranking rules, aren't carried over. An index `docs-plainnib-` and a time that an upload left more than an hour earlier, as one stopped half-way does, is deleted by the next upload.
 
 ### Typesense
 
@@ -130,16 +130,16 @@ curl -X POST "$TYPESENSE_URL/keys" -H "X-TYPESENSE-API-KEY: $TYPESENSE_ADMIN_KEY
   --data '{"description": "Search the docs", "actions": ["documents:search"], "collections": ["docs", "docs-plainnib-.*"]}'
 
 curl -X POST "$TYPESENSE_URL/keys" -H "X-TYPESENSE-API-KEY: $TYPESENSE_ADMIN_KEY" -H 'Content-Type: application/json' \
-  --data '{"description": "Upload the docs", "actions": ["collections:create", "collections:get", "collections:delete", "documents:import", "aliases:get", "aliases:upsert"], "collections": ["docs", "docs-plainnib-.*"]}'
+  --data '{"description": "Upload the docs", "actions": ["collections:create", "collections:get", "collections:list", "collections:delete", "documents:import", "aliases:get", "aliases:upsert"], "collections": ["docs", "docs-plainnib-.*"]}'
 ```
 
-Each upload makes a new collection, `docs-plainnib-` and the time, imports the records, points the alias `docs` at it, and removes the collection the alias pointed at before. Don't make a collection named `docs` yourself: the upload stops if one is there. Searches send `query_by=title,heading,text`. A Typesense server of your own must answer pages from other sites: see its `enable-cors` and `cors-domains` options. plainnib doesn't set a language on Typesense's fields, so Chinese, Japanese and Thai are better searched another way.
+Each upload makes a new collection, `docs-plainnib-` and the time, imports the records, points the alias `docs` at it, and removes the collection the alias pointed at before. It also removes collections named `docs-plainnib-` and a time that earlier uploads left, as two uploads at once can: those older than the one the alias pointed at, or more than an hour older than the upload, and never the one the alias points at. `collections:list` lets the key find them. Don't make a collection named `docs` yourself: the upload stops if one is there. Searches send `query_by=title,heading,text`. A Typesense server of your own must answer pages from other sites: see its `enable-cors` and `cors-domains` options. plainnib doesn't set a language on Typesense's fields, so Chinese, Japanese and Thai are better searched another way.
 
 ### Algolia
 
-In the dashboard, under API Keys, use the Search API Key, or make a key with only the `search` ACL for the index. For the upload, make a key with the ACLs `addObject`, `deleteIndex`, `settings` and `editSettings`, for the indices `docs` and `docs_tmp_*`.
+In the dashboard, under API Keys, use the Search API Key, or make a key with only the `search` ACL for the index. For the upload, make a key with the ACLs `addObject`, `deleteIndex`, `settings`, `editSettings` and `listIndexes`, for the indices `docs` and `docs_tmp_*`.
 
-Each upload copies the live index's settings, synonyms and rules to a temporary index, `docs_tmp_` and the time, sets which fields are searched and filtered, adds the records, then moves it onto `docs` in one step. So what you set in the dashboard is kept.
+Each upload copies the live index's settings, synonyms and rules to a temporary index, `docs_tmp_` and the time, sets which fields are searched and filtered, adds the records, then moves it onto `docs` in one step. So what you set in the dashboard is kept. A temporary index `docs_tmp_` and a time that an upload left more than an hour earlier, as one stopped half-way does, is deleted by the next upload; `listIndexes` lets the key find it.
 
 ### Uploading the records
 
@@ -170,7 +170,7 @@ To search with a server of your own, give its address:
 
 The address must start with `https://`, or `http://localhost` for testing, and can't have a `?` or `#`. It can't be given with `service`.
 
-The browser sends each search to the address as a plain `GET`, without cookies, with these parameters:
+The browser sends each search to the address as a plain `GET`, without cookies, even when the address is on the docs site's own host, with these parameters:
 
 | Parameter | What it holds |
 |---|---|
@@ -180,7 +180,7 @@ The browser sends each search to the address as a plain `GET`, without cookies, 
 | `lang` | The page's language, such as `vi`, on a site with [translations](translations.md), for languages other than the default one |
 | `version` | The version's name, such as `1.x`, on a site with [versions](versions.md) |
 
-It must answer within 3 seconds, with JSON:
+It must answer within 3 seconds, with status 200 and JSON, sent with `Content-Type: application/json`. The answer has at most `limit` results, and with `section`, only results in that tab:
 
 ```json
 {
@@ -200,7 +200,7 @@ It must answer within 3 seconds, with JSON:
 |---|---|
 | `title` | The page's title |
 | `heading` | The heading of the section found, or `""` for the top of the page |
-| `url` | Where the result leads: a path on the docs site, starting with `/` and with the site's sub-path, such as `/docs/guides/writing-pages/` |
+| `url` | Where the result leads: a path on the docs site, starting with `/` and with the site's sub-path, such as `/docs/guides/writing-pages/`. It can't hold tabs, line breaks or backslashes, which browsers read in ways that can lead to another site |
 | `snippet` | A few words of the section, around what matched |
 | `terms` | The words that matched, which the dialog marks in the snippet. It may be empty |
 
@@ -212,7 +212,7 @@ import { createDocsSearchHandler } from 'plainnib';
 export default createDocsSearchHandler({ site: 'dist', allowOrigins: ['https://docs.example.com'] });
 ```
 
-Pages from other origins are still refused. To check an address of your own, `checkSearchEndpoint` asks it as the browser would, and lists what is wrong:
+Pages from other origins are still refused. To check an address of your own, `checkSearchEndpoint` asks it as the browser would, and lists what is wrong with its answers by what this section asks:
 
 ```js
 import { checkSearchEndpoint } from 'plainnib';
