@@ -214,6 +214,18 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     const served = languages?.assetPath(file) ?? file;
     return served === file ? [] : [[file, served]];
   }));
+  // The site's own stylesheets and scripts, at the addresses their files are served at.
+  const servedPaths = new Set(content.assets.map((file) => assetPaths.get(file) ?? file));
+  const siteFile = (key: 'styles' | 'scripts') =>
+    config[key].map((file) => {
+      const served = assetPaths.get(file) ?? file;
+      if (!servedPaths.has(served)) {
+        throw new Error(`${CONFIG_FILE}: "${key}" names ${file}, but the content folder has no such file.`);
+      }
+      return served;
+    });
+  const siteStyles = siteFile('styles');
+  const siteScripts = siteFile('scripts');
   const targets: LinkTargets = {
     byFile,
     byPath: new Map(content.pages.map((page) => [page.path, page])),
@@ -448,6 +460,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         dev: options.dev,
         text: textIn(page.language),
         languages: languageVersions(page),
+        styles: siteStyles,
+        scripts: siteScripts,
       });
       generated(htmlPath(page), { data: html });
       hasMath ||= rendered.math;
@@ -520,7 +534,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   // One "not found" page, in the default language.
   const notFoundText = textIn(codes[0] ?? DEFAULT_LANGUAGE);
   generated('404.html', {
-    data: renderPage({ config, urls, tree, html: notFoundHtml(urls, notFoundText), toc: [], dev: options.dev, text: notFoundText }),
+    data: renderPage({ config, urls, tree, html: notFoundHtml(urls, notFoundText), toc: [], dev: options.dev, text: notFoundText, styles: siteStyles, scripts: siteScripts }),
   });
   generated('.nojekyll', { data: '' });
   generated('_plainnib/style.css', { source: join(ASSETS_DIR, 'style.css') });

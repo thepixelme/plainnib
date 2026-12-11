@@ -1,6 +1,6 @@
 ---
 title: Home page and look
-description: A landing page, header links, a banner, a logo, an accent colour, and link previews with a picture drawn for each page.
+description: A landing page, header links, a banner, a logo, an accent colour, your own styles and scripts, and link previews with a picture drawn for each page.
 ---
 
 ## A landing page
@@ -66,6 +66,22 @@ The logo shows before the site's title and is the browser tab's icon. For a diff
 The accent colours links, the current page in the sidebar, focus rings and buttons. A single colour, such as `"accent": "#0b6bcb"`, is used in both modes.
 
 The build warns when an accent is hard to read on the page's background: below 4.5 to 1, the minimum contrast the web's accessibility guidelines set for text. A single colour often fails in one of the two modes; `#0b6bcb` is 5.3 to 1 on white, but 3.6 to 1 on the dark background, so give a lighter colour for dark mode.
+
+## Your own styles and scripts
+
+```json
+{ "styles": ["theme/site.css"], "scripts": ["theme/site.js"] }
+```
+
+For a look past the accent colour, name CSS files in the content folder. Every page links them after plainnib's own stylesheet, in the order given, so your rules win where both set the same thing. plainnib's colours and sizes are CSS variables on `:root`, such as `--content-max` for the width of the page's text, so a few lines change them:
+
+```css
+:root { --content-max: 52rem; }
+```
+
+Scripts are loaded on every page as JavaScript modules, after plainnib's own, for behaviour of your own, such as a custom element a page uses. There's no build step for them: a site written in TypeScript, or one that needs a bundler, runs its own before `plainnib build`.
+
+Each file must be in the content folder, written relative to it; a name that isn't there stops the build. The files are copied into the site like any other file.
 
 ## Breadcrumbs and dates
 

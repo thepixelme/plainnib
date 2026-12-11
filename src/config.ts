@@ -96,6 +96,16 @@ export interface SiteConfig {
    * package's own source: `["../src"]`. Written relative to the settings file, as in it. Default: none.
    */
   typeSources: string[];
+  /**
+   * Stylesheets of the site's own: CSS files in the content folder, written relative to it, linked
+   * from every page after plainnib's own, in this order. Default: none.
+   */
+  styles: string[];
+  /**
+   * Scripts of the site's own: JavaScript files in the content folder, written relative to it,
+   * loaded on every page as modules, after plainnib's own, in this order. Default: none.
+   */
+  scripts: string[];
 }
 
 /** The `socialImages` setting: `true`, or `{"font": …}`. */
@@ -227,6 +237,8 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     openapi: readOpenApi(input.openapi),
     ...readFrontmatter(input.frontmatter),
     typeSources: readTypeSources(input.typeSources, folder),
+    styles: readSiteFiles(input.styles, 'styles', /\.css$/i, 'CSS files', 'theme/site.css'),
+    scripts: readSiteFiles(input.scripts, 'scripts', /\.m?js$/i, 'JavaScript files (.js or .mjs)', 'theme/site.js'),
   };
   const i18n = readI18n(input.i18n);
   if (i18n) config.i18n = i18n;
@@ -330,6 +342,33 @@ function readOpenApi(value: unknown): OpenApiSetting[] {
     }
     return { file, folder, per: item.per === 'operation' ? 'operation' : 'tag', tryIt: item.tryIt !== false };
   });
+}
+
+/**
+ * Reads `styles` or `scripts`: a list of files in the content folder, written relative to it, each
+ * of the kind `pattern` matches. Whether each file is there is checked when the site is built.
+ */
+function readSiteFiles(value: unknown, key: 'styles' | 'scripts', pattern: RegExp, kind: string, example: string): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+    throw new Error(`${CONFIG_FILE}: "${key}" must be a list of ${kind} in the content folder, such as ["${example}"].`);
+  }
+  const files: string[] = [];
+  for (const raw of value as string[]) {
+    const written = raw.trim().replaceAll('\\', '/');
+    const normal = posix.normalize(written).replace(/^\.\/+/, '');
+    const outside = normal === '..' || normal.startsWith('../');
+    const hidden = normal.split('/').some((part) => part.startsWith('.') || part === 'node_modules');
+    if (written === '' || written.startsWith('/') || /^[a-z][a-z\d+.-]*:/i.test(written) || outside || hidden || normal.endsWith('/')) {
+      throw new Error(
+        `${CONFIG_FILE}: "${key}" has ${JSON.stringify(raw)}, which isn't a file in the content folder written relative to it, such as "${example}". ` +
+          'Files outside it, web addresses, and names starting with "." or in node_modules are left out of the site.',
+      );
+    }
+    if (!pattern.test(normal)) throw new Error(`${CONFIG_FILE}: "${key}" has ${JSON.stringify(raw)}, but it takes ${kind}.`);
+    if (!files.includes(normal)) files.push(normal);
+  }
+  return files;
 }
 
 /** Reads `frontmatter`: a path, or a schema written as an object. The schema itself is read at build time. */

@@ -72,6 +72,10 @@ export interface PageView {
   text?: Text;
   /** With more than one language, the page in each, the default language first. */
   languages?: LanguageVersion[];
+  /** Stylesheets of the site's own, as paths in the site, linked after plainnib's own, in this order. */
+  styles?: string[];
+  /** Scripts of the site's own, as paths in the site, loaded as modules after plainnib's own, in this order. */
+  scripts?: string[];
 }
 
 export const THEME_KEY = 'plainnib-theme';
@@ -157,12 +161,15 @@ export function renderPage(view: PageView): string {
     view.mermaid && `<link rel="stylesheet" href="${esc(urls.href(MERMAID_CSS))}">`,
     config.accent &&
       `<style>:root{--accent:light-dark(${config.accent.light},${config.accent.dark});--accent-soft:color-mix(in srgb,var(--accent) 14%,var(--bg))}</style>`,
+    // The site's own stylesheets come after plainnib's and the accent colour, so they can change either.
+    ...(view.styles ?? []).map((path) => `<link rel="stylesheet" href="${esc(urls.href(path))}">`),
     `<script>${headScript(config.banner?.id)}</script>`,
     // The browser scripts' strings, when the page's language has its own.
     strings && `<script type="application/json" id="${SCRIPT_TEXT_ID}">${strings}</script>`,
     `<script type="module" src="${esc(urls.href('_plainnib/app.js'))}"></script>`,
     view.tryIt && `<script type="module" src="${esc(urls.href('_plainnib/try-it.js'))}"></script>`,
     view.mermaid && `<script type="module" src="${esc(urls.href(MERMAID_SCRIPT))}"></script>`,
+    ...(view.scripts ?? []).map((path) => `<script type="module" src="${esc(urls.href(path))}"></script>`),
   ];
 
   const tocList = home ? '' : renderToc(view.toc);
