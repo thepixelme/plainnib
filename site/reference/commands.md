@@ -37,7 +37,7 @@ Builds the site in memory and serves it at http://localhost:4180, or the next fr
 
 ## build
 
-Writes the site to `dist/`. If the output folder already exists, it's replaced, but only if it holds an earlier build: plainnib won't delete a folder it didn't make. Pages are written as they're made, into a hidden folder beside it, such as `.dist-1a2b3c4d`, that takes its place once the build is done, so a build that fails or is stopped leaves it as it was. Broken links and other problems are printed as warnings, and things worth knowing as notes.
+Writes the site to `dist/`. If the output folder already exists, it's replaced, but only if it holds an earlier build: plainnib won't delete a folder it didn't make. Pages are written as they're made, into a hidden folder beside it, such as `.dist-1a2b3c4d`, that takes its place once the build is done, so a build that fails or is stopped leaves it as it was. When the folder it is in can't be written to, such as `/var/www` for `/var/www/html`, the hidden folder goes inside the output folder instead, and its files are moved out into place once the build is done, with a note saying so. Broken links and other problems are printed as warnings, and things worth knowing as notes.
 
 | Option | Meaning |
 |---|---|

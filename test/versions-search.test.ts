@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -17,6 +17,7 @@ import { createDocsMcpHandler, type DocsMcpHandler } from '../src/mcp/http.ts';
 import { buildSource, urlSource } from '../src/mcp/source.ts';
 import { searchFilePath, SHOWN_RESULTS, type SearchDoc, type SearchFile } from '../src/search/index.ts';
 import { createDocsSearchHandler, type DocsSearchHandler } from '../src/search/server.ts';
+import { startDev } from '../src/server/dev.ts';
 import { folderFiles, listen, serveStatic } from '../src/server/static.ts';
 import { APP_JS, browser, browserIndex, functionText, type Shown } from './browser-search.ts';
 
@@ -177,6 +178,45 @@ test('the search endpoint searches the version asked for, the default one withou
   const plain = createDocsSearchHandler({ site: buildSource(await buildSite(await writeContent({ 'index.md': '# Home\n\nInstall it.\n' }, {}), { renderer })) });
   assert.deepEqual(await endpoint(plain, { q: 'install', version: '1.x' }), { status: 400, body: { error: 'These docs have no versions, so leave out "version".' } });
   assert.equal((await endpoint(plain, { q: 'install' })).status, 200);
+});
+
+test('with dev --only-version, the search endpoint searches that version, with or without version, and no other built with the site', async () => {
+  const folder = join(scratch, 'only-version');
+  await cp(FIXTURE, folder, { recursive: true });
+  const config = JSON.parse(await readFile(join(folder, 'plainnib.json'), 'utf8')) as Record<string, unknown>;
+  await writeFile(join(folder, 'plainnib.json'), JSON.stringify({ ...config, search: { server: true } }));
+  const ask = async (base: string, query: Record<string, string>) => {
+    const response = await fetch(new URL(`_plainnib/search?${new URLSearchParams(query)}`, base), { headers: { accept: 'application/json' } });
+    const body = (await response.json()) as { results?: Shown[]; error?: string };
+    return body.results ? { status: response.status, urls: urls(body.results) } : { status: response.status, error: body.error };
+  };
+  const old = await startDev(folder, { port: PORT, host: '127.0.0.1', log: () => {}, onlyVersion: '1.x' });
+  try {
+    // The dev server's address starts at the version's home page; the site's own is above it.
+    const base = new URL('..', old.url).href;
+    const found = { status: 200, urls: ['/docs/1.x/guides/install/'] };
+    assert.deepEqual(await ask(base, { q: 'archive' }), found);
+    assert.deepEqual(await ask(base, { q: 'archive', version: '1.x' }), found);
+    assert.deepEqual(await ask(base, { q: 'archive', version: '1.X' }), found);
+    assert.deepEqual(await ask(base, { q: 'archive', lang: 'vi' }), { status: 200, urls: [] });
+    // The other versions built with the site aren't built here, so they are refused as unknown ones are.
+    assert.deepEqual(await ask(base, { q: 'installer', version: '2.0' }), {
+      status: 400,
+      error: 'There is no version "2.0". Give "version" as one of "1.x", or leave it out to search the default version, "1.x".',
+    });
+    assert.deepEqual(await ask(base, { q: 'installer', version: '0.9' }), { status: 400, error: 'The version "0.9" is on a site of its own, https://v0-9.example.com/, so search it there.' });
+  } finally {
+    await old.close();
+  }
+  // The default version alone is searched as it is with the others.
+  const main = await startDev(folder, { port: PORT, host: '127.0.0.1', log: () => {}, onlyVersion: '2.0' });
+  try {
+    assert.deepEqual(await ask(main.url, { q: 'installer' }), { status: 200, urls: ['/docs/guides/install/'] });
+    assert.deepEqual(await ask(main.url, { q: 'installer', version: '2.0' }), { status: 200, urls: ['/docs/guides/install/'] });
+    assert.equal((await ask(main.url, { q: 'archive', version: '1.x' })).status, 400);
+  } finally {
+    await main.close();
+  }
 });
 
 test('each version has its own llms.txt and llms-full.txt in each language, and names the others\'', () => {
@@ -350,6 +390,10 @@ test('a page\'s image starting with / is read from its version\'s top, as its li
       'versions/1.x/a.md': '---\ntitle: A\nimage: /versions/1.x/img/cover.svg\n---\n\nA.\n',
       'versions/1.x/b.md': '---\ntitle: B\nimage: ../1.x/img/cover.svg\n---\n\nB.\n',
       'versions/1.x/c.md': '---\ntitle: C\nimage: /img/missing.svg\n---\n\nC.\n',
+      // As in a link, `..` can't go above the version's folder: these are /img/new.svg and /img/cover.svg in 1.x.
+      'img/new.svg': svg,
+      'versions/1.x/d.md': '---\ntitle: D\nimage: /../../img/new.svg\n---\n\n[D](/../../img/new.svg)\n',
+      'versions/1.x/e.md': '---\ntitle: E\nimage: /../img/cover.svg\n---\n\nE.\n',
     },
     { url: 'https://example.com/', versions: [{ name: '2.0' }, { name: '1.x' }] },
   );
@@ -360,7 +404,11 @@ test('a page\'s image starting with / is read from its version\'s top, as its li
   assert.equal(image('1.x/a/index.html'), 'https://example.com/1.x/img/cover.svg');
   assert.equal(image('1.x/b/index.html'), 'https://example.com/1.x/img/cover.svg');
   assert.equal(image('1.x/c/index.html'), undefined);
+  assert.equal(image('1.x/d/index.html'), undefined);
+  assert.match(text(build, '1.x/d/index.html'), /<a href="\/1\.x\/img\/new\.svg">D<\/a>/);
+  assert.equal(image('1.x/e/index.html'), 'https://example.com/1.x/img/cover.svg');
   assert.deepEqual(build.warnings, [
-    'versions/1.x/c.md: the image /img/missing.svg isn\'t a file in versions/1.x/, the folder of its version, which paths starting with / are read from.',
+    'versions/1.x/c.md:3: the image /img/missing.svg isn\'t a file in versions/1.x/, the folder of its version, which paths starting with / are read from.',
+    'versions/1.x/d.md:3: the image /../../img/new.svg isn\'t a file in versions/1.x/, the folder of its version, which paths starting with / are read from.',
   ]);
 });

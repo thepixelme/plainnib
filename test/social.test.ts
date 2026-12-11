@@ -125,8 +125,8 @@ test('a picture that isn\'t there is a warning naming the page or the settings',
   );
   assert.deepEqual(site.warnings, [
     "plainnib.json: the image img/nope.png isn't a file in the content folder.",
-    "guides/broken.md: the image missing.png isn't a file in the content folder.",
-    "guides/outside.md: the image ../../secret.png isn't a file in the content folder.",
+    "guides/broken.md:2: the image missing.png isn't a file in the content folder.",
+    "guides/outside.md:2: the image ../../secret.png isn't a file in the content folder.",
   ]);
   assert.ok(!tags(site, 'guides/broken/index.html').some((tag) => tag.startsWith('og:image')));
   assert.ok(tags(site, 'guides/broken/index.html').includes('twitter:card=summary'));
@@ -136,7 +136,7 @@ test('a picture that isn\'t there is a warning naming the page or the settings',
   const fallback = await buildSite(
     await writeContent(SETTINGS, { 'index.md': '# Home\n', 'img/site.png': PNG, 'broken.md': '---\nimage: gone.png\n---\n# Broken\n' }),
   );
-  assert.deepEqual(fallback.warnings, ["broken.md: the image gone.png isn't a file in the content folder."]);
+  assert.deepEqual(fallback.warnings, ["broken.md:2: the image gone.png isn't a file in the content folder."]);
   assert.ok(tags(fallback, 'broken/index.html').includes('og:image=https://docs.example.com/shop/img/site.png'));
 });
 

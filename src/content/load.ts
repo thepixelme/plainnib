@@ -52,6 +52,8 @@ export interface Page {
   icon?: string;
   /** `image` from the frontmatter: the picture link previews show, a file written relative to the page or a full `https://` address. */
   image?: string;
+  /** The line of the file where `image` is written, for messages. */
+  imageLine?: number;
   /**
    * `layout: home` makes a landing page, without the sidebar or the table of contents.
    * `layout: changelog` makes each `##` an entry on a timeline, and gives the page an RSS feed.
@@ -177,9 +179,10 @@ export interface LoadOptions {
 /**
  * Reads a content folder: every `.md` and `.mdx` file becomes a page, other files are kept as
  * assets. Markdown files named `_…`, or inside a folder named `_…`, are left out (see `isPartFile`).
- * With the `i18n` setting, each file's name or folder says its language (see `Languages`). The
- * folder `versions/` at the top holds copies of the docs' versions, never pages of the docs; with
- * `version`, the version in it to read, as a site of its own.
+ * With the `i18n` setting, each file's name or folder says its language (see `Languages`). With
+ * `version`, from the `versions` setting, the folder `versions/` at the top holds copies of the
+ * docs' versions, never pages of the docs, and `version` says which to read, as a site of its own.
+ * Without it, `versions/` is a folder of pages like any other.
  */
 export async function loadContent(folder: string, options: LoadOptions = {}): Promise<Content> {
   const root = resolve(folder);
@@ -204,7 +207,7 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
     const entries = await readdir(dir, { withFileTypes: true });
     entries.sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const entry of entries) {
-      if (walkLeavesOut(entry, dir === top)) continue;
+      if (walkLeavesOut(entry, dir === top, version !== undefined)) continue;
       const full = join(dir, entry.name);
       if (ignore.has(full)) continue;
       const rel = relative(root, full).split(sep).join('/');
@@ -309,13 +312,15 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
 /**
  * Whether the content walk leaves out an entry of a folder, so the build never reads it: names
  * starting with `.`, `node_modules`, and links, which it doesn't follow; and at the top of the
- * content folder or of a version's folder, the settings file, the package files and `versions/`,
- * whose copies are read each as a site of its own, never as pages of the docs around them.
- * `plainnib version` copies the docs by the same rules, so a copy holds what the build reads.
+ * content folder or of a version's folder, the settings file, the package files and, unless
+ * `leaveOutVersions` is false, `versions/`, whose copies are read each as a site of its own, never
+ * as pages of the docs around them. Without the `versions` setting, `versions/` is a folder of
+ * pages like any other, so the build passes `false`. `plainnib version` copies the docs by the
+ * same rules, leaving `versions/` out, so a copy holds what the build reads.
  */
-export function walkLeavesOut(entry: Dirent, atTop: boolean): boolean {
+export function walkLeavesOut(entry: Dirent, atTop: boolean, leaveOutVersions = true): boolean {
   if (entry.name.startsWith('.') || entry.name === 'node_modules') return true;
-  if (entry.isDirectory()) return atTop && entry.name === VERSIONS_FOLDER;
+  if (entry.isDirectory()) return leaveOutVersions && atTop && entry.name === VERSIONS_FOLDER;
   return !entry.isFile() || (atTop && (entry.name === CONFIG_FILE || PACKAGE_FILES.has(entry.name)));
 }
 
@@ -632,6 +637,7 @@ export function parsePage(file: string, source: string, options: PageOptions = {
   const isIndex = name.toLowerCase() === 'index';
   const fallbackTitle = isIndex ? (segments.length > 0 ? humanize(segments.at(-1) ?? '') : 'Home') : humanize(name);
   const lineOf = frontmatterLines(source);
+  const imageLine = image ? lineOf(['image']) : undefined;
 
   if (data.feedback !== undefined && typeof data.feedback !== 'boolean') {
     throw new Error(`${file}${lineAt(lineOf(['feedback']))}: "feedback" in the frontmatter must be true or false.`);
@@ -697,6 +703,7 @@ export function parsePage(file: string, source: string, options: PageOptions = {
     description: (data.description as string | undefined) ?? '',
     icon: data.icon as string | undefined,
     ...(image ? { image } : {}),
+    ...(imageLine !== undefined ? { imageLine } : {}),
     layout: data.layout === 'home' || data.layout === 'changelog' ? data.layout : 'docs',
     actions,
     ...(data.feedback === false ? { feedback: false } : {}),

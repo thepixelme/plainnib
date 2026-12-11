@@ -1,4 +1,4 @@
-import type { SiteConfig, SiteUrls } from '../config.ts';
+import { TOP_FILES, type SiteConfig, type SiteUrls } from '../config.ts';
 import { text as plain, type MdNode } from '../markdown/nodes.ts';
 import { words, writeMarkdown } from '../markdown/render.ts';
 
@@ -95,8 +95,8 @@ export function llmsFiles(
     const placed = versions?.(language?.code);
     const home = placed?.home ?? language?.home ?? '';
     const prefix = prefixOf(home);
-    files.set(`${prefix}llms.txt`, buildLlmsTxt(config, urls, own, home, language && { language, languages: languages ?? [] }, placed?.all));
-    files.set(`${prefix}llms-full.txt`, buildLlmsFull(config, urls, own, undefined, home));
+    files.set(`${prefix}${TOP_FILES.llms}`, buildLlmsTxt(config, urls, own, home, language && { language, languages: languages ?? [] }, placed?.all));
+    files.set(`${prefix}${TOP_FILES.llmsFull}`, buildLlmsFull(config, urls, own, undefined, home));
     for (const section of llmsSections(own, home)) files.set(section.file, buildLlmsFull(config, urls, own, section, home));
   }
   return files;

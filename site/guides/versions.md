@@ -45,7 +45,7 @@ A mistake in the setting stops the build, with a message saying what to write.
 
 A version's folder holds a whole copy of the docs as they were for that version: its pages, its `_meta.json` files, its [own components](components.mdx#your-own-components) in `_components/`, its images and its OpenAPI files. `plainnib version` makes one for you: see [Making a version](#making-a-version).
 
-Nothing in `versions/` is ever read as a page of the current docs. A folder in it that the setting doesn't list is left out of the site, with a note saying so.
+With the `versions` setting, nothing in `versions/` is ever read as a page of the current docs. A folder in it that the setting doesn't list is left out of the site, with a note saying so. Without the setting, `versions/` is a folder of pages like any other.
 
 The docs of each version add their pages to every build, so keep fewer than about ten: one for each minor release rather than each patch. Move old ones to a site of their own, built from their own branch, and list them with `url`.
 

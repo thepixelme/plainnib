@@ -109,6 +109,13 @@ test('a setting that is wrong stops the build, saying what to write instead', as
   assert.match(await configError([{ name: '1 x' }]), /"versions\[0\]"."name" .*so use letters, digits, "-", "_" and "."/);
   assert.match(await configError([{ name: 'a/b' }]), /"versions\[0\]"."name" .*such as "1.x"/);
   assert.match(await configError([{ name: '_plainnib' }]), /can't be "_plainnib": its pages' addresses would start with \/_plainnib\/, where plainnib keeps its own files/);
+  // Nor a file the build writes at the top of the site, compared without capitals, as a Mac or Windows disk compares names.
+  for (const [name, file] of [['llms.txt', 'llms.txt'], ['llms-full.txt', 'llms-full.txt'], ['404.html', '404.html'], ['INDEX.MD', 'index.md'], ['index.html', 'index.html'], ['rss.xml', 'rss.xml']]) {
+    assert.match(
+      await configError([{ name: '2.0' }, { name }]),
+      new RegExp(`"versions\\[1\\]"."name" can't be "${name}": its pages would be in a folder /${name}/, where the build writes the file /${file}. Choose another name.`),
+    );
+  }
   assert.match(
     await configError([{ name: '2.0' }, { name: 'VI' }], {}, { i18n: { defaultLanguage: 'en', languages: ['en', 'vi'] } }),
     /"versions\[1\]"."name" is "VI", the code of a language in "i18n.languages", so its pages' addresses, \/VI\/…, would be those of the "vi" pages. Choose another name./,
@@ -136,17 +143,39 @@ test('a setting that is wrong stops the build, saying what to write instead', as
   assert.match(await configError([{ name: '2.0' }, { name: '1.x' }], { 'versions/1.x': 'a file' }), /there is no such folder/);
 });
 
-test('without the setting, versions/ is left out of the site, with a note', async () => {
-  const folder = await writeSite({ 'index.md': '# Home\n', 'versions/1.x/index.md': '# Old\n', 'versions/1.x/guides/a.md': '# A\n' }, {});
+test('without the setting, versions/ is a folder of pages like any other; with it, a folder it doesn\'t list is left out, with a note', async () => {
+  // Release notes in versions/, on a site that has no versions: dev, check and the MCP server read them as `build` does.
+  const folder = await writeSite(
+    { 'index.md': '# Home\n\nSee [the 2.0 notes](versions/v2.md).\n', 'versions/v2.md': '# Notes for 2.0\n\nWhat changed in kumquat.\n', 'versions/1.x/index.md': '# Old\n', 'versions/1.x/guides/a.md': '# A\n' },
+    {},
+  );
   const build = await buildSite(folder, { renderer });
-  assert.deepEqual(build.pages.map((page) => page.path), ['']);
-  assert.ok(![...build.files.keys()].some((path) => path.includes('versions') || path.startsWith('1.x')));
-  assert.ok(build.notes.some((note) => note.startsWith('versions/1.x/ is left out of the site: the folder versions/ holds copies of the docs\' versions, built only when the "versions" setting')));
+  assert.deepEqual(build.pages.map((page) => page.path).sort(), ['', 'versions/1.x', 'versions/1.x/guides/a', 'versions/v2']);
+  assert.ok(build.files.has('versions/v2/index.html'));
+  assert.deepEqual(build.warnings, []);
+  assert.ok(!build.notes.some((note) => note.includes('left out of the site')), build.notes.join('\n'));
+  const docs = await buildSource(build).load();
+  assert.ok(docs.site.pages.some((page) => page.path === 'versions/v2'));
+  assert.deepEqual(docs.search.search('kumquat', 1).map((hit) => hit.url), ['/versions/v2/']);
   // With it, a folder it doesn't list is left out too, and named.
   const listed = await writeSite({ 'index.md': '# Home\n', 'versions/1.x/index.md': '# Old\n', 'versions/0.9/index.md': '# Older\n' }, { versions: [{ name: '2.0' }, { name: '1.x' }] });
   const both = await buildSite(listed, { renderer });
   assert.deepEqual(both.pages.map((page) => page.path), ['', '1.x']);
   assert.ok(both.notes.some((note) => note.startsWith('versions/0.9/ is left out of the site')));
+});
+
+test('a version whose folder has no pages is a warning, since the menu\'s link to it would go nowhere', async () => {
+  const empty = await writeSite({ 'index.md': '# Home\n', 'versions/1.x/img/logo.svg': '<svg/>', 'versions/0.9/old.md': '---\ndraft: true\n---\n# Old\n' }, { versions: [{ name: '2.0' }, { name: '1.x' }, { name: '0.9' }] });
+  const build = await buildSite(empty, { renderer });
+  assert.deepEqual(build.warnings, [
+    'versions/1.x/, the folder of the version "1.x", has no pages, so the version menu\'s link to it goes to a page that isn\'t there. Copy the docs of that version there, or take it out of "versions" in plainnib.json.',
+    'versions/0.9/, the folder of the version "0.9", has no pages, so the version menu\'s link to it goes to a page that isn\'t there. Copy the docs of that version there, or take it out of "versions" in plainnib.json.',
+  ]);
+  // The current docs too.
+  const current = await writeSite({ 'img/logo.svg': '<svg/>', 'versions/1.x/index.md': '# Old\n' }, { versions: [{ name: 'next' }, { name: '1.x', default: true }] });
+  assert.deepEqual((await buildSite(current, { renderer })).warnings, [
+    'The current docs, the version "next", have no pages, so the version menu\'s link to it goes to a page that isn\'t there. Write its pages in the content folder, or take it out of "versions" in plainnib.json.',
+  ]);
 });
 
 test('a version name that is the start of an address in the default version stops the build', async () => {
