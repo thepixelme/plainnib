@@ -3,7 +3,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { buildSite, writeSite, type SiteBuild } from '../build.ts';
+import { buildSite, buildSiteTo, type SiteBuild } from '../build.ts';
+import { SiteWriter } from '../build/writer.ts';
 import { checkLinks } from '../check/links.ts';
 import { closeTypeScript } from '../markdown/typescript.ts';
 import { initSite } from './init.ts';
@@ -86,18 +87,31 @@ async function main(argv: string[]): Promise<number> {
       const started = performance.now();
       const folder = resolve(target ?? '.');
       const out = resolve(values.out ?? 'dist');
-      const build = await buildSite(folder, { ignore: [out] });
-      report(build);
-      if (values.strict && build.warnings.length > 0) {
-        console.error(`error: ${count(build.warnings.length, 'warning')} with --strict, so nothing was written.`);
-        return 1;
+      // Each file is written as soon as it is made, into a folder that takes the output folder's place once the build is done.
+      const writer = await SiteWriter.open(out, folder);
+      // Stopped by Ctrl+C, the build leaves nothing half-written behind.
+      const stopped = () => writer.discardNow();
+      process.once('exit', stopped);
+      try {
+        const build = await buildSiteTo(folder, writer, { ignore: [out] });
+        report(build);
+        if (values.strict && build.warnings.length > 0) {
+          await writer.discard();
+          console.error(`error: ${count(build.warnings.length, 'warning')} with --strict, so nothing was written.`);
+          return 1;
+        }
+        await writer.commit();
+        const ms = Math.round(performance.now() - started);
+        const shown = relative(process.cwd(), out);
+        const where = shown === '' ? '.' : shown.startsWith('..') ? out : shown;
+        console.log(`Built ${build.pages.length} pages into ${where} in ${ms} ms.`);
+        return 0;
+      } catch (error) {
+        await writer.discard();
+        throw error;
+      } finally {
+        process.off('exit', stopped);
       }
-      await writeSite(build, out);
-      const ms = Math.round(performance.now() - started);
-      const shown = relative(process.cwd(), out);
-      const where = shown === '' ? '.' : shown.startsWith('..') ? out : shown;
-      console.log(`Built ${build.pages.length} pages into ${where} in ${ms} ms.`);
-      return 0;
     }
     case 'init': {
       const folder = target ?? '.';
@@ -201,7 +215,7 @@ async function main(argv: string[]): Promise<number> {
 }
 
 // Warnings and errors can quote a file or a server, so control characters are taken out before they reach the terminal.
-function report(build: SiteBuild): void {
+function report(build: Pick<SiteBuild, 'warnings' | 'notes'>): void {
   for (const warning of build.warnings) console.warn(`warning: ${withoutControls(warning)}`);
   for (const note of build.notes) console.log(`note: ${withoutControls(note)}`);
 }
