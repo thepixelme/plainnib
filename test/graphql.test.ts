@@ -87,7 +87,7 @@ const object = (name: string, fields: unknown[], extra: Record<string, unknown> 
 // ---- The pages -------------------------------------------------------------------------------------------
 
 test('an introspection result makes a page per operation and per type, in folders of their own, with no warnings', () => {
-  assert.deepEqual(fixture.warnings, []);
+  assert.deepEqual(fixture.warnings, ['api/schema.json:302: a description has HTML in it, which pages show as text. Write Markdown instead.']);
   const paths = fixture.pages.map((page) => page.path).filter((path) => path.startsWith('reference/graphql'));
   assert.deepEqual(paths, [
     'reference/graphql',
@@ -250,7 +250,7 @@ test('descriptions are untrusted Markdown: HTML in them is shown as text, and un
 test('an introspection result may be the whole answer of a server, with "data" around it', async () => {
   const schema = JSON.parse(await readFile(SCHEMA, 'utf8')) as unknown;
   const site = await build({ 'api/schema.json': json({ data: schema }) });
-  assert.deepEqual(site.warnings, []);
+  assert.deepEqual(site.warnings, ['api/schema.json:303: a description has HTML in it, which pages show as text. Write Markdown instead.']);
   for (const path of ['reference/graphql/queries/book.md', 'reference/graphql/types/book.md', 'reference/graphql.md']) assert.equal(text(site, path), text(fixture, path));
 });
 
@@ -424,7 +424,7 @@ test("plainnib version copies the entry's file, and each version's pages show it
   const current = join(dir, 'api', 'schema.json');
   await writeFile(current, (await readFile(current, 'utf8')).replace('"A book by its ID."', '"A book, found by its ID."'));
   const site = await buildSite(dir, { renderer });
-  assert.deepEqual(site.warnings, []);
+  assert.deepEqual(site.warnings, ['api/schema.json:302: a description has HTML in it, which pages show as text. Write Markdown instead.', 'versions/1.0/api/schema.json:302: a description has HTML in it, which pages show as text. Write Markdown instead.']);
   assert.deepEqual(
     site.pages.filter((page) => page.path.endsWith('queries/book')).map((page) => `${page.version} ${page.path}`),
     ['2.0 reference/graphql/queries/book', '1.0 1.0/reference/graphql/queries/book'],

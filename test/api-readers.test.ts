@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { descriptionBlocks, plainLine } from '../src/api/blocks.ts';
-import { readApiFile, type ApiFiles } from '../src/api/files.ts';
+import { ApiFiles, readApiFile } from '../src/api/files.ts';
 import { overviewBlocks } from '../src/api/overview.ts';
 import type { ApiReader, ReaderPage } from '../src/api/reader.ts';
 import { API_READERS } from '../src/api/readers.ts';
@@ -18,6 +18,7 @@ import { apiSchemaView } from '../src/api/schema.ts';
 import { sampleValue } from '../src/api/values.ts';
 import { buildSite, type PagesFile, type SiteBuild } from '../src/build.ts';
 import { loadConfig } from '../src/config.ts';
+import { sameFolder } from '../src/content/load.ts';
 import { makeVersion } from '../src/content/make-version.ts';
 import { printed } from '../src/limits.ts';
 import { madeHeading } from '../src/markdown/expand.ts';
@@ -25,6 +26,7 @@ import { text as textNode } from '../src/markdown/nodes.ts';
 import { MarkdownRenderer } from '../src/markdown/render.ts';
 import { createDocsMcpHandler, type DocsMcpHandler } from '../src/mcp/http.ts';
 import { buildSource } from '../src/mcp/source.ts';
+import { DataFiles } from '../src/schema/files.ts';
 import { isObject, type SchemaSource } from '../src/schema/resolve.ts';
 import { createSlugger } from '../src/util.ts';
 
@@ -372,6 +374,50 @@ test("problems in the file warn or stop the build, naming the file", async () =>
     build({ 'weather/today.md': '# Today by hand\n' }),
     /weather\/today\.md and the stand-in page for "Today" \(made from api\/weather\.yaml\) would both be the page at \/weather\/today\. Rename or move the file, or put the API pages in another folder with "folder" in the asyncapi setting\./,
   );
+  // Two entries of one setting at one address are told to take a folder each.
+  await assert.rejects(
+    build({}, { asyncapi: [ENTRY, ENTRY] }),
+    /the stand-in overview page \(made from api\/weather\.yaml\) and the stand-in overview page \(made from api\/weather\.yaml\) would both be the page at \/weather\. Give each asyncapi entry a folder of its own, or rename one of the two\./,
+  );
+});
+
+test('two pages of one entry at one address name what to rename in the file, not a folder for each entry', async () => {
+  const clash = (...items: string[]) => build({ 'api/clash.yaml': lines('standin: 1', 'items:', ...items) }, { asyncapi: [{ file: 'api/clash.yaml', folder: 'clash' }] });
+  // An item whose page would be the folder's own, the overview's.
+  await assert.rejects(clash('  - name: Index'), {
+    message: 'the stand-in overview page and the stand-in page for "Index" would both be the page at /clash. Both are made from api/clash.yaml: rename "Index" there.',
+  });
+  // Two items whose names make addresses a Mac or Windows takes for one: é written as one letter, and as e and an accent.
+  const [one, two] = ['Caf\u00e9', 'Cafe\u0301'];
+  await assert.rejects(clash(`  - name: ${one}`, `  - name: ${two}`), {
+    message:
+      `the stand-in page for "${one}" and the stand-in page for "${two}" would be the pages at /clash/caf\u00e9 and /clash/cafe\u0301, ${sameFolder}. ` +
+      `Both are made from api/clash.yaml: rename "${one}" or "${two}" there.`,
+  });
+});
+
+test('HTML in descriptions gives one warning for each file, at the first, from any reader, without code of its own', async () => {
+  const site = await build({ 'api/weather.yaml': WEATHER.replace('Seven days, *day by day*.', 'Seven days, <b>day by day</b>.') });
+  assert.deepEqual(site.warnings, [...BROKEN, 'api/weather.yaml:12: a description has HTML in it, which pages show as text. Write Markdown instead.']);
+  assert.match(prose(site, 'weather/week/index.html'), /Seven days, &#x3C;b>day by day&#x3C;\/b>\./);
+
+  // In a file that isn't JSON or YAML, such as a schema in GraphQL's own language, the line is found by the start of the description.
+  const dir = await writeSite({
+    'api/schema.graphql': lines('type Query { book: Book }', '"""', 'A <b>book</b>.', '"""', 'type Book {', '  "The <i>title</i>"', '  title: String', '}'),
+    'api/tools.json': json({ tools: [] }),
+  });
+  const warnings: string[] = [];
+  const apis = new ApiFiles(new DataFiles(dir), (message) => warnings.push(message));
+  apis.once('test', 'api/schema.graphql', () => true);
+  apis.noteDescription('api/schema.graphql', 'The <i>title</i>');
+  apis.noteDescription('api/schema.graphql', 'A <b>book</b>.');
+  apis.noteDescription('api/schema.graphql', 'A <b>book</b>.');
+  // No HTML: in code, and a lone <.
+  apis.noteDescription('api/schema.graphql', 'Write `<b>` for bold; a < b.');
+  // A file read without `once` isn't an API file, such as the tools file `<McpTools>` reads.
+  apis.noteDescription('api/tools.json', 'Not <b>an API file</b>.');
+  apis.warnHtml();
+  assert.deepEqual(warnings, ['api/schema.graphql:3: 2 descriptions have HTML in them, which pages show as text. Write Markdown instead.']);
 });
 
 // ---- Versions ----------------------------------------------------------------------------------------------

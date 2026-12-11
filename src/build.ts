@@ -730,6 +730,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     if (!options.typescript) typescript.close();
     if (!options.renderer) await renderer.dispose();
   }
+  // Every page is made, so each API file with HTML in its descriptions is warned about once, with how many.
+  apis.warnHtml();
 
   // Pages with a graph are finished last, now that every page's links are known.
   if (held.length > 0) {

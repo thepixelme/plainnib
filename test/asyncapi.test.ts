@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { RefReader } from '../src/api/refs.ts';
 import { loadAsyncApi } from '../src/asyncapi/load.ts';
-import { applyTraits, rebase } from '../src/asyncapi/traits.ts';
+import { applyTraits, MOST_TRAIT_KEYS, rebase } from '../src/asyncapi/traits.ts';
 import { buildSite, type PagesFile, type SiteBuild } from '../src/build.ts';
 import { makeVersion } from '../src/content/make-version.ts';
 import { MarkdownRenderer } from '../src/markdown/render.ts';
@@ -316,6 +316,129 @@ test('applyTraits merges with JSON Merge Patch, the object last; rebase keeps $r
   assert.equal(copy.self, copy);
 });
 
+test('traits that meet schemas referring to themselves merge at once; a value that holds itself is merged once; a huge merge stops at a budget', () => {
+  const files = new DataFiles(FIXTURE);
+  const refs = new RefReader(files, () => {});
+  /** A schema that refers back to itself twice at each of two levels. */
+  const looped = (name: string) => {
+    const ref = { $ref: `#/schemas/${name}` };
+    return { a: { a: ref, b: ref }, b: { a: ref, b: ref } };
+  };
+  const document = { schemas: { B: looped('B'), Q: looped('Q') } };
+  const at = (value: Record<string, unknown>) => ({ value, source: { file: 'api/events.yaml', document }, pointer: '' });
+
+  // A trait's `$ref` met an object's own, and the merge once followed both down, two ways at each level, 64 levels deep.
+  let heard = 0;
+  let started = performance.now();
+  const merged = applyTraits(at({ x: { a: { $ref: '#/schemas/Q' }, b: { $ref: '#/schemas/Q' } }, traits: [{}] }), [at({ x: { $ref: '#/schemas/B' } })], refs, () => heard++);
+  assert.ok(performance.now() - started < 1000, 'well under a second');
+  // The trait's `$ref` is followed for the object's own key, `x`; below that, the object's own `$ref`s win whole.
+  assert.deepEqual(merged, { x: { a: { $ref: '#/schemas/Q' }, b: { $ref: '#/schemas/Q' } } });
+  assert.equal(heard, 0);
+
+  // Values that hold themselves (YAML can do that): where the same two meet again on the way down, the object's own is kept.
+  const mine: Record<string, unknown> = { name: 'mine' };
+  mine.self = mine;
+  mine.again = mine;
+  const theirs: Record<string, unknown> = { kind: 'theirs' };
+  theirs.self = theirs;
+  theirs.again = theirs;
+  const held = applyTraits(at({ x: mine }), [at({ x: theirs })], refs, () => heard++).x as Record<string, unknown>;
+  assert.deepEqual(Object.keys(held), ['kind', 'self', 'again', 'name']);
+  assert.equal(held.kind, 'theirs');
+  assert.equal(held.self, mine);
+  assert.equal(heard, 0);
+
+  // Objects that hold the next one twice, 30 deep, have 2^30 ways down: the merge stops at its budget, and the object's own values are kept from there.
+  const chain = (extra: Record<string, unknown>) => {
+    let node: Record<string, unknown> = { ...extra };
+    for (let i = 0; i < 30; i++) node = { a: node, b: node, ...extra };
+    return node;
+  };
+  const own = chain({ own: true });
+  started = performance.now();
+  const big = applyTraits(at({ x: own }), [at({ x: chain({ trait: true }) })], refs, () => heard++).x as Record<string, unknown>;
+  assert.ok(performance.now() - started < 1000, 'well under a second');
+  assert.equal(heard, 1, 'heard once');
+  assert.equal(big.trait, true, 'merged at the top');
+  assert.equal(big.b, own.b, 'kept whole past the budget');
+  assert.ok(MOST_TRAIT_KEYS >= 1000);
+});
+
+test('a trait that meets schemas referring to themselves builds at once; one too large to merge warns, naming the file and line', async () => {
+  // A file of 0.8 KB that once ran the build out of memory.
+  const looped = (name: string) => [
+    `    ${name}:`,
+    `      a: { a: { $ref: "#/components/schemas/${name}" }, b: { $ref: "#/components/schemas/${name}" } }`,
+    `      b: { a: { $ref: "#/components/schemas/${name}" }, b: { $ref: "#/components/schemas/${name}" } }`,
+  ];
+  const started = performance.now();
+  const built = await buildSite(
+    await eventsSite(
+      lines(
+        'asyncapi: 3.0.0',
+        'info: { title: T, version: "1" }',
+        'channels:',
+        '  c: { address: c }',
+        'operations:',
+        '  op:',
+        '    action: send',
+        '    channel: { $ref: "#/channels/c" }',
+        '    traits:',
+        '      - $ref: "#/components/operationTraits/T"',
+        '    x:',
+        '      a: { $ref: "#/components/schemas/Q" }',
+        '      b: { $ref: "#/components/schemas/Q" }',
+        'components:',
+        '  operationTraits:',
+        '    T:',
+        '      description: From the trait.',
+        '      x: { $ref: "#/components/schemas/B" }',
+        '  schemas:',
+        ...looped('B'),
+        ...looped('Q'),
+      ),
+    ),
+    { renderer },
+  );
+  // It builds in a few dozen milliseconds; the bound leaves room for a busy machine running the tests side by side.
+  assert.ok(performance.now() - started < 2000, 'at once');
+  assert.deepEqual(built.warnings, []);
+  assert.match(text(built, 'events/op.md'), /From the trait\./);
+
+  // Two objects of 5,100 keys each, merged key by key, are more than the budget.
+  const flags = (on: boolean, indent: string) => Array.from({ length: 5100 }, (_, i) => `${indent}f${i}: { on: ${on} }`);
+  const large = await buildSite(
+    await eventsSite(
+      lines(
+        'asyncapi: 3.0.0',
+        'info: { title: T, version: "1" }',
+        'channels:',
+        '  c: { address: c }',
+        'operations:',
+        '  op:',
+        '    action: send',
+        '    channel: { $ref: "#/channels/c" }',
+        '    traits:',
+        '      - $ref: "#/components/operationTraits/T"',
+        '    x-flags:',
+        ...flags(false, '      '),
+        'components:',
+        '  operationTraits:',
+        '    T:',
+        '      description: From the trait.',
+        '      x-flags:',
+        ...flags(true, '        '),
+      ),
+    ),
+    { renderer },
+  );
+  assert.deepEqual(large.warnings, [
+    'api/events.yaml:7: the operation "op" and its traits are too large to merge in full, so past 10,000 keys the operation\'s own values are kept as written and the traits\' are left out. Make its traits smaller, or write what it needs in the operation itself.',
+  ]);
+  assert.match(text(large, 'events/op.md'), /From the trait\./);
+});
+
 // ---- Tag pages and the overview ---------------------------------------------------------------------
 
 test('"per": "tag" makes a page per tag, an operation on two tags shown on each, and "Other" for those with none', () => {
@@ -398,6 +521,24 @@ test('a 2.x file stops the build with AsyncAPI\'s own conversion command; anythi
   assert.throws(read('../outside.yaml'), { message: 'The AsyncAPI file "../outside.yaml" points outside the content folder.' });
 });
 
+test('a version written as a number, as YAML reads asyncapi: 3.0, stops the build, saying to write it in quotes', async () => {
+  const dir = await copySite({
+    'api/number.yaml': lines('asyncapi: 3.0', 'info: { title: Number, version: "1" }'),
+    'api/number.json': json({ asyncapi: 3.1, info: { title: 'Number', version: '1' } }),
+    'api/two.yaml': lines('asyncapi: 2.6', 'info: { title: Older, version: "1" }'),
+  });
+  const files = new DataFiles(dir);
+  const read = (file: string) => () => loadAsyncApi(file, files, () => {});
+  assert.throws(read('api/number.yaml'), {
+    message: 'The AsyncAPI file api/number.yaml gives its version as the number 3, and AsyncAPI versions are text. Write the version in quotes, such as asyncapi: "3.0.0".',
+  });
+  assert.throws(read('api/number.json'), {
+    message: 'The AsyncAPI file api/number.json gives its version as the number 3.1, and AsyncAPI versions are text. Write the version in quotes, such as "asyncapi": "3.0.0".',
+  });
+  // A 2.x file is still told to convert, written as a number or not.
+  assert.throws(read('api/two.yaml'), /^Error: The AsyncAPI file api\/two\.yaml is AsyncAPI 2\.6, and plainnib reads AsyncAPI 3\. Convert it first/);
+});
+
 /** A file with a mistake planted in each part: the rest of each part is still shown. */
 const PLANTED = lines(
   'asyncapi: 3.0.0',
@@ -435,10 +576,10 @@ test('planted mistakes warn, naming the file and line, and the rest is shown; HT
   assert.deepEqual(built.warnings, [
     'api/events.yaml:10: the $ref "../../outside.yaml#/message" points outside the content folder.',
     'api/events.yaml:11: the $ref "#/components/messages/a" leads back to itself.',
-    'api/events.yaml:14: a description has HTML in it, which is shown as text, not as HTML: <img src=x onerror=alert(3)>. Write Markdown instead.',
     'api/events.yaml:15: the $ref "gone.yaml#/Payload" points to api/gone.yaml, which isn\'t there.',
     'api/events.yaml:21: the operation "muddled" has the action "publish", which should be "send" or "receive", so the operation is left out.',
-    'api/events.yaml:5: a description has HTML in it, which is shown as text, not as HTML: <script>. Write Markdown instead.',
+    // One warning for the file's descriptions with HTML in them, at the first, however many pages show them.
+    'api/events.yaml:5: 2 descriptions have HTML in them, which pages show as text. Write Markdown instead.',
   ]);
   assert.deepEqual(pagesOf(built).map((page) => page.path).filter((path) => path.startsWith('events')), ['events', 'events/watch']);
   const watch = text(built, 'events/watch.md');
@@ -468,6 +609,28 @@ test('two operations whose names make the same address stop the build, naming bo
   await assert.rejects(buildSite(dir, { renderer }), {
     message: 'api/events.yaml: the operation "on.sign-up" and the operation "on/sign/up" would both get the page events/on-sign-up/. Rename one of them.',
   });
+});
+
+test('an operation or tag called "index" gets the page index-1, listed by its name, since index is the folder\'s own page', async () => {
+  const file = lines(
+    'asyncapi: 3.0.0',
+    'info: { title: Index, version: "1" }',
+    'channels: { c: { address: c } }',
+    'operations:',
+    "  index: { action: send, channel: { $ref: '#/channels/c' }, tags: [{ name: Index }] }",
+    "  other: { action: receive, channel: { $ref: '#/channels/c' } }",
+  );
+  const built = await buildSite(await eventsSite(file), { renderer });
+  assert.deepEqual(built.warnings, []);
+  assert.deepEqual(pagesOf(built).map((page) => page.path).filter((path) => path.startsWith('events')), ['events', 'events/index-1', 'events/other']);
+  assert.match(sidebar(built), /<a href="\/events\/index-1\/">index<\/a>/);
+  assert.ok(hrefs(prose(built, 'events/index.html')).includes('/events/index-1/'));
+  assert.match(text(built, 'llms.txt'), /\[index\]\(\/events\/index-1\.md\)/);
+
+  const byTag = await buildSite(await eventsSite(file, {}, { per: 'tag' }), { renderer });
+  assert.deepEqual(byTag.warnings, []);
+  assert.deepEqual(pagesOf(byTag).map((page) => page.path).filter((path) => path.startsWith('events')), ['events', 'events/index-1', 'events/other']);
+  assert.match(sidebar(byTag), /<a href="\/events\/index-1\/">Index<\/a>/);
 });
 
 // ---- Versions and translations --------------------------------------------------------------------------

@@ -63,7 +63,7 @@ async function project(files: Record<string, string>, graphql: Record<string, un
 const ENTRY = { folder: 'reference/graphql', types: true, tryIt: 'http://localhost:4181/graphql' };
 
 test('a schema in GraphQL\'s own language makes the pages, with no warnings', () => {
-  assert.deepEqual(site.warnings, []);
+  assert.deepEqual(site.warnings, ['api/schema.graphql:34: a description has HTML in it, which pages show as text. Write Markdown instead.']);
   assert.equal(madeFiles(site).filter((path) => path.endsWith('.md')).length, 23);
   assert.match(text(site, 'reference/graphql/queries/books.md'), /Query: `books\(genre: Genre, first: Int = 20, after: String\): \[Book!\]!`/);
   assert.match(text(site, 'reference/graphql/types/datetime.md'), /`scalar DateTime`\n\nSpecified by <https:\/\/scalars\.graphql\.org\/andimarek\/date-time>\./);
@@ -76,7 +76,7 @@ test('the same schema gives the same pages, byte for byte, from GraphQL\'s own l
 
   const fromSdl = await buildSite(await project({ 'api/schema.graphql': sdl }, { file: 'api/schema.graphql', ...ENTRY }), { renderer });
   const fromJson = await buildSite(await project({ 'api/schema.json': await readFile(JSON_SCHEMA, 'utf8') }, { file: 'api/schema.json', ...ENTRY }), { renderer });
-  assert.deepEqual([fromSdl.warnings, fromJson.warnings], [[], []]);
+  assert.deepEqual([fromSdl.warnings, fromJson.warnings], [['api/schema.graphql:34: a description has HTML in it, which pages show as text. Write Markdown instead.'], ['api/schema.json:302: a description has HTML in it, which pages show as text. Write Markdown instead.']]);
   assert.deepEqual(madeFiles(fromSdl), madeFiles(fromJson));
   assert.equal(madeFiles(fromSdl).length, 46);
   for (const path of madeFiles(fromSdl)) assert.equal(text(fromSdl, path), text(fromJson, path), path);
@@ -167,7 +167,7 @@ test('plainnib version copies the schema and its examples file, and the version\
   await copyFile(EXAMPLES, join(dir, 'api', 'old-examples.graphql'));
   await writeFile(join(dir, 'api', 'examples.graphql'), (await readFile(EXAMPLES, 'utf8')).replace('query FindBook', 'query LookUpBook'));
   const versioned = await buildSite(dir, { renderer });
-  assert.deepEqual(versioned.warnings, []);
+  assert.deepEqual(versioned.warnings, ['api/schema.graphql:34: a description has HTML in it, which pages show as text. Write Markdown instead.', 'versions/1.0/api/schema.graphql:34: a description has HTML in it, which pages show as text. Write Markdown instead.']);
   assert.match(text(versioned, 'reference/graphql/queries/book.md'), /query LookUpBook\(/);
   assert.match(text(versioned, '1.0/reference/graphql/queries/book.md'), /query FindBook\(/);
 });

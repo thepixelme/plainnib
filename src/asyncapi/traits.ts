@@ -7,21 +7,31 @@ import { isObject } from '../schema/resolve.ts';
  * Traits, which AsyncAPI applies to operations and messages before anything else reads them: each
  * trait is merged into those before it with JSON Merge Patch (RFC 7396), in the order they are
  * listed, and the object's own keys are merged in last, so a trait never overrides what the object
- * says itself. Where both sides hold an object, the two are merged key by key, as Merge Patch does;
- * when one side is a `$ref` and the other isn't, the `$ref` is followed first, so a trait's headers
- * and a message's own are merged as the schemas they stand for. When both are `$ref`s, the object's
- * own wins whole, as Merge Patch over the file's text would have it, so a `$ref` to a channel stays
- * one. A list, such as `tags`, is replaced whole.
+ * says itself. Where both sides hold an object, the two are merged key by key, as Merge Patch does.
+ * A list, such as `tags`, is replaced whole.
+ *
+ * Traits are shallow: they fill in the object's own keys, such as its headers or bindings. So for
+ * those keys alone, when one side is a `$ref` and the other isn't, the `$ref` is followed first,
+ * and a trait's headers and a message's own are merged as the schemas they stand for. Deeper down,
+ * and when both sides are `$ref`s, the object's own value wins whole, as Merge Patch over the
+ * file's text would have it, so a `$ref` to a channel stays one, and schemas that refer to
+ * themselves are never followed round and round. A value that holds itself (YAML can do that) is
+ * merged once on each way down, and the whole merge has a budget of keys; past it, the object's
+ * own values are kept as they are, and `tooLarge` hears of it once.
  */
 
 type Obj = Record<string, unknown>;
 
+/** How many keys the traits of one operation or message may merge in all, before the rest is left as the object has it. */
+export const MOST_TRAIT_KEYS = 10_000;
+
 /**
  * An operation or message with its traits applied, as one object whose `$ref`s are all read from
  * `target`'s file. A trait written in another file has its `$ref`s rewritten to point to the same
- * places from there, so a `$ref` that leads outside the content folder still does.
+ * places from there, so a `$ref` that leads outside the content folder still does. `tooLarge`
+ * hears, once, when the merge runs past `MOST_TRAIT_KEYS` keys.
  */
-export function applyTraits(target: Found, traits: Found[], refs: RefReader): Obj {
+export function applyTraits(target: Found, traits: Found[], refs: RefReader, tooLarge: () => void = () => {}): Obj {
   const file = target.source.file;
   const here = { source: target.source, pointer: '' };
   /** A value with a `$ref` followed to what it stands for, read from `file`; the value itself when the `$ref` is broken. */
@@ -30,14 +40,46 @@ export function applyTraits(target: Found, traits: Found[], refs: RefReader): Ob
     const found = refs.deref(value, here);
     return found ? (rebase(found.value, found.source.file, file) as Obj) : value;
   };
+  let left = MOST_TRAIT_KEYS;
+  let heard = false;
+  /** The pairs of objects being merged on the way down to the current one. */
+  const merging = new Map<Obj, Set<Obj>>();
   const merge = (base: Obj, patch: Obj, depth: number): Obj => {
     const result = new Map(Object.entries(base));
-    for (const [key, value] of Object.entries(patch)) {
+    const entries = Object.entries(patch);
+    left -= result.size + entries.length;
+    for (const [key, value] of entries) {
       const earlier = result.get(key);
-      if (value === null) result.delete(key);
-      else if (isObject(earlier) && isObject(value) && !(isRef(earlier) && isRef(value)) && depth < MAX_NESTING) {
-        result.set(key, merge(followed(earlier), followed(value), depth + 1));
-      } else result.set(key, value);
+      if (value === null) {
+        result.delete(key);
+        continue;
+      }
+      if (!isObject(earlier) || !isObject(value) || depth >= MAX_NESTING) {
+        result.set(key, value);
+        continue;
+      }
+      // A `$ref` is followed only for the object's own keys, and only when the other side isn't one too.
+      if ((isRef(earlier) || isRef(value)) && (depth > 0 || (isRef(earlier) && isRef(value)))) {
+        result.set(key, value);
+        continue;
+      }
+      const from = followed(earlier);
+      const onto = followed(value);
+      // The same two objects again on the way down: values that hold themselves.
+      if (merging.get(from)?.has(onto)) {
+        result.set(key, value);
+        continue;
+      }
+      if (left <= 0) {
+        if (!heard) tooLarge();
+        heard = true;
+        result.set(key, value);
+        continue;
+      }
+      const pairs = merging.get(from) ?? new Set<Obj>();
+      merging.set(from, pairs.add(onto));
+      result.set(key, merge(from, onto, depth + 1));
+      pairs.delete(onto);
     }
     // fromEntries makes a key such as `__proto__` an ordinary key.
     return Object.fromEntries(result);

@@ -31,7 +31,7 @@ plainnib reads AsyncAPI 3.0 and 3.1. A 2.x file stops the build with AsyncAPI's 
 asyncapi convert api/events.yaml --output api/events.yaml
 ```
 
-Any other file, such as one that doesn't say its version, stops the build with a message naming it.
+Any other file, such as one that doesn't say its version, stops the build with a message naming it. Write the version in quotes, as in `asyncapi: "3.0.0"`. Without them, YAML reads `asyncapi: 3.0` as the number 3, and the build stops to say so.
 
 ## A small file
 
@@ -72,9 +72,9 @@ It makes the folder's own page and a page for `sendUserSignedUp`, which starts:
 The pages are made in memory each time the site is built, so they never fall behind the file and there is nothing to commit. In the folder there is:
 
 - the folder's own page, with the file's title, version and description, its servers, its channels with their messages and the operations on each, and a link to every operation, grouped by each one's first tag;
-- a page for each operation, named after its key in `operations`, in lower case: `reference/events/sendusersignedup/`, in the file's order.
+- a page for each operation, named after its key in `operations`, in lower case: `reference/events/sendusersignedup/`, in the file's order. An operation called `index` gets `index-1/`, since `index` is the folder's own page.
 
-With `"per": "tag"`, there is a page for each tag instead, such as `reference/events/accounts/`, in the order of the tags in `info`, then of first use, and a page called "Other", at `reference/events/other/`, for operations with no tag. Each operation is a heading there. An operation with several tags is shown in full on each of their pages; links to it from the folder's page go to its first tag's page.
+With `"per": "tag"`, there is a page for each tag instead, such as `reference/events/accounts/` (and `index-1/` for a tag called `index`), in the order of the tags in `info`, then of first use, and a page called "Other", at `reference/events/other/`, for operations with no tag. Each operation is a heading there. An operation with several tags is shown in full on each of their pages; links to it from the folder's page go to its first tag's page.
 
 The pages are like pages written by hand: they are in the sidebar, search, `llms.txt`, the Markdown copies and the [MCP server](ai-agents.md), and links to them are checked.
 
@@ -83,7 +83,7 @@ The pages are like pages written by hand: they are in the sidebar, search, `llms
 - An `index.md` in the folder takes the place of the folder's own page.
 - A `_meta.json` in the folder orders and labels its pages, as in any folder. Without one, the AsyncAPI pages come first, in the file's order, then pages written by hand.
 
-Two pages can't have the same address. If an operation's or a tag's page would land on another page, such as a written page of the same name, or if two operations' names differ only in case or punctuation, the build stops and names both.
+Two pages can't have the same address. If an operation's or a tag's page would land on another page, such as a written page of the same name, or if two operations' names differ only in case or punctuation, the build stops, names both, and says what to rename.
 
 ### Linking to an operation
 
@@ -107,7 +107,7 @@ An operation says first what the application the file describes does, in the fil
 - the reply, when there is one: where replies go, on which channel, and in which messages;
 - its bindings, as JSON.
 
-Operation traits and message traits are applied first, in the order they are listed, the way AsyncAPI merges them: a trait fills in what the operation or message leaves out, and never overrides what it says itself.
+Operation traits and message traits are applied first, in the order they are listed, the way AsyncAPI merges them: a trait fills in what the operation or message leaves out, and never overrides what it says itself. Where a trait and the operation or message both set a key, such as a message's headers, and one of the two is a `$ref`, the `$ref` is followed and the two are merged; deeper inside, a `$ref` on either side isn't followed, and the operation's or message's own value wins whole. Merging stops after 10,000 keys for one operation or message, with a warning naming the file and line, and from there its own values are kept as written.
 
 ### Schemas in other formats
 
@@ -117,7 +117,7 @@ A payload or headers with a `schemaFormat` of AsyncAPI's own, of JSON Schema or 
 
 `$ref`s work as they do in the [`Schema` component](components.mdx#json-schema): inside the file, or to other files inside the content folder, for servers, channels, messages, parameters, traits, security schemes and schemas alike.
 
-Text from the file is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, and only links to web pages, to pages of the site and to `#` anchors are kept. A `$ref` that leads outside the content folder, back to itself or to nothing, HTML in a description outside a schema, and an operation whose `action` isn't `send` or `receive` are warnings naming the file and line, so `--strict` catches them.
+Text from the file is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, and only links to web pages, to pages of the site and to `#` anchors are kept. A file with HTML in its descriptions outside its schemas gets one warning, naming the first line it is on and how many descriptions have it. A `$ref` that leads outside the content folder, back to itself or to nothing, and an operation whose `action` isn't `send` or `receive` are warnings naming the file and line. `--strict` catches them all.
 
 A file can't make the build slow or huge. A schema, an example or a description nested more than 64 levels deep is shown cut short there, and an example, a sample or a schema's text longer than 20 KB is cut short too, each with a note under it.
 

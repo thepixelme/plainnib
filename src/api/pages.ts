@@ -38,26 +38,32 @@ export function addApiPages(content: Content, settings: ApiSettings, versions: V
 
   /** Which page has each address, compared as a Mac or Windows disk compares folder names. */
   const taken = new Map<string, Page>(content.pages.map((page) => [addressKey(page.path), page]));
-  /** The setting each page made here comes from. */
+  /** The setting and entry each page made here comes from. */
   const settingOf = new Map<Page, ApiSettingName>();
+  const entryOf = new Map<Page, ApiEntry>();
   /** Folders whose order plainnib set, because they have no `_meta.json`. */
   const ordered = new Set<string>();
-  const claim = (page: Page, name: ApiSettingName) => {
+  const claim = (page: Page, name: ApiSettingName, entry: ApiEntry) => {
     content.i18n?.checkPage(page);
     const earlier = taken.get(addressKey(page.path));
     if (earlier) {
+      const where =
+        earlier.path === page.path ? `would both be the page at /${page.path}` : `would be the pages at /${earlier.path} and /${page.path}, ${sameFolder}`;
+      // Two pages of one entry: something in its file is named twice, or two names make one address.
+      if (entryOf.get(earlier) === entry && earlier.generated && page.generated) {
+        throw new Error(`${earlier.generated.what} and ${page.generated.what} ${where}. ${renameIn(page.generated.from, madeFor(earlier), madeFor(page))}`);
+      }
       const other = settingOf.get(earlier);
       const hint = !earlier.generated
         ? `Rename or move the file, or put the API pages in another folder with "folder" in the ${name} setting.`
         : other === undefined || other === name
           ? `Give each ${name} entry a folder of its own, or rename one of the two.`
           : `Give the ${other} entry and the ${name} entry folders of their own.`;
-      const where =
-        earlier.path === page.path ? `would both be the page at /${page.path}` : `would be the pages at /${earlier.path} and /${page.path}, ${sameFolder}`;
       throw new Error(`${describe(earlier)} and ${describe(page)} ${where}. ${hint}`);
     }
     taken.set(addressKey(page.path), page);
     settingOf.set(page, name);
+    entryOf.set(page, entry);
   };
 
   for (const [name, reader] of readers) {
@@ -74,7 +80,7 @@ function addEntryPages(
   entry: ApiEntry,
   reader: ApiReader,
   apis: ApiFiles,
-  claim: (page: Page, name: ApiSettingName) => void,
+  claim: (page: Page, name: ApiSettingName, entry: ApiEntry) => void,
   ordered: Set<string>,
 ): void {
   const languages = content.i18n;
@@ -105,7 +111,7 @@ function addEntryPages(
   const pages = made.pages.map((spec) => page(fileOf(spec.slug), spec));
   if (!written && made.overview) pages.unshift(page(indexFile, made.overview));
 
-  for (const each of pages) claim(each, name);
+  for (const each of pages) claim(each, name, entry);
   content.pages.push(...pages);
   // In the reader's order, unless the folder has a _meta.json of its own; pages written in the folder come after.
   const orders = new Map<string, Set<string>>([['', new Set()]]);
@@ -196,4 +202,21 @@ function generatedPage(
 
 function describe(page: Page): string {
   return page.generated ? `${page.generated.what} (made from ${page.generated.from})` : page.file;
+}
+
+/**
+ * What in its file a page made from an API file is for, from what the reader says the page is:
+ * `the tag "Orders"` for `the API page for the tag "Orders"`. None for a page made for the whole
+ * file, such as its overview, which has nothing to rename.
+ */
+function madeFor(page: Page): string | undefined {
+  return /\bpage for (.+)$/.exec(page.generated?.what ?? '')?.[1];
+}
+
+/** What to rename in `file` so that two of its pages, made for `a` and `b`, get addresses of their own. */
+function renameIn(file: string, a: string | undefined, b: string | undefined): string {
+  if (a !== undefined && a === b) return `Both are made from ${file}, which has ${a} twice: rename one of them.`;
+  const names = [a, b].filter((name) => name !== undefined);
+  const which = names.length === 0 ? 'one of the two' : names.join(' or ');
+  return `Both are made from ${file}: rename ${which} there.`;
 }
