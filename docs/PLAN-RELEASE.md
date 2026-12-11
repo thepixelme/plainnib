@@ -1,10 +1,10 @@
 # plainnib: plan for the first npm release
 
-Status: draft, 2026-12-11. One independent review found 16 things, all fixed, and a check of the fixes found 6 more, also fixed. The maintainer answered all six questions the same day. The answers added `create-plainnib` and made every release a hand publish; those changes weren't reviewed again. Waiting on the maintainer's yes to start; nothing in it is built or published yet.
+Status: approved 2026-12-11, and being built on the branch `release-0.1.0`. Before approval, one independent review of the plan found 16 things and a check of the fixes 6 more, all fixed. The branch had its own review; what it found changed the release steps below so that the packages are published before the pull request is merged. Nothing is published yet.
 
 This plan puts plainnib on npm, so anyone can run `npx plainnib` or add it to a project with `npm install -D plainnib`. Phases 1 to 4 are done and merged ([PLAN.md](PLAN.md), [PLAN-4.md](PLAN-4.md)). The release adds no features to plainnib itself. It fixes what the checks below found, adds install steps to the docs, adds a second small package so that `npm create plainnib` starts a site, runs the tests on Linux for every pull request, checks the exact packages that will be published, and says who does what on npm.
 
-Every fact below was read on 2026-12-11 from npm's registry and docs, GitHub's docs and API, and this repo. Nothing was published and nothing was added to the repo; the size and type checks used scratch folders outside it, since deleted.
+Every fact below was read on 2026-12-11 from npm's registry and docs, GitHub's docs and API, and this repo, before any of the work began; the size and type checks used scratch folders outside the repo, since deleted.
 
 Steps marked **(maintainer)** are the maintainer's alone: making or signing in to an npm account, two-factor codes, `npm publish` and every other command that changes something on npm, and settings on npmjs.com or GitHub. Everything else is done by a contributor or an agent, and each push, pull request, merge, tag and GitHub release waits on the maintainer's yes.
 
@@ -97,7 +97,7 @@ On the maintainer's computer, in a scratch folder outside the repo with no `pack
 5. **With nothing installed,** for each Node version: in an empty folder with no `package.json`, the same commands through `npx --package <package file> plainnib …`, as a first-time user runs them. Then `npm exec --package <plainnib file> --package <create-plainnib file> -- create-plainnib docs`, what `npm create plainnib docs` runs: it writes the starter and prints the line to preview it, and a second run into the same folder is refused.
 6. **Optional packages that are missing,** in both kinds of folder: turn on each feature in turn and build. The features: `"math": true` with `$x$` in a page, `"mermaid": true` with a diagram, a `ts ts2js` code block, a `graphql` entry with a `.graphql` file, an `html` folder, and `socialImages`. Each build stops with a message that names the feature and what asked for it, and gives the command to run and the folder to run it in. Without a `package.json`, it says to make one in the folder above (`npm init -y && npm i -D …`).
 7. **Adding one:** run the command a message gives for Temml (2.2 MB) and for parse5 (0.7 MB with `entities`), and build again. It passes, and the pages show the math and the HTML page. Mermaid, TypeScript, Takumi and GraphQL are covered by the extras tests, which install the same versions.
-8. Stop every server, and delete the scratch folders, the package files and the `npx` cache entries that step 5 made under `~/.npm/_npx/`.
+8. Stop every server, and delete the scratch folders and the `npx` cache entries that step 5 made under `~/.npm/_npx/`. Keep the two package files, outside the repo, for Part 4 to publish, and delete them once published.
 
 The release notes say "checked on macOS" because of this part, and "tests also run on Linux" because of Part 2.
 
@@ -113,14 +113,17 @@ Settled on 2026-12-11:
 
 ## Steps
 
-1. With the maintainer's yes, push the branch and open the pull request. The test workflow runs on it; fix anything it finds.
-2. **(maintainer)** Merge it on github.com. The `gh` command here may not be able to merge a pull request that adds a workflow file, because its sign-in lacks the `workflow` permission, and adding that permission is the maintainer's choice. Vercel then deploys the site with the install steps. Steps 2 to 5 happen in one sitting.
-3. Clone `main` at the merge commit, then `npm ci`, `npm pack` and `npm pack ./create-plainnib`. If a checksum differs from the one Part 3 checked, unpack both files and compare their contents (`tar -xzf`, then `diff -r`), since the same files can pack to different bytes. If the contents differ, run Part 3 again on these package files.
-4. Check the names once more: `npm view plainnib` and `npm view create-plainnib` still answer 404.
-5. **(maintainer)** With Node 26 on the path (npm 11.21.3): `npm login`, which opens the browser; `npm publish /full/path/to/plainnib-0.1.0.tgz`, then `npm publish /full/path/to/create-plainnib-0.1.0.tgz`, in that order, since the second needs the first; then `npm logout`, so no npm sign-in stays on a computer where agents run. Publishing a package file runs none of its scripts, so what goes up is exactly what was checked. A new unscoped package is public by default.
+The packages go on npm before the pull request is merged, since merging deploys the site and its install steps. So the site never tells readers to run a package that isn't on npm yet, and if npm refuses a name, nothing has gone live and no one can take that name while readers are told to run it.
 
-   If npm refuses the name, or someone has taken it, stop. The fallback, `@plainnib/cli`, changes `name` in `package.json`, so it means a new pull request, a new package file and Part 3 again, and the docs change `npx plainnib` to `npx @plainnib/cli` and `import … from 'plainnib'` to `'@plainnib/cli'`. A first scoped publish needs `--access public`. The command stays `plainnib` once installed. If only `create-plainnib` is refused or taken, plainnib still goes out, and a follow-up pull request renames the second package `@plainnib/create`, which `npm create @plainnib` runs, and changes the docs to match.
-6. **(maintainer)** On npmjs.com, in each package's settings, under Publishing access, choose "Require two-factor authentication and disallow tokens".
+1. With the maintainer's yes, push the branch and open the pull request. The test workflow runs on it; fix anything it finds.
+2. Run Part 3 on the pull request's last commit, once the workflow has passed on it.
+3. Check that merging will change nothing: the pull request's last commit is the one Part 3 checked, and it holds all of `main` (`git merge-base --is-ancestor origin/main <commit>`), so the merge commit will hold the same files. Check the names once more: `npm view plainnib` and `npm view create-plainnib` still answer 404. Steps 3 to 6 happen in one sitting.
+4. **(maintainer)** With Node 26 on the path (npm 11.21.3): `npm login`, which opens the browser; `npm publish /full/path/to/plainnib-0.1.0.tgz`, then `npm publish /full/path/to/create-plainnib-0.1.0.tgz`, the files Part 3 checked, in that order, since the second needs the first; then `npm logout`, so no npm sign-in stays on a computer where agents run. Publishing a package file runs none of its scripts, so what goes up is exactly what was checked. A new unscoped package is public by default.
+
+   If npm refuses the name, or someone has taken it, stop, and don't merge. The fallback, `@plainnib/cli`, changes `name` in `package.json`, so it means a new commit on the pull request, new package files and Part 3 again, and the docs change `npx plainnib` to `npx @plainnib/cli` and `import … from 'plainnib'` to `'@plainnib/cli'`. A first scoped publish needs `--access public`. The command stays `plainnib` once installed. If only `create-plainnib` is refused or taken, plainnib still goes out; the pull request then renames the second package `@plainnib/create`, which `npm create @plainnib` runs, changes the docs to match, and is checked again before that package is published and the pull request merged.
+5. **(maintainer)** On npmjs.com, in each package's settings, under Publishing access, choose "Require two-factor authentication and disallow tokens".
+6. **(maintainer)** Merge the pull request on github.com, with no new commits. The `gh` command here may not be able to merge a pull request that adds a workflow file, because its sign-in lacks the `workflow` permission, and adding that permission is the maintainer's choice. Vercel then deploys the site with the install steps.
+7. Check that the merge commit holds exactly the published commit's files: `git diff <checked commit> <merge commit>` shows nothing.
 
 ## After publishing
 
@@ -134,12 +137,12 @@ Settled on 2026-12-11:
 
 Decided on 2026-12-11: every release is published by the maintainer, as 0.1.0 is. Considered and not taken: GitHub Actions with npm's [trusted publishing](https://docs.npmjs.com/trusted-publishers), which stores no token and gives each version provenance, a signed record on npm of the commit it was built from, either publishing on a tag push or [staging](https://docs.npmjs.com/staged-publishing) each version for the maintainer to approve. By hand, nothing in the repo can publish and every publish asks for the maintainer's two-factor sign-in; versions carry no provenance, which npm makes only in supported CI. npm's limit on tokens that skip two-factor sign-in, from January 2027, doesn't touch a hand publish.
 
-**The next release,** step by step:
-1. Work on a branch in a pull request, as now; the test workflow runs on it. Set the new version in both packages: `npm version <patch|minor> --no-git-tag-version` in the repo and in `create-plainnib/`, and the same number for its `plainnib` dependency; the test catches a mismatch. Write the notes, and run the extras tests.
-2. Run Part 3 on the branch's package files, and note their checksums.
-3. **(maintainer)** Merge on github.com, after a yes to merge.
-4. Pack both from `main` at the merge commit and compare them with step 2's, as for 0.1.0.
-5. **(maintainer)** `npm login`, publish plainnib, then `create-plainnib`, then `npm logout`.
+**The next release,** step by step, in the same order as 0.1.0, publishing before merging:
+1. Work on a branch in a pull request, as now; the test workflow runs on it. Set the new version in both packages: `npm version <patch|minor> --no-git-tag-version` in the repo and in `create-plainnib/`, then `npm pkg set dependencies.plainnib=<version>` in `create-plainnib/`; the test catches a mismatch. Write the notes, and run the extras tests.
+2. Run Part 3 on the pull request's last commit, once the workflow has passed on it, and note the checksums.
+3. Check that the commit holds all of `main`, as for 0.1.0.
+4. **(maintainer)** `npm login`, publish the checked plainnib file, then the `create-plainnib` file, then `npm logout`.
+5. **(maintainer)** Merge the pull request on github.com, with no new commits.
 6. Check both on the registry and install from it. With the maintainer's yes, tag the merge commit and publish the GitHub release, then update the changelog page with `plainnib releases` in a small pull request.
 
 # Dependencies
@@ -231,7 +234,7 @@ These are the maintainer's commands, since each needs the npm sign-in. From npm'
 4. **If 0.1.0 itself is broken,** there's nothing to go back to: deprecate it and publish 0.1.1.
 
 `create-plainnib` follows plainnib: its versions match, so each command above is run for it too, with the same version numbers.
-5. **Unpublish only something that must not stay public,** such as a secret or a private file shipped by mistake. Within 72 hours a version can be unpublished if nothing depends on it; after that, only if it had fewer than 300 downloads in the last week, nothing depends on it, and it has one owner. A version number can never be used again, and a package unpublished whole can't be published again for 24 hours. A leaked secret is changed first in any case, since copies may already exist.
+5. **Unpublish only something that must not stay public,** such as a secret or a private file shipped by mistake. Within 72 hours a version can be unpublished if nothing depends on it; after that, only if it had fewer than 300 downloads in the last week, nothing depends on it, and it has one owner. A version number can never be used again, and a package unpublished whole can't be published again for 24 hours. A leaked secret is changed first in any case, since copies may already exist. `create-plainnib` depends on plainnib at the same version, so npm refuses to unpublish a plainnib version until `create-plainnib`'s is unpublished first.
 
 # Size, order of work, and when it's done
 
@@ -244,13 +247,13 @@ Order of work:
 4. Checks here: `npm test` on Node 24 and 26, `npm run test:extras`, `npm run check`, and a `--strict` build of `site/`.
 5. Part 3, on the branch's last commit.
 6. One independent review of the branch, and its fixes.
-7. Part 4: the pull request, the merge, the publish and what follows.
+7. Part 4: the pull request, the publish, the merge and what follows.
 
 Steps 2 and 3 touch different files and can go to two helpers at once.
 
 The release is done when:
 - the test workflow passes on Linux with Node 24 and 26 on the release's pull request;
-- the package files of the merge commit have no stale files, and Part 3 passed on those exact files on Node 24 and 26;
+- the published package files have no stale files, Part 3 passed on those exact files on Node 24 and 26, and the merge commit holds the same files;
 - `npm view plainnib` and `npm view create-plainnib` show 0.1.0 as `latest`, their checksums match the checked files, an install from the registry runs `init`, `build`, `serve` and `mcp`, and `npm create plainnib@latest` writes a site that builds;
 - both packages' settings require two-factor sign-in and refuse tokens, and no npm sign-in is left on this computer;
 - built sites serve MiniSearch and Temml with their licence text;

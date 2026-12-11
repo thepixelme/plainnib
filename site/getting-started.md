@@ -6,27 +6,15 @@ description: From an empty folder to a built site in a few minutes.
 
 You need [Node.js](https://nodejs.org) 24 or newer.
 
-## Install
+## Start a site
 
-Start a site with nothing installed:
+With nothing installed:
 
 ```bash
 npm create plainnib@latest docs
 ```
 
 This makes a `docs` folder with a starter site: the settings, a home page, a getting-started page, a folder of guides with its `_meta.json`, an `.mdx` page that shows the [components](guides/components.mdx), and a `.gitignore`. It only writes into a new or empty folder. `npx plainnib init docs` does the same. `@latest` makes npm fetch the newest version rather than reuse an older copy it kept.
-
-In a project, install plainnib as a development dependency:
-
-```bash
-npm install -D plainnib
-```
-
-This keeps plainnib's version in `package.json` and the project's lock file, so every build uses the same one. It is also how to run plainnib in CI. `npx plainnib` then runs the project's own copy.
-
-If the project's code uses plainnib's JavaScript API when it runs, such as a function that serves `/mcp`, install it without `-D`: `npm install plainnib`. [Vercel](deploy/vercel.md) shows one.
-
-Math, diagrams, preview pictures and a few other features each use a package that a site installs only when it turns the feature on. [Optional packages](reference/settings.md#optional-packages) lists them.
 
 ## Or write a page yourself
 
@@ -70,6 +58,20 @@ npx plainnib build docs
 The site is written to `dist/`. To check the built site first, run `npx plainnib serve`.
 
 Broken links are printed as warnings. Add `--strict` to stop instead, and run `npx plainnib check docs` to check the links to other sites too; see [Checking links](guides/checking-links.md).
+
+## Install it in a project
+
+In a project, install plainnib as a development dependency:
+
+```bash
+npm install -D plainnib
+```
+
+This keeps plainnib's version in `package.json` and the project's lock file, so every build uses the same one. It is also how to run plainnib in CI. `npx plainnib` then runs the project's own copy.
+
+If the project's code uses plainnib's JavaScript API when it runs, such as a function that serves `/mcp`, install it without `-D`: `npm install plainnib`. [Vercel](deploy/vercel.md) shows one.
+
+Math, diagrams, preview pictures and a few other features each use a package that a site installs only when it turns the feature on. [Optional packages](reference/settings.md#optional-packages) lists them.
 
 ## Put it online
 
