@@ -4,7 +4,7 @@ import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, rmdir, writeFile
 import { dirname, join, resolve } from 'node:path';
 import { addApiPages } from '../api/pages.ts';
 import { fontsLeftOut } from '../build.ts';
-import { API_SETTING_NAMES, API_SETTINGS, CONFIG_FILE, loadConfig, versionNameProblem, VERSIONS_FOLDER, type ApiEntry, type SiteConfig, type VersionSetting } from '../config.ts';
+import { API_SETTING_NAMES, API_SETTINGS, CONFIG_FILE, htmlFoldersOnDisk, loadConfig, versionNameProblem, VERSIONS_FOLDER, type ApiEntry, type SiteConfig, type VersionSetting } from '../config.ts';
 import { OpenApiFiles } from '../openapi/site.ts';
 import { DataFiles } from '../schema/files.ts';
 import { Languages } from './i18n.ts';
@@ -140,8 +140,11 @@ export async function makeVersion(folder: string, name: string, options: MakeVer
     }
     if (added.length > 0) (settings[name] as Settings[]).push(...added);
   }
-  // Each folder of HTML pages whose files were copied makes its pages in the new version too, from the copy.
-  const html = config.html.filter((folder) => files.some((file) => file.startsWith(`${folder}/`))).map((folder) => `${place}/${folder}`);
+  // Each folder of HTML pages whose files were copied makes its pages in the new version too, from the copy. Its files are
+  // matched as the content walk matches them, with accented letters written one way, and it is named as the disk names it.
+  const html = htmlFoldersOnDisk(config.html, root)
+    .filter((folder) => files.some((file) => file.normalize('NFC').startsWith(`${folder.normalize('NFC')}/`)))
+    .map((folder) => `${place}/${folder}`);
   if (html.length > 0) {
     (settings.html as string[]).push(...html);
     for (const folder of html) changes.push(`Added ${folder} to "html", so its HTML files are pages in the new version too.`);

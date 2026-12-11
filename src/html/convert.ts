@@ -35,6 +35,19 @@ const INLINE_ELEMENTS = new Set(['mark', 'sub', 'sup', 'small', 'u', 'ins', 'abb
 /** Elements where a page's own `<header>`, `<nav>` and `<footer>` stop being the page's, and become part of its content. */
 const SECTIONS = new Set(['article', 'aside', 'main', 'section']);
 
+/**
+ * Elements kept only for what they hold that browsers show as blocks, such as `<div>` and
+ * `<section>`. Each starts and ends a line, as in a browser, so the words of blocks side by side
+ * don't run together.
+ */
+const BOXES = new Set(['address', 'article', 'aside', 'body', 'center', 'div', 'fieldset', 'footer', 'form', 'header', 'hgroup', 'html', 'main', 'nav', 'search', 'section']);
+
+/** Every element browsers show as a block, or as a table's row or cell: in an element read as plain text, each is set apart from the words around it. */
+const BLOCKS = new Set([
+  ...BOXES, 'blockquote', 'caption', 'dd', 'details', 'dialog', 'dir', 'dl', 'dt', 'figcaption', 'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'hr', 'legend', 'li', 'listing', 'menu', 'ol', 'p', 'plaintext', 'pre', 'summary', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'ul', 'xmp',
+]);
+
 /** Ids the theme gives its own parts, which an element of the content mustn't take. */
 const THEME_IDS = new Set(['sidebar', 'content', 'search-results', 'plainnib-text']);
 
@@ -76,9 +89,25 @@ export interface HtmlContent {
   blocks: MdNode[];
 }
 
-/** Reads a document parse5 made into its page's title, description and content. `file` names it in warnings. */
-export function readHtmlContent(document: HtmlNode, file: string, warn: (message: string) => void): HtmlContent {
-  return new HtmlReader(document, file, warn).read();
+/**
+ * Reads a document parse5 made into its page's title, description and content. `file` names it in
+ * warnings. Its tables' cells count toward `most`, the parts a page can have: a table makes a cell
+ * for each of its columns in each row, so a few wide rows and many short ones could make far more
+ * cells than the file has, and reading stops with `TooManyParts` once they are more than that.
+ */
+export function readHtmlContent(document: HtmlNode, file: string, warn: (message: string) => void, most = Infinity): HtmlContent {
+  return new HtmlReader(document, file, warn, most).read();
+}
+
+/** What reading a file stops with when its tables alone would give its page more parts than it can have. */
+export class TooManyParts extends Error {
+  /** How many parts the page would have at least: the cells of its tables, as far as they were read. */
+  readonly parts: number;
+
+  constructor(parts: number) {
+    super(`The page would have at least ${parts} parts.`);
+    this.parts = parts;
+  }
 }
 
 /** A table being read: its rows of cells, and the columns cells from rows above still take. */
@@ -101,6 +130,9 @@ class HtmlReader {
   #inLink = false;
   /** How many cells `colspan` and `rowspan` have added so far. */
   #spanned = 0;
+  /** How many cells the tables read so far have, and how many the page can have. */
+  #cells = 0;
+  readonly #most: number;
   /** What has been warned about, so each is said once for the file. */
   #tooDeep = false;
   #tooWide = false;
@@ -108,10 +140,11 @@ class HtmlReader {
   #leftOut = 0;
   #leftOutLine: number | undefined;
 
-  constructor(document: HtmlNode, file: string, warn: (message: string) => void) {
+  constructor(document: HtmlNode, file: string, warn: (message: string) => void, most: number) {
     this.#document = document;
     this.#file = file;
     this.#warn = warn;
+    this.#most = most;
   }
 
   read(): HtmlContent {
@@ -155,7 +188,7 @@ class HtmlReader {
     const flush = () => {
       for (const words of paragraphs(run)) {
         // A run with nothing to show but anchors, such as <a id="x"></a> between blocks, stays an anchor, without a paragraph around it.
-        if (words.every(isAnchor)) out.push(...words);
+        if (words.every(isAnchor)) append(out, words);
         else out.push(paragraph(words));
       }
       run = [];
@@ -187,44 +220,60 @@ class HtmlReader {
     return tidy(this.#inline(nodes, depth));
   }
 
-  /** Reads each node in turn, into blocks and inline content, mixed. */
-  #collect(nodes: HtmlNode[], depth: number, whole = false): MdNode[] {
-    const out: MdNode[] = [];
+  /**
+   * Reads each node in turn, into blocks and inline content, mixed, added to the end of `out`.
+   * What elements kept only for their words hold is read into `out` itself, not copied up from
+   * each one, so a file of thousands of lines inside hundreds of `<div>`s is read in one pass.
+   */
+  #collect(nodes: HtmlNode[], depth: number, whole = false, out: MdNode[] = []): MdNode[] {
     for (const node of nodes) {
       if (node.nodeName === '#text') {
         const value = collapse(node.value ?? '');
         if (value) out.push(text(value));
       } else if (node.tagName !== undefined) {
-        out.push(...this.#element(node, depth + 1, whole));
+        this.#element(node, depth + 1, whole, out);
       }
     }
     return out;
   }
 
-  /** Reads one element into the nodes it stands for, with its id kept. */
-  #element(node: HtmlNode, depth: number, whole: boolean): MdNode[] {
+  /** Reads one element into the nodes it stands for, with its id kept, at the end of `out`. */
+  #element(node: HtmlNode, depth: number, whole: boolean, out: MdNode[]): void {
     const tag = node.tagName ?? '';
-    if (attr(node, 'hidden') !== undefined) return [];
+    if (attr(node, 'hidden') !== undefined) return;
     if (node.namespaceURI !== HTML_NAMESPACE) {
       // MathML's text is kept, but not the other forms of a formula it holds. Nothing of SVG is kept.
-      if (node.namespaceURI !== MATHML_NAMESPACE || tag === 'annotation' || tag === 'annotation-xml') return [];
-      if (tag === 'math') {
-        const alt = collapse(attr(node, 'alttext') ?? '').trim();
-        if (alt) return [text(alt)];
-      }
-      return this.#collect(node.childNodes ?? [], depth);
+      if (node.namespaceURI !== MATHML_NAMESPACE || tag === 'annotation' || tag === 'annotation-xml') return;
+      // Its elements count toward the depth as HTML's do, so a formula nested thousands deep can't run the build out of stack.
+      if (depth > MAX_HTML_DEPTH) return append(out, this.#tooDeepText(node));
+      const alt = tag === 'math' ? collapse(attr(node, 'alttext') ?? '').trim() : '';
+      if (alt) out.push(text(alt));
+      else this.#collect(node.childNodes ?? [], depth, false, out);
+      return;
     }
-    if (DROPPED.has(tag)) return [];
-    if (whole && (tag === 'header' || tag === 'nav' || tag === 'footer')) return [];
+    if (DROPPED.has(tag)) return;
+    if (whole && (tag === 'header' || tag === 'nav' || tag === 'footer')) return;
     const id = idOf(node);
-    if (node === this.#titleHeading) return id ? [anchor(id)] : [];
-    if (depth > MAX_HTML_DEPTH) return this.#tooDeepText(node);
-    const made = this.#made(node, tag, depth, whole);
-    return id ? withId(made, id) : made;
+    if (node === this.#titleHeading) {
+      if (id) out.push(anchor(id));
+      return;
+    }
+    if (depth > MAX_HTML_DEPTH) return append(out, this.#tooDeepText(node));
+    const made = this.#made(node, tag, depth);
+    if (made) return append(out, id ? withId(made, id) : made);
+    // Everything else is a box around what it holds: <div>, <section>, <span>, <form>, <label>, and elements of a page's own.
+    // A block among them still starts and ends a line, as a browser shows it, and its id goes on what it holds first.
+    const box = BOXES.has(tag);
+    if (box) out.push(line());
+    const start = out.length;
+    if (id) out.push(anchor(id));
+    this.#collect(node.childNodes ?? [], depth, whole && !SECTIONS.has(tag), out);
+    if (id && takesId(out, start + 1, id)) out[start] = text('');
+    if (box) out.push(line());
   }
 
-  /** The nodes an element of HTML's own stands for, before its id is added. */
-  #made(node: HtmlNode, tag: string, depth: number, whole: boolean): MdNode[] {
+  /** The nodes an element of HTML's own stands for, before its id is added. Nothing for an element kept only for what it holds. */
+  #made(node: HtmlNode, tag: string, depth: number): MdNode[] | undefined {
     const kids = node.childNodes ?? [];
     const position = positionOf(node);
     switch (tag) {
@@ -272,7 +321,7 @@ class HtmlReader {
         const summary = kids.find((kid) => isHtml(kid, 'summary'));
         const rest = kids.filter((kid) => kid !== summary);
         const props = attr(node, 'open') === undefined ? {} : { open: true };
-        return this.#nested(node, depth, () => [el('details', props, [...(summary ? [named('summary', this.#words(summary.childNodes ?? [], depth))] : []), ...this.#flow(rest, depth)])]);
+        return this.#nested(node, depth, () => [el('details', props, [...(summary ? [named('summary', this.#words(summary.childNodes ?? [], depth + 1))] : []), ...this.#flow(rest, depth)])]);
       }
       case 'dt':
       case 'figcaption':
@@ -313,8 +362,7 @@ class HtmlReader {
         return this.#styled(node, depth, (children) => el('abbr', titleOf(node), children));
       default:
         if (INLINE_ELEMENTS.has(tag)) return this.#styled(node, depth, (children) => el(tag, tag === 'abbr' ? titleOf(node) : {}, children));
-        // Everything else is a box around what it holds: <div>, <section>, <span>, <form>, <label>, and elements of a page's own.
-        return this.#collect(kids, depth, whole && !SECTIONS.has(tag));
+        return undefined;
     }
   }
 
@@ -340,7 +388,7 @@ class HtmlReader {
     }
     this.#inlineNesting++;
     try {
-      return [make(this.#inline(node.childNodes ?? [], depth))];
+      return around(this.#inline(node.childNodes ?? [], depth), make);
     } finally {
       this.#inlineNesting--;
     }
@@ -430,7 +478,7 @@ class HtmlReader {
     // A link that would run code or open an app keeps only its words, as a link Markdown from a file has is.
     if (!href || inLink || !isSafeUrl(href)) return [...before, ...words];
     const title = collapse(attr(node, 'title') ?? '').trim();
-    return [...before, { type: 'link', url: href, title: title || null, children: words, position: positionOf(node) }];
+    return [...before, ...around(words, (children) => ({ type: 'link', url: href, title: title || null, children, position: positionOf(node) }))];
   }
 
   /**
@@ -449,6 +497,8 @@ class HtmlReader {
     const grid: (TableCell | undefined)[][] = [];
     /** How many more rows each column is taken in, by a cell with `rowspan` above. */
     const taken: number[] = [];
+    /** The most cells a row has, which every row is given. */
+    let width = 1;
     for (const row of rows) {
       const cells: (TableCell | undefined)[] = [];
       let column = 0;
@@ -463,7 +513,8 @@ class HtmlReader {
         if (!isHtml(cell, 'td') && !isHtml(cell, 'th')) continue;
         skipTaken();
         const id = idOf(cell);
-        const words = this.#words(cell.childNodes ?? [], depth);
+        // A cell is three elements inside the table: browsers put every row in a <tbody>, <thead> or <tfoot>.
+        const words = this.#words(cell.childNodes ?? [], depth + 3);
         cells.push({ children: id ? [anchor(id), ...words] : words, align: alignOf(cell) });
         const across = this.#span(cell, 'colspan', MAX_COLSPAN);
         const down = this.#span(cell, 'rowspan', MAX_ROWSPAN);
@@ -483,11 +534,18 @@ class HtmlReader {
         }
       }
       grid.push(cells);
+      width = Math.max(width, cells.length);
+      // Every row gets a cell for each column, so a table can have far more cells than the file: one wide row and many short ones.
+      if (this.#cells + grid.length * width > this.#most) throw new TooManyParts(this.#cells + grid.length * width);
     }
-    const before = caption ? block(this.#words(caption.childNodes ?? [], depth), paragraph) : [];
+    this.#cells += grid.length * width;
+    const before = caption ? block(this.#words(caption.childNodes ?? [], depth + 1), paragraph) : [];
     if (grid.length === 0) return before;
-    const width = Math.max(1, ...grid.map((cells) => cells.length));
-    const align = Array.from({ length: width }, (_, i) => grid.find((cells) => cells[i]?.align)?.[i]?.align ?? null);
+    // Each column is aligned as its first cell that says how.
+    const align: (string | null)[] = Array.from({ length: width }, () => null);
+    for (const cells of grid) {
+      for (const [i, cell] of cells.entries()) if (align[i] === null && cell?.align) align[i] = cell.align;
+    }
     const table: MdNode & { align: (string | null)[] } = {
       type: 'table',
       align,
@@ -561,6 +619,20 @@ function collapse(value: string): string {
 
 const lineBreak = (): MdNode => ({ type: 'break' });
 
+/**
+ * Marks where a block kept only for what it holds starts or ends, such as a `<div>`: the line
+ * ends there, as in a browser. Where the line has just started, at the start of a paragraph or
+ * after a line break, it ends no line, so `<div>A<br></div>` and an empty `<div></div>` add none.
+ * `lines` turns the marks into line breaks; none is left in the content read.
+ */
+const LINE = 'lgLine';
+const line = (): MdNode => ({ type: LINE });
+
+/** Adds `nodes` to the end of `out`, one at a time: a file can make more of them than a function takes arguments. */
+function append(out: MdNode[], nodes: MdNode[]): void {
+  for (const node of nodes) out.push(node);
+}
+
 /** An empty element that only marks a place with an id, as `<a id="x"></a>` does. The Markdown copy leaves it out. */
 function anchor(id: string): MdNode {
   return { type: 'lgElement', data: { hName: 'a', hProperties: { id }, copy: [] }, children: [] };
@@ -582,21 +654,36 @@ function named(tag: string, words: MdNode[]): MdNode {
 
 /** Puts an element's id on the first node it became, or, when that can't take it, on an anchor before it. */
 function withId(made: MdNode[], id: string): MdNode[] {
-  const first = made[0];
+  if (takesId(made, 0, id)) return made;
+  // After the marks of a block starting a line, so the anchor is on the line it marks.
+  let at = 0;
+  while (made[at]?.type === LINE) at++;
+  return [...made.slice(0, at), anchor(id), ...made.slice(at)];
+}
+
+/**
+ * Puts the id on the first node of `nodes` from `from` on, past the marks of blocks starting a
+ * line and empty text, when it can take one: a heading, a paragraph, a list, a quote, a table or
+ * an element that has none yet. Says whether it did.
+ */
+function takesId(nodes: MdNode[], from: number, id: string): boolean {
+  let at = from;
+  while (at < nodes.length && (nodes[at]?.type === LINE || (nodes[at]?.type === 'text' && !nodes[at]?.value))) at++;
+  const first = nodes[at];
   if (first?.type === 'heading' && first.data?.headingId === undefined) {
     first.data = { ...first.data, headingId: id };
-    return made;
+    return true;
   }
   const holds = first && ['paragraph', 'list', 'blockquote', 'table', 'lgElement'].includes(first.type) && !isAnchor(first);
   if (holds && first.data?.hProperties?.id === undefined) {
     first.data = { ...first.data, hProperties: { ...first.data?.hProperties, id } };
-    return made;
+    return true;
   }
-  return [anchor(id), ...made];
+  return false;
 }
 
-/** Node types that are inline content, which a paragraph holds. */
-const PHRASING = new Set(['text', 'emphasis', 'strong', 'delete', 'inlineCode', 'break', 'link', 'image']);
+/** Node types that are inline content, which a paragraph holds, and the marks where blocks start and end a line in it. */
+const PHRASING = new Set(['text', 'emphasis', 'strong', 'delete', 'inlineCode', 'break', 'link', 'image', LINE]);
 
 function isPhrasing(node: MdNode): boolean {
   return PHRASING.has(node.type) || (node.type === 'lgElement' && (isAnchor(node) || INLINE_ELEMENTS.has(node.data?.hName ?? '')));
@@ -625,7 +712,7 @@ function isContainer(node: MdNode): boolean {
  * outside it, as Markdown writes them. Elements left with nothing in them are left out.
  */
 function tidy(nodes: MdNode[]): MdNode[] {
-  const merged = settle(nodes);
+  const merged = settle(lines(nodes));
   const out: MdNode[] = [];
   for (const node of merged) {
     const last = out.at(-1);
@@ -659,15 +746,26 @@ function tidy(nodes: MdNode[]): MdNode[] {
   return out;
 }
 
-/** Joins next texts, with one space between words, and moves the spaces at the ends of bold and the like outside it. */
+/**
+ * Joins next texts, with one space between words, and moves the spaces at the ends of bold and the
+ * like outside it. Texts in a row are joined once they are all there, so a paragraph of thousands
+ * of them is read in one pass, not once for each.
+ */
 function settle(nodes: MdNode[]): MdNode[] {
   const out: MdNode[] = [];
+  let texts: string[] = [];
+  const join = () => {
+    const joined = texts.join('').replace(/ {2,}/g, ' ');
+    // An empty text is left where an element's id was moved onto what it holds, and shows nothing.
+    if (joined) out.push(text(joined));
+    texts = [];
+  };
   const push = (node: MdNode) => {
-    const last = out.at(-1);
-    if (node.type === 'text' && last?.type === 'text') {
-      last.value = `${last.value ?? ''}${node.value ?? ''}`.replace(/ {2,}/g, ' ');
+    if (node.type === 'text') {
+      texts.push(node.value ?? '');
     } else {
-      out.push(node.type === 'text' ? { type: 'text', value: (node.value ?? '').replace(/ {2,}/g, ' ') } : node);
+      join();
+      out.push(node);
     }
   };
   for (const node of nodes) {
@@ -694,6 +792,7 @@ function settle(nodes: MdNode[]): MdNode[] {
     if (inner.length > 0) push({ ...node, children: inner });
     if (trail) push(text(' '));
   }
+  join();
   return out;
 }
 
@@ -705,7 +804,7 @@ function paragraphs(run: MdNode[]): MdNode[][] {
   const out: MdNode[][] = [];
   let part: MdNode[] = [];
   let breaks: MdNode[] = [];
-  for (const node of run) {
+  for (const node of lines(run)) {
     if (node.type === 'break') {
       breaks.push(node);
     } else if (node.type === 'text' && !(node.value ?? '').trim() && breaks.length > 0) {
@@ -715,7 +814,7 @@ function paragraphs(run: MdNode[]): MdNode[][] {
         out.push(part);
         part = [];
       } else {
-        part.push(...breaks);
+        append(part, breaks);
       }
       breaks = [];
       part.push(node);
@@ -726,20 +825,94 @@ function paragraphs(run: MdNode[]): MdNode[][] {
 }
 
 /**
+ * Turns the marks where blocks start and end a line (see `line`) into line breaks: one where a line
+ * has something on it, none where it has just started. Space and anchors show nothing on a line.
+ */
+function lines(nodes: MdNode[]): MdNode[] {
+  const out: MdNode[] = [];
+  /** Whether the line has just started: at the start, or after a line break. */
+  let fresh = true;
+  for (const node of nodes) {
+    if (node.type === LINE) {
+      if (!fresh) out.push(lineBreak());
+      fresh = true;
+      continue;
+    }
+    out.push(node);
+    if (node.type === 'break') fresh = true;
+    else if (shows(node)) fresh = false;
+  }
+  return out;
+}
+
+/**
+ * Makes an inline element, such as a link or bold words, around its words, with the marks of
+ * blocks at their ends moved outside it, so a block at the start of a link starts a line before
+ * the link and the words before it don't run into it. The marks inside it become line breaks.
+ */
+function around(words: MdNode[], make: (words: MdNode[]) => MdNode): MdNode[] {
+  let first = words.findIndex(shows);
+  if (first === -1) first = words.length;
+  let last = words.findLastIndex(shows);
+  if (last === -1) last = words.length;
+  const lead = words.slice(0, first).some((node) => node.type === LINE);
+  const trail = words.slice(last + 1).some((node) => node.type === LINE);
+  const inner = lines(words.filter((node, i) => node.type !== LINE || (i > first && i < last)));
+  return [...(lead ? [line()] : []), make(inner), ...(trail ? [line()] : [])];
+}
+
+/** Whether inline content shows anything on a line: what isn't a space, an anchor or an element with nothing in it that does. */
+function shows(node: MdNode): boolean {
+  if (node.type === LINE || isAnchor(node)) return false;
+  if (node.type === 'text') return (node.value ?? '').trim() !== '';
+  if (isContainer(node)) return (node.children ?? []).some(shows);
+  return true;
+}
+
+/** Marks where a block ends while `textOf` reads what it holds. */
+const BLOCK_END: HtmlNode = { nodeName: '#block-end' };
+
+/**
  * The text an element holds, as `textContent` gives it but without what the dropped elements
- * hold, and with a line break for `<br>`. Read without recursion, so no file is too deep for it.
+ * hold, and with a line break for `<br>`, and where a block starts or ends a line, as a browser
+ * shows it: so the lines of a code block written as a `<div>` each are kept apart. Read without
+ * recursion, so no file is too deep for it.
  */
 function textOf(node: HtmlNode): string {
   let out = '';
+  /** Whether a line has just started: nothing is written yet, or a line break last. Kept as written, as a long text is slow to look back into. */
+  let fresh = true;
+  /** Whether a block has ended since the last text, so the next text starts a line. */
+  let ended = false;
+  const write = (value: string) => {
+    if (!value) return;
+    out += value;
+    fresh = value.endsWith('\n');
+  };
+  const startLine = () => {
+    if (!fresh) write('\n');
+    ended = false;
+  };
   const left: HtmlNode[] = [...(node.childNodes ?? [])].reverse();
   for (let next = left.pop(); next; next = left.pop()) {
-    if (next.nodeName === '#text') {
-      out += next.value ?? '';
+    if (next === BLOCK_END) {
+      ended = true;
+    } else if (next.nodeName === '#text') {
+      const value = next.value ?? '';
+      if (ended && value !== '' && !value.startsWith('\n')) startLine();
+      write(value);
     } else if (next.tagName !== undefined) {
       if (next.namespaceURI === HTML_NAMESPACE && (DROPPED.has(next.tagName) || attr(next, 'hidden') !== undefined)) continue;
       if (next.namespaceURI !== HTML_NAMESPACE && next.namespaceURI !== MATHML_NAMESPACE) continue;
       if (next.tagName === 'annotation' || next.tagName === 'annotation-xml') continue;
-      if (isHtml(next, 'br')) out += '\n';
+      if (isHtml(next, 'br')) {
+        if (ended) startLine();
+        write('\n');
+      }
+      if (next.namespaceURI === HTML_NAMESPACE && BLOCKS.has(next.tagName)) {
+        startLine();
+        left.push(BLOCK_END);
+      }
       for (let i = (next.childNodes ?? []).length - 1; i >= 0; i--) left.push((next.childNodes ?? [])[i] as HtmlNode);
     }
   }

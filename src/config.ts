@@ -1,4 +1,4 @@
-import { lstatSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, posix, resolve } from 'node:path';
 import { addressPartProblem } from './content/load.ts';
@@ -79,7 +79,8 @@ export interface SiteConfig {
   /**
    * Folders in the content folder, written relative to it, whose `.html` files become pages: read
    * with the `parse5` package, which the site installs, and written out again from an allow-list
-   * (see src/html/). The files themselves aren't copied into the site. Default: none.
+   * (see src/html/). The files themselves aren't copied into the site. Default: none. Each is
+   * checked against the content folder when it is read, by `htmlFoldersOnDisk`.
    */
   html: string[];
   /**
@@ -371,7 +372,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     asyncapi: readApiSetting(input.asyncapi, 'asyncapi'),
     graphql: readApiSetting(input.graphql, 'graphql'),
     python: readApiSetting(input.python, 'python'),
-    html: readHtmlFolders(input.html, folder),
+    html: readHtmlFolders(input.html),
     ...readFrontmatter(input.frontmatter),
     typeSources: readTypeSources(input.typeSources, folder),
     styles: readSiteFiles(input.styles, 'styles', /\.css$/i, 'CSS files', 'theme/site.css'),
@@ -646,12 +647,13 @@ function readSiteFiles(value: unknown, key: 'styles' | 'scripts', pattern: RegEx
 const HTML_EXAMPLE = '["reports"]';
 
 /**
- * Reads `html`: a list of folders in the content folder, written relative to it, each of which must
- * be there, and be a folder rather than a link to one, since the content walk follows no links.
- * The content folder itself can't be one, so that an `.html` file elsewhere is never read as a page
- * by mistake; nor can a folder the walk leaves out, such as one starting with "." or `node_modules`.
+ * Reads `html`: a list of folders in the content folder, written relative to it. The content
+ * folder itself can't be one, so that an `.html` file elsewhere is never read as a page by
+ * mistake; nor can a folder the walk leaves out, such as one starting with "." or `node_modules`.
+ * Whether each is there is checked when the content folder is read (see `htmlFoldersOnDisk`), so a
+ * site made from API files, which ignores the setting, doesn't stop on a folder it doesn't have.
  */
-function readHtmlFolders(value: unknown, folder: string): string[] {
+function readHtmlFolders(value: unknown): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
     throw new Error(`${CONFIG_FILE}: "html" must be a list of folders in the content folder whose .html files become pages, written relative to it, such as ${HTML_EXAMPLE}.`);
@@ -668,25 +670,73 @@ function readHtmlFolders(value: unknown, folder: string): string[] {
           'The content folder itself, folders outside it, and names starting with "." or in node_modules can\'t be used.',
       );
     }
-    const parts = normal.split('/');
-    for (let i = 1; i <= parts.length; i++) {
-      const path = parts.slice(0, i).join('/');
-      let stat: ReturnType<typeof lstatSync>;
-      try {
-        stat = lstatSync(join(folder, ...parts.slice(0, i)));
-      } catch {
-        throw new Error(`${CONFIG_FILE}: "html" has ${JSON.stringify(raw)}, but the content folder has no folder ${path}.`);
-      }
-      if (stat.isSymbolicLink()) {
-        throw new Error(`${CONFIG_FILE}: "html" has ${JSON.stringify(raw)}, but ${path} is a link, which plainnib doesn't follow. Put the folder itself there, not a link to it.`);
-      }
-      if (!stat.isDirectory()) {
-        throw new Error(`${CONFIG_FILE}: "html" has ${JSON.stringify(raw)}, but ${path} is a file. Name the folder that holds the HTML files.`);
-      }
-    }
     if (!folders.includes(normal)) folders.push(normal);
   }
   return folders;
+}
+
+/**
+ * Checks the `html` setting's folders against the content folder `root`, and gives each as its name
+ * is written on disk, which is what the content walk matches, so no `.html` file in it can be
+ * missed and copied into the site as it is. Each must be there, and be a folder rather than a link
+ * to one, since the content walk follows no links.
+ *
+ * A Mac's disk finds a folder written with other capitals, or with an accented letter written
+ * another way (`é` as one character, or as `e` and an accent), as the same folder. Accents written
+ * another way are the same letters, so the folder is read as it is written on disk. Other capitals
+ * are refused, naming the folder as it is written: on the servers most sites are built on, they
+ * name another folder.
+ */
+export function htmlFoldersOnDisk(folders: string[], root: string): string[] {
+  const found: string[] = [];
+  for (const folder of folders) {
+    const parts = folder.split('/');
+    /** The folder's path as its names are written on disk. */
+    const onDisk: string[] = [];
+    let capitals = false;
+    for (const [i, part] of parts.entries()) {
+      const name = nameOnDisk(join(root, ...onDisk), part);
+      if (name === undefined) {
+        throw new Error(`${CONFIG_FILE}: "html" has ${JSON.stringify(folder)}, but the content folder has no folder ${parts.slice(0, i + 1).join('/')}.`);
+      }
+      if (name.normalize('NFC') !== part.normalize('NFC')) capitals = true;
+      onDisk.push(name);
+      const path = onDisk.join('/');
+      const stat = lstatSync(join(root, ...onDisk));
+      if (stat.isSymbolicLink()) {
+        throw new Error(`${CONFIG_FILE}: "html" has ${JSON.stringify(folder)}, but ${path} is a link, which plainnib doesn't follow. Put the folder itself there, not a link to it.`);
+      }
+      if (!stat.isDirectory()) {
+        throw new Error(`${CONFIG_FILE}: "html" has ${JSON.stringify(folder)}, but ${path} is a file. Name the folder that holds the HTML files.`);
+      }
+    }
+    const path = onDisk.join('/');
+    if (capitals) {
+      throw new Error(
+        `${CONFIG_FILE}: "html" has ${JSON.stringify(folder)}, but the folder is written ${path} in the content folder. Write ${JSON.stringify(path)}, with its capitals as they are: ` +
+          'on the servers most sites are built on, other capitals name another folder.',
+      );
+    }
+    if (!found.includes(path)) found.push(path);
+  }
+  return found;
+}
+
+/**
+ * The name in the folder `dir` that `name` names, as it is written on disk: the name itself, or
+ * else the same letters with accents written another way, or else the same letters in other
+ * capitals, as a Mac's disk finds them. Nothing when there is none, or no folder `dir`.
+ */
+function nameOnDisk(dir: string, name: string): string | undefined {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return undefined;
+  }
+  const letters = (each: string) => each.normalize('NFC');
+  const fold = (each: string) => letters(each).toLowerCase();
+  return names.find((each) => each === name) ?? names.find((each) => letters(each) === letters(name)) ?? names.find((each) => fold(each) === fold(name));
 }
 
 const FRAME_KEYS = ['name', 'tabs'];
