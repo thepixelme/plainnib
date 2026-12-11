@@ -1,7 +1,7 @@
 // A site's own components: `.mdx` files in `_components/`, each used in `.mdx` pages by its name.
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -11,6 +11,7 @@ import { loadContent } from '../src/content/load.ts';
 import { DataFiles } from '../src/schema/files.ts';
 import { loadOwnComponents } from '../src/markdown/own-components.ts';
 import { MarkdownRenderer } from '../src/markdown/render.ts';
+import type { TypeScriptService } from '../src/markdown/typescript.ts';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/own-components', import.meta.url));
 const FRONT = '---\ntitle: Page\n---\n\n'; // the body starts on line 5
@@ -184,7 +185,12 @@ test('a link that would run code is refused, as in a page', async () => {
 
 test("mistakes stop the build, naming the component's file and line, then the page's", async () => {
   const cases: [string, Record<string, string>, string][] = [
-    ['a built-in name', { '_components/Callout.mdx': 'Hi.', 'index.mdx': `${FRONT}Hi.` }, "_components/Callout.mdx: <Callout> is one of plainnib's own components, so a component of the site's own can't take its name"],
+    [
+      'a built-in name',
+      { '_components/Callout.mdx': 'Hi.', 'index.mdx': `${FRONT}Hi.` },
+      "_components/Callout.mdx:1: <Callout> is one of plainnib's built-in components, so a file in _components/ can't take its name: a component's name means the same in every site. " +
+        'Rename the file, such as MyCallout.mdx, or move it out of _components/ if it is a file for <include>.',
+    ],
     [
       'using itself',
       { '_components/A.mdx': '<B />', '_components/B.mdx': 'B.\n\n<A />', 'index.mdx': `${FRONT}<A />` },
@@ -226,16 +232,16 @@ test("mistakes stop the build, naming the component's file and line, then the pa
   }
 });
 
-test('an unknown attribute, an unknown frontmatter key and a file not named as a component are warnings', async () => {
+test('an unknown attribute, an unknown frontmatter key and a file named with a capital but not as a component are warnings', async () => {
   const built = await build({
     '_components/A.mdx': '---\nattributes: { label: text }\ncolour: red\n---\n\n{props.label}',
-    '_components/note.mdx': 'A part.',
+    '_components/My-Part.mdx': 'A part.',
     'index.mdx': `${FRONT}<A label="x" size="2" />`,
   });
   assert.equal(prose(built, 'index.html'), '<p>x</p>');
   assert.deepEqual(built.warnings, [
     `_components/A.mdx:3: "colour" isn't read in a component's frontmatter, so it is ignored. It can set attributes, required, empty, inline, styles and scripts.`,
-    "_components/note.mdx isn't read as a component, since a component's name starts with a capital letter, then has letters and digits, such as Badge.mdx. Rename it, or move it out of _components/ if it is a part for pages to include.",
+    "_components/My-Part.mdx isn't read as a component, since a component's name is a capital letter, then letters and digits, such as Badge.mdx. Rename it, or move it out of _components/ if it is a file for <include>.",
     'index.mdx:5:1: <A> has no "size" attribute, so it is ignored. _components/A.mdx lists its attributes.',
   ]);
 });
@@ -263,4 +269,175 @@ test('a site with no _components folder, or with components no page uses, builds
   const withUnused = await build({ ...files, '_components/Unused.mdx': '---\nattributes: { label: text }\n---\n\n{props.label}' });
   assert.deepEqual([...withUnused.files.keys()].sort(), [...plain.files.keys()].sort());
   for (const [path, file] of plain.files) assert.deepEqual(withUnused.files.get(path)?.data, file.data, path);
+});
+
+// ---- Links, growing values, file attributes and files that aren't components ----------------------
+
+test('a link in _components/ is not followed, to a folder or a file, and nothing outside the content folder reaches the site', async () => {
+  const outside = await mkdtemp(join(scratch, 'outside-'));
+  await writeFile(join(outside, 'Secret.mdx'), 'SECRET-FROM-OUTSIDE');
+  await writeFile(join(outside, 'Secret.md'), 'SECRET-FORM-FROM-OUTSIDE');
+  await writeFile(join(outside, 'secret.css'), '.secret { content: "SECRET-STYLE" }');
+  const everything = (built: SiteBuild) => [...built.files.values()].map((file) => String(file.data ?? '')).join('\n');
+
+  // The folder is a link.
+  const folder = await site({ 'index.mdx': `${FRONT}Hi.` });
+  await symlink(outside, join(folder, '_components'));
+  const built = await buildSite(folder, { renderer });
+  assert.deepEqual(built.warnings, ["_components is a link, which plainnib doesn't follow, so the components in _components/ aren't read. Put the folder itself in the content folder, not a link to it."]);
+  assert.doesNotMatch(everything(built), /SECRET/);
+  // A page that uses one is told why there is none.
+  await writeFile(join(folder, 'index.mdx'), `${FRONT}<Secret />`);
+  await assert.rejects(buildSite(folder, { renderer }), (error: Error) => {
+    assert.match(error.message, /^index\.mdx:5:1: <Secret> isn't one of plainnib's components\. .* _components is a link, which plainnib doesn't follow, so the components in _components\/ aren't read\.$/);
+    return true;
+  });
+
+  // Files in the folder are links: a component, its Markdown form and a stylesheet.
+  const files = await site({
+    '_components/Open.mdx': '---\nstyles: [./secret.css]\n---\n\nOpen.',
+    'index.mdx': `${FRONT}Hi.`,
+  });
+  await symlink(join(outside, 'Secret.mdx'), join(files, '_components', 'Secret.mdx'));
+  await symlink(join(outside, 'Secret.md'), join(files, '_components', 'Open.md'));
+  await symlink(join(outside, 'secret.css'), join(files, '_components', 'secret.css'));
+  await assert.rejects(buildSite(files, { renderer }), {
+    message: `_components/Open.mdx:2: "styles" names ./secret.css, but _components/secret.css is a link, which plainnib doesn't follow. Put the file itself there, not a link to it.`,
+  });
+  await writeFile(join(files, '_components', 'Open.mdx'), 'Open.');
+  const linked = await buildSite(files, { renderer });
+  assert.deepEqual(linked.warnings, [
+    "_components/Open.md is a link, which plainnib doesn't follow, so it isn't read as a component. Put the file itself in _components/, not a link to it.",
+    "_components/Secret.mdx is a link, which plainnib doesn't follow, so it isn't read as a component. Put the file itself in _components/, not a link to it.",
+  ]);
+  assert.doesNotMatch(everything(linked), /SECRET/);
+
+  // With a folder per language, a language's _components folder that is a link.
+  const dir = await site({
+    'plainnib.json': JSON.stringify({ title: 'T', url: 'https://example.com/', i18n: { defaultLanguage: 'en', languages: ['en', 'vi'], parser: 'dir', text: { vi: {} } } }),
+    'en/index.mdx': `${FRONT}Hi.`,
+    'vi/index.mdx': `${FRONT}Chào.`,
+  });
+  await symlink(outside, join(dir, 'vi', '_components'));
+  const languages = await buildSite(dir, { renderer });
+  assert.deepEqual(languages.warnings.filter((warning) => warning.includes('link')), ["vi/_components is a link, which plainnib doesn't follow, so the components in vi/_components/ aren't read. Put the folder itself in the content folder, not a link to it."]);
+  assert.doesNotMatch(everything(languages), /SECRET/);
+});
+
+/** Components L1 to L`levels`, each passing its value on to the next written `repeat` times inside backticks; the last one shows it. */
+function growing(levels: number, repeat: number): Record<string, string> {
+  const files: Record<string, string> = { 'index.mdx': `${FRONT}<L1 x="0123456789" />` };
+  for (let i = 1; i <= levels; i++) {
+    const body = i < levels ? `<L${i + 1} x={\`${'${props.x}'.repeat(repeat)}\`} />` : '{props.x}';
+    files[`_components/L${i}.mdx`] = `---\nattributes: { x: text }\nempty: true\n---\n\n${body}`;
+  }
+  return files;
+}
+
+test('values passed down through components count toward what a page can hold, so they stop the build before they grow large', async () => {
+  // Four levels give 10 × 40³ characters, 640 KB, which a page can hold.
+  const four = await build(growing(4, 40));
+  assert.equal(prose(four, 'index.html').length, 640_000 + '<p></p>'.length);
+  // Five would give 25 MB, and six 1 GB, from 2 KB of files: both stop where the fourth would place 40 copies of 625 KB.
+  const stop =
+    '_components/L3.mdx:6:1 (in <L3> at _components/L2.mdx:6:1, in <L2> at _components/L1.mdx:6:1, in <L1> at index.mdx:5:1): ' +
+    "<L4> would give index.mdx more than 5 MB of components and included text, counting a component's file, and the values it places, each time it is used. " +
+    'A page can have at most 5 MB in all. _components/L4.mdx:6 places "x", 625 KB long, 40 times. Place it fewer times, or pass a shorter value: ' +
+    'a value written more than once inside backticks, and passed on to another component, grows with each component it goes through.';
+  for (const levels of [5, 6]) await assert.rejects(build(growing(levels, 40)), { message: stop });
+
+  // A Markdown form's values count too, and so do those of an .mdx file a component includes.
+  const long = 'x'.repeat(30_000);
+  const times = (written: string, n: number) => Array.from({ length: n }, () => written).join('\n\n');
+  await assert.rejects(
+    build({ '_components/Big.mdx': '---\nattributes: { x: text }\nempty: true\n---\n\n{props.x}', '_components/Big.md': times('{props.x}', 200), 'index.mdx': `${FRONT}<Big x="${long}" />` }),
+    (error: Error) => {
+      assert.match(error.message, /^index\.mdx:5:1: <Big> would give index\.mdx more than 5 MB of components and included text, .* _components\/Big\.md:1 places "x", 29 KB long, 200 times\. /);
+      return true;
+    },
+  );
+  await assert.rejects(
+    build({
+      '_components/Inc.mdx': '---\nattributes: { x: text }\nempty: true\n---\n\n<include>../_parts/many.mdx</include>',
+      '_parts/many.mdx': times('{props.x}', 200),
+      'index.mdx': `${FRONT}<Inc x="${long}" />`,
+    }),
+    (error: Error) => {
+      assert.match(
+        error.message,
+        /^_components\/Inc\.mdx:6:1 \(in <Inc> at index\.mdx:5:1\): <include>\.\.\/_parts\/many\.mdx<\/include> would give index\.mdx more than 5 MB of included text, counting a file again each time it is included, and the values it places\. .* _parts\/many\.mdx:1 places "x", 29 KB long, 200 times\. /,
+      );
+      return true;
+    },
+  );
+});
+
+test("only a stack overflow is reported as a page nested too deeply; other errors keep their own message", async () => {
+  const dir = await site({ 'index.md': `${FRONT}Hi.` });
+  const failing = (error: Error) => ({ render: async () => Promise.reject(error) }) as unknown as MarkdownRenderer;
+  await assert.rejects(buildSite(dir, { renderer: failing(new RangeError('Invalid string length')) }), { message: 'Invalid string length' });
+  await assert.rejects(buildSite(dir, { renderer: failing(new RangeError('Maximum call stack size exceeded')) }), {
+    message: 'index.md is nested too deeply to build. Keep quotes and lists within a few dozen levels.',
+  });
+});
+
+test("each built-in component's file is read the way it reads it, in a page, in a component, or passed from a page through a component", async () => {
+  const tags = (schema: string, tools: string, spec: string, types: string) =>
+    `<Schema src=${schema} />\n\n<McpTools src=${tools} />\n\n<APIOperation file=${spec} operation="listPets" />\n\n<AutoTypeTable path=${types} name="Options" />`;
+  const dir = await site({
+    'api/pets.yaml': await readFile(fileURLToPath(new URL('./fixtures/frames/api/pets.yaml', import.meta.url)), 'utf8'),
+    'data/order.json': JSON.stringify({ type: 'object', properties: { orderId: { type: 'string' } } }),
+    'data/tools.json': JSON.stringify({ tools: [{ name: 'find_orders', description: 'Finds orders.' }] }),
+    // Written in the component: <Schema>, <McpTools> and <AutoTypeTable> read from its file, <APIOperation> from the top.
+    '_components/Fixed.mdx': `---\nempty: true\n---\n\n${tags('"../data/order.json"', '"../data/tools.json"', '"api/pets.yaml"', '"../data/gone.ts"')}`,
+    // Passed from the page: read as the page would read them.
+    '_components/Pass.mdx': `---\nattributes: { schema: text, tools: text, spec: text, types: text }\nempty: true\n---\n\n${tags('{props.schema}', '{props.tools}', '{props.spec}', '{props.types}')}`,
+    'index.mdx': `${FRONT}${tags('"./data/order.json"', '"data/tools.json"', '"api/pets.yaml"', '"./data/gone.ts"')}\n\n<Fixed />\n\n<Pass schema="./data/order.json" tools="data/tools.json" spec="api/pets.yaml" types="./data/gone.ts" />`,
+    'guides/deep/page.mdx':
+      `${FRONT}${tags('"../../data/order.json"', '"../../data/tools.json"', '"api/pets.yaml"', '"../../data/gone.ts"')}\n\n<Fixed />\n\n` +
+      '<Pass schema="../../data/order.json" tools="../../data/tools.json" spec="api/pets.yaml" types="../../data/gone.ts" />',
+  });
+  // A stand-in for TypeScript, which is never asked to read a file, since data/gone.ts isn't there: the table says so, naming the file it looked for.
+  const typescript = { startBuild() {}, start: async () => ({}), settings: () => ({ options: {} }), close() {} } as unknown as TypeScriptService;
+  const built = await buildSite(dir, { renderer, typescript });
+  const gone = (at: string, path: string) => `${at}: <AutoTypeTable path="${path}"> points to data/gone.ts, which isn't there.`;
+  assert.deepEqual(built.warnings, [
+    gone('index.mdx:11:1', './data/gone.ts'),
+    gone('_components/Fixed.mdx:11:1 (in <Fixed> at index.mdx:13:1)', '../data/gone.ts'),
+    gone('_components/Pass.mdx:12:1 (in <Pass> at index.mdx:15:1)', '../data/gone.ts'),
+    gone('guides/deep/page.mdx:11:1', '../../data/gone.ts'),
+    gone('_components/Fixed.mdx:11:1 (in <Fixed> at guides/deep/page.mdx:13:1)', '../data/gone.ts'),
+    gone('_components/Pass.mdx:12:1 (in <Pass> at guides/deep/page.mdx:15:1)', '../data/gone.ts'),
+  ]);
+  for (const page of ['index.html', 'guides/deep/page/index.html']) {
+    const html = prose(built, page);
+    // Each of the three shows the schema, the tool and the operation; only the type tables are placeholders.
+    assert.equal(html.match(/<code class="schema-name">orderId<\/code>/g)?.length, 3, page);
+    assert.equal(html.match(/<h2 id="find_orders(?:-\d)?"/g)?.length, 3, page);
+    assert.equal(html.match(/<h2 class="api-operation-title" id="listpets(?:-\d)?">List pets/g)?.length, 3, page);
+    const direct = page === 'index.html' ? './data/gone.ts' : '../../data/gone.ts';
+    assert.deepEqual(html.match(/Couldn't read [^<]*/g), [direct, '../data/gone.ts', '../data/gone.ts'].map((path) => `Couldn't read Options from ${path}.`), page);
+  }
+});
+
+test('an .mdx file in _components/ whose name starts with a small letter is left for pages to include, with no warning', async () => {
+  const files = {
+    '_components/badge.mdx': '---\ntitle: A part\n---\n\nA part for <kbd>every</kbd> page.',
+    '_components/_setup.mdx': 'Setup.',
+    'index.mdx': `${FRONT}<include>./_components/badge.mdx</include>\n\n<include>./_components/_setup.mdx</include>`,
+  };
+  const built = await build(files);
+  assert.deepEqual(built.warnings, []);
+  assert.equal(prose(built, 'index.html'), '<p>A part for <kbd>every</kbd> page.</p>\n<p>Setup.</p>');
+  // A page that writes <Badge> is told why that isn't the file, alone or beside the site's components.
+  const why = "_components/badge.mdx isn't a component, since component files are named with a capital letter, as in Badge.mdx. Rename it to use it as <Badge>.";
+  await assert.rejects(build({ ...files, 'index.mdx': `${FRONT}<Badge />` }), (error: Error) => {
+    assert.ok(error.message.startsWith("index.mdx:5:1: <Badge> isn't one of plainnib's components. "), error.message);
+    assert.ok(error.message.endsWith(`Lowercase tags such as <kbd> are kept as HTML. ${why}`), error.message);
+    return true;
+  });
+  await assert.rejects(build({ ...files, '_components/Note.mdx': 'Note.', 'index.mdx': `${FRONT}<Badge />` }), (error: Error) => {
+    assert.ok(error.message.endsWith(`${why} This site's own are: Note.`), error.message);
+    return true;
+  });
 });

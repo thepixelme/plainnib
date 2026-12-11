@@ -13,7 +13,7 @@ import type { LinkTargets } from './links.ts';
 import { mathSyntax } from './math-syntax.ts';
 import { applyProps, COMPONENTS, componentUses, parseMdx, prepareMdx, toInline, type MdxCheck } from './mdx.ts';
 import { text, walk, type MdNode, type Props } from './nodes.ts';
-import { componentPage, markdownForm, type ComponentValues, type OwnComponent } from './own-components.ts';
+import { componentPage, markdownForm, placedText, type ComponentValues, type LanguageComponents, type MostPlaced, type OwnComponent } from './own-components.ts';
 
 /*
  * `<include>path</include>` puts another file's content in a page, in its place:
@@ -93,7 +93,7 @@ export interface IncludeContext {
   /** With the `math` setting, included files are read with math, as the page is. */
   math?: boolean;
   /** The site's own components, in the language of the page's words, by name. */
-  components?: Map<string, OwnComponent>;
+  components?: LanguageComponents;
 }
 
 const mdParser = unified().use(remarkParse).use(remarkGfm);
@@ -339,12 +339,16 @@ export class PageSources {
     }
     // A NUL byte near the start means a picture, an archive or the like, which would show as noise.
     if (raw.slice(0, BINARY_CHECK).includes('\0')) return refuse(`points to ${file}, which isn't a text file`);
-    // The whole file counts, even when only a section or a region of it is shown, since all of it is read.
-    this.#includedBytes += Buffer.byteLength(raw);
+    // The whole file counts, even when only a section or a region of it is shown, since all of it is
+    // read. An .mdx file a component includes places the component's values, which count too.
+    const placed = markdown && mdx && source.component ? placedText(raw, source.component.values) : undefined;
+    this.#includedBytes += Buffer.byteLength(raw) + (placed?.bytes ?? 0);
     if (this.#includedBytes > MAX_INCLUDED_BYTES) {
+      const most = placed?.most && placed.bytes > Buffer.byteLength(raw) ? placed.most : undefined;
       throw new Error(
-        `${at}: ${tag} would give ${page.file} more than ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB of included text, counting a file again each time it is included. ` +
-          `A page can include at most ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB in all.`,
+        `${at}: ${tag} would give ${page.file} more than ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB of included text, counting a file again each time it is included` +
+          `${placed?.bytes ? ', and the values it places' : ''}. A page can include at most ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB in all.` +
+          (most ? placedHint(most, file, lineAt(raw, most.index)) : ''),
       );
     }
 
@@ -429,11 +433,22 @@ export class PageSources {
     if (chain.length > MAX_INCLUDE_DEPTH) {
       throw new Error(`${at}: ${tag} is nested ${chain.length} deep: ${trace(steps)}. Components and includes can nest at most ${MAX_INCLUDE_DEPTH} deep.`);
     }
-    this.#includedBytes += Buffer.byteLength(component.body);
+    // Its file counts each time it is used, and so do the values it places, and those its Markdown
+    // form places, which are counted before they are placed, so they can't grow past the limit.
+    const fileBytes = Buffer.byteLength(component.body);
+    const files = [{ file: component.file, body: component.body, bodyLine: component.bodyLine }];
+    if (component.markdown) files.push(component.markdown);
+    const placed = files.map((written) => ({ ...written, ...placedText(written.body, use.values) }));
+    const valueBytes = placed.reduce((sum, written) => sum + written.bytes, 0);
+    this.#includedBytes += fileBytes + valueBytes;
     if (this.#includedBytes > MAX_INCLUDED_BYTES) {
+      // When the values are most of it, the message says which one, and where it is placed.
+      const weight = (written: (typeof placed)[number]) => (written.most ? written.most.size * written.most.times : 0);
+      const [top] = valueBytes > fileBytes ? [...placed].sort((a, b) => weight(b) - weight(a)) : [];
       throw new Error(
-        `${at}: ${tag} would give ${page.file} more than ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB of components and included text, counting a file again each time it is used. ` +
-          `A page can have at most ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB in all.`,
+        `${at}: ${tag} would give ${page.file} more than ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB of components and included text, counting a component's file, and the values it places, each time it is used. ` +
+          `A page can have at most ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB in all.` +
+          (top?.most ? placedHint(top.most, top.file, top.bodyLine + lineAt(top.body, top.most.index) - 1) : ''),
       );
     }
     this.used.add(component);
@@ -495,6 +510,29 @@ export class PageSources {
 
 function emptySource(file: string, format: Source['format'], body: string, bodyLine: number): Source {
   return { file, format, body, bodyLine, edits: [], codeRuns: [], includes: [], start: 0, end: 0, blocks: [] };
+}
+
+/** The line of `text` that the character at `index` is on, counted from 1. */
+function lineAt(text: string, index: number): number {
+  let line = 1;
+  for (let at = text.indexOf('\n'); at !== -1 && at < index; at = text.indexOf('\n', at + 1)) line++;
+  return line;
+}
+
+/** A size in bytes, in words: `640 bytes`, `16 KB`, `1.5 MB`. */
+function sizeText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${Number((bytes / (1024 * 1024)).toFixed(1))} MB`;
+}
+
+/** What a message about a page's limit adds when a value placed many times is most of it: where, and what to write instead. */
+function placedHint(most: MostPlaced, file: string, line: number): string {
+  const times = most.times === 1 ? 'once' : `${most.times} times`;
+  return (
+    ` ${file}:${line} places "${most.name}", ${sizeText(most.size)} long, ${times}. Place it fewer times, or pass a shorter value: ` +
+    `a value written more than once inside backticks, and passed on to another component, grows with each component it goes through.`
+  );
 }
 
 const INCLUDE_TAG = /^<include((?:\s+[A-Za-z_:][\w:.-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*>([^<]*)<\/include\s*>$/;

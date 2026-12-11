@@ -1,4 +1,5 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { lstatSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Languages } from '../content/i18n.ts';
 import { DEFAULT_LANGUAGE, frontmatterLines, PAGE_FILE, readFrontmatter, type Page } from '../content/load.ts';
@@ -76,18 +77,46 @@ export interface ComponentUse {
   at: string;
 }
 
+/**
+ * What in `_components/` isn't read as a component, for the message about a tag that isn't one:
+ * each file by its name in lowercase, such as `badge` for `_components/badge.mdx`, whose name
+ * doesn't start with a capital letter, or a file that is a link, with why, in words, for the tag;
+ * and why each folder that is a link isn't read.
+ */
+export interface Unread {
+  files: Map<string, (tag: string) => string>;
+  folders: string[];
+}
+
+/** The site's own components that the pages in one language use, by name. */
+export class LanguageComponents extends Map<string, OwnComponent> {
+  readonly #unread: Unread;
+
+  constructor(components: Iterable<[string, OwnComponent]>, unread: Unread) {
+    super(components);
+    this.#unread = unread;
+  }
+
+  /** Why there is no component `<name>` when a file in `_components/` could have been one, in words. */
+  whyNot(name: string): string | undefined {
+    const file = this.#unread.files.get(name.toLowerCase());
+    if (file) return file(name);
+    return this.#unread.folders.length > 0 ? this.#unread.folders.join(' ') : undefined;
+  }
+}
+
 /** The site's own components, in each language. */
 export class OwnComponents {
-  readonly #main: Map<string, OwnComponent>;
-  readonly #languages = new Map<string, Map<string, OwnComponent>>();
+  readonly #main: LanguageComponents;
+  readonly #languages = new Map<string, LanguageComponents>();
 
-  constructor(main: Map<string, OwnComponent>, translated: Map<string, Map<string, OwnComponent>>) {
-    this.#main = main;
-    for (const [language, own] of translated) this.#languages.set(language, new Map([...main, ...own]));
+  constructor(main: Map<string, OwnComponent>, translated: Map<string, Map<string, OwnComponent>>, unread: Unread = { files: new Map(), folders: [] }) {
+    this.#main = new LanguageComponents(main, unread);
+    for (const [language, own] of translated) this.#languages.set(language, new LanguageComponents([...main, ...own], unread));
   }
 
   /** The components a page in `language` uses: the language's own files, and the default language's where it has none. */
-  in(language: string | undefined): Map<string, OwnComponent> {
+  in(language: string | undefined): LanguageComponents {
     return (language === undefined ? undefined : this.#languages.get(language)) ?? this.#main;
   }
 }
@@ -126,8 +155,15 @@ interface Found {
  * Reads the site's own components: each `.mdx` file in `_components/` at the top of the content
  * folder, and with translations, `Badge.vi.mdx` beside `Badge.mdx`, or with a folder per language,
  * `vi/_components/Badge.mdx` (the default language's may be in `_components/` or its own folder).
- * A `.md` file beside one, of the same name, is its Markdown form. Returns nothing when there are
- * none, so a site without them builds as before.
+ * A `.md` file beside one, of the same name, is its Markdown form. A file whose name doesn't start
+ * with a capital letter isn't a component, and is left for pages to include, as before components
+ * were read from the folder. Returns nothing when the folder holds no Markdown, so a site without
+ * components builds as before.
+ *
+ * As everywhere in the content folder, a link (symlink) is not followed, to a folder or a file, so
+ * no file outside the folder can reach the site through one. The content walk leaves links out
+ * without a word, but a link here is a warning, since a page that uses its component would
+ * otherwise be told only that there is no such component.
  */
 export async function loadOwnComponents(root: string, options: LoadComponentsOptions): Promise<OwnComponents | undefined> {
   const { languages, warn } = options;
@@ -136,19 +172,46 @@ export async function loadOwnComponents(root: string, options: LoadComponentsOpt
   if (languages?.parser === 'dir') for (const code of languages.all) folders.push({ folder: `${code}/${COMPONENTS_FOLDER}`, language: code });
 
   const found: Found[] = [];
+  const unread: Unread = { files: new Map(), folders: [] };
+  const skip = (name: string, why: (tag: string) => string) => {
+    if (!unread.files.has(name.toLowerCase())) unread.files.set(name.toLowerCase(), why);
+  };
   for (const { folder, language } of folders) {
+    const link = linkOnTheWay(root, folder);
+    if (link) {
+      const why = `${link} is a link, which plainnib doesn't follow, so the components in ${folder}/ aren't read.`;
+      warn(`${why} Put the folder itself in the content folder, not a link to it.`);
+      unread.folders.push(why);
+      continue;
+    }
     const entries = await readdir(join(root, ...folder.split('/')), { withFileTypes: true }).catch(() => []);
     entries.sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const entry of entries) {
-      if (!entry.isFile() || entry.name.startsWith('.') || !PAGE_FILE.test(entry.name)) continue;
+      if (entry.name.startsWith('.') || !PAGE_FILE.test(entry.name)) continue;
       const file = `${folder}/${entry.name}`;
       // With translations beside their files, `Badge.vi.mdx` is the Vietnamese `Badge.mdx`.
       const place = languages?.parser === 'dot' ? languages.pageFile(file) : undefined;
       const base = (place?.baseFile ?? file).slice(folder.length + 1);
-      found.push({ file, name: base.replace(PAGE_FILE, ''), language: place?.language ?? language ?? main, markdown: !/\.mdx$/i.test(entry.name) });
+      const name = base.replace(PAGE_FILE, '');
+      const markdown = !/\.mdx$/i.test(entry.name);
+      // Not a component: a file for pages to include, such as `_components/note.mdx`, left as it is.
+      if (!/^[A-Z]/.test(name)) {
+        if (!markdown && entry.isFile()) {
+          skip(name, (tag) => `${file} isn't a component, since component files are named with a capital letter, as in ${tag}.mdx. Rename it to use it as <${tag}>.`);
+        }
+        continue;
+      }
+      if (entry.isSymbolicLink()) {
+        const why = `${file} is a link, which plainnib doesn't follow, so it isn't read as a component.`;
+        warn(`${why} Put the file itself in ${folder}/, not a link to it.`);
+        if (!markdown) skip(name, () => why);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      found.push({ file, name, language: place?.language ?? language ?? main, markdown });
     }
   }
-  if (found.length === 0) return undefined;
+  if (found.length === 0 && unread.files.size === 0 && unread.folders.length === 0) return undefined;
 
   const assets = new Set(options.assets);
   /** Each language's components, by name. */
@@ -157,22 +220,22 @@ export async function loadOwnComponents(root: string, options: LoadComponentsOpt
     if (each.markdown) continue;
     if (!NAME.test(each.name)) {
       warn(
-        `${each.file} isn't read as a component, since a component's name starts with a capital letter, then has letters and digits, such as Badge.mdx. ` +
-          `Rename it, or move it out of ${COMPONENTS_FOLDER}/ if it is a part for pages to include.`,
+        `${each.file} isn't read as a component, since a component's name is a capital letter, then letters and digits, such as Badge.mdx. ` +
+          `Rename it, or move it out of ${COMPONENTS_FOLDER}/ if it is a file for <include>.`,
       );
       continue;
     }
     if (COMPONENTS[each.name]) {
       throw new Error(
-        `${each.file}: <${each.name}> is one of plainnib's own components, so a component of the site's own can't take its name, which would mean something different in each site. ` +
-          `Rename the file, such as My${each.name}.mdx.`,
+        `${each.file}:1: <${each.name}> is one of plainnib's built-in components, so a file in ${COMPONENTS_FOLDER}/ can't take its name: a component's name means the same in every site. ` +
+          `Rename the file, such as My${each.name}.mdx, or move it out of ${COMPONENTS_FOLDER}/ if it is a file for <include>.`,
       );
     }
     const own = byLanguage.get(each.language) ?? new Map<string, OwnComponent>();
     byLanguage.set(each.language, own);
     const earlier = own.get(each.name);
     if (earlier) throw new Error(`${earlier.file} and ${each.file} are both <${each.name}> in "${each.language}". Keep one of them.`);
-    own.set(each.name, await readComponent(root, each, assets, options));
+    own.set(each.name, readComponent(root, each, assets, options));
   }
 
   // A Markdown form goes with the component of its name and language.
@@ -183,7 +246,7 @@ export async function loadOwnComponents(root: string, options: LoadComponentsOpt
       warn(`${each.file} is a Markdown form, but there is no component ${each.name}.mdx in its language beside it, so it is ignored.`);
       continue;
     }
-    const { text: body, bodyLine } = readBody(each.file, await readText(root, each.file));
+    const { text: body, bodyLine } = readBody(each.file, readText(each.file, options.files));
     component.markdown = { file: each.file, body, bodyLine };
   }
 
@@ -208,17 +271,40 @@ export async function loadOwnComponents(root: string, options: LoadComponentsOpt
       }
     }
   }
-  if (byLanguage.size === 0) return undefined;
-  return new OwnComponents(ownMain, new Map([...byLanguage].filter(([language]) => language !== main)));
+  // With no components, why files weren't read is still kept, for the message about a tag that isn't one.
+  if (byLanguage.size === 0 && unread.files.size === 0 && unread.folders.length === 0) return undefined;
+  return new OwnComponents(ownMain, new Map([...byLanguage].filter(([language]) => language !== main)), unread);
 }
 
-/** Reads a file of the content folder as text, if it is no larger than an included file can be. */
-async function readText(root: string, file: string): Promise<string> {
-  const full = join(root, ...file.split('/'));
-  if ((await stat(full)).size > MAX_INCLUDE_BYTES) {
-    throw new Error(`${file} is larger than ${MAX_INCLUDE_BYTES / (1024 * 1024)} MB, the most a file a page shows can be.`);
+/**
+ * The first folder or file on the way to `file`, a path relative to the content folder, that is a
+ * link, which plainnib doesn't follow. Nothing when there is none, or when the path isn't there.
+ */
+function linkOnTheWay(root: string, file: string): string | undefined {
+  const parts = file.split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    try {
+      if (lstatSync(join(root, ...parts.slice(0, i))).isSymbolicLink()) return parts.slice(0, i).join('/');
+    } catch {
+      return undefined;
+    }
   }
-  return readFile(full, 'utf8');
+  return undefined;
+}
+
+/**
+ * Reads a file of the content folder as text, as the files pages include are: refused when its
+ * real path is outside the folder, or when it is larger than an included file can be.
+ */
+function readText(file: string, files: DataFiles): string {
+  try {
+    return files.readText(file, MAX_INCLUDE_BYTES);
+  } catch (error) {
+    // The message follows the path, as "points to _components/Badge.mdx, which is larger than 1 MB, …".
+    const message = (error as Error).message;
+    const prefix = `points to ${file}, which `;
+    throw new Error(`${file} ${message.startsWith(prefix) ? message.slice(prefix.length) : `can't be read: ${message}`}.`);
+  }
 }
 
 /** A file's text after its frontmatter, and the line of the file where that starts. */
@@ -228,9 +314,9 @@ function readBody(file: string, source: string): { data: Record<string, unknown>
 }
 
 /** Reads a component's file: its frontmatter checked, and its body read once as MDX, so a mistake in it stops the build even where no page uses it. */
-async function readComponent(root: string, found: Found, assets: Set<string>, options: LoadComponentsOptions): Promise<OwnComponent> {
+function readComponent(root: string, found: Found, assets: Set<string>, options: LoadComponentsOptions): OwnComponent {
   const { file, name } = found;
-  const source = await readText(root, file);
+  const source = readText(file, options.files);
   const { data, text: body, bodyLine } = readBody(file, source);
   const lineOf = frontmatterLines(source);
   const at = (path: (string | number)[]) => `${file}${lineAt(lineOf(path))}`;
@@ -294,7 +380,14 @@ async function readComponent(root: string, found: Found, assets: Set<string>, op
       if ('problem' in located) fail([key, i], `"${key}" has "${written}", which ${located.problem}.`);
       const path = (located as { file: string }).file;
       if (!pattern.test(path)) fail([key, i], `"${key}" has "${written}", but it takes ${kind}.`);
-      if (!assets.has(path)) fail([key, i], `"${key}" names ${written}, but there is no such file: ${path}. Write it relative to ${file}.`);
+      if (!assets.has(path)) {
+        // The content folder's files leave out links, so one is named as such rather than missing.
+        const link = linkOnTheWay(root, path);
+        if (link) {
+          fail([key, i], `"${key}" names ${written}, but ${link === path ? `${path} is a link` : `${path} goes through ${link}, a link`}, which plainnib doesn't follow. Put the file itself there, not a link to it.`);
+        }
+        fail([key, i], `"${key}" names ${written}, but there is no such file: ${path}. Write it relative to ${file}.`);
+      }
       if (!files.includes(path)) files.push(path);
     });
     return files;
@@ -333,6 +426,45 @@ export function componentPage(component: OwnComponent, on?: Page, values?: Compo
     bodyLine: component.bodyLine,
     ...(values ? { component: values } : {}),
   };
+}
+
+/** `props.name` wherever a file writes it: in text, as an attribute's value, inside backticks or in `<show when>`. */
+const PROP_NAME = /(?<![\w$.])props\.([A-Za-z_$][\w$]*)/g;
+
+/** The value a file places most, by size and times placed, and where the file first names it. */
+export interface MostPlaced {
+  name: string;
+  size: number;
+  times: number;
+  /** Where in the file's text the first `props.name` is. */
+  index: number;
+}
+
+/**
+ * How much text a file places from a component's values, in bytes: each value's size, each time
+ * the file names it. A component's tag can pass a value on to another component, written several
+ * times inside backticks, so values could otherwise grow many times over with each component they
+ * pass through, from a few lines of the site's files. It is counted as written, whether a `<show>`
+ * hides it or not, and before the values are placed, so it can stop the build before they grow.
+ */
+export function placedText(written: string, values: Props): { bytes: number; most?: MostPlaced } {
+  const counts = new Map<string, { times: number; index: number }>();
+  for (const match of written.matchAll(PROP_NAME)) {
+    const name = match[1] ?? '';
+    if (!Object.hasOwn(values, name)) continue;
+    const count = counts.get(name);
+    if (count) count.times++;
+    else counts.set(name, { times: 1, index: match.index });
+  }
+  let bytes = 0;
+  let most: MostPlaced | undefined;
+  for (const [name, { times, index }] of counts) {
+    const value = values[name];
+    const size = typeof value === 'string' ? Buffer.byteLength(value) : value === undefined || value === null ? 0 : typeof value === 'object' ? JSON.stringify(value).length : String(value).length;
+    bytes += size * times;
+    if (size * times > (most ? most.size * most.times : 0)) most = { name, size, times, index };
+  }
+  return most ? { bytes, most } : { bytes };
 }
 
 export interface FormContext {
