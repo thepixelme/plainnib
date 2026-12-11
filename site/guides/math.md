@@ -24,7 +24,7 @@ The first formula sits in its sentence, and the second is a block of its own. Ea
 Then install Temml in your project:
 
 ```bash
-npm i -D temml
+npm i -D temml@^0.14.1
 ```
 
 plainnib doesn't install Temml itself, so sites without math download nothing for it. Without Temml, or with too old a version, the build stops and says what to run. See [Optional packages](../reference/settings.md#optional-packages).

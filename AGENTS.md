@@ -24,6 +24,7 @@ Source files are TypeScript that Node runs as-is, so there is no build step whil
 - `src/theme`: HTML templates. `assets/` holds the CSS and the browser script.
 - `src/server`: the small HTTP server behind `dev` and `serve`.
 - `src/cli`: the `plainnib` command.
+- `create-plainnib/`: the small package behind `npm create plainnib`, released with plainnib at the same version.
 - `test/`: `node:test` tests and a sample site. `site/`: the project's own docs.
 
 ## Rules
@@ -33,6 +34,7 @@ Source files are TypeScript that Node runs as-is, so there is no build step whil
 - **Dependencies need a maintainer's yes**, and each is added at its newest stable version that day. Prefer a few lines of our own code to a small package.
 - **Browser scripts** in `assets/` are plain JavaScript with JSDoc types, checked by `npm run check`.
 - **`main` takes changes only by pull request.** Work on a branch and open a pull request into `main`; GitHub refuses direct pushes, force-pushes and deleting `main`. Merging into `main` deploys the docs to [www.plainnib.com](https://www.plainnib.com) on Vercel, so merge only what is ready. Other branches never deploy (see `vercel.json`).
+- **Releases follow [docs/RELEASING.md](docs/RELEASING.md).** The maintainer publishes each one to npm by hand; nothing in the repo publishes.
 - **Commit messages start with a type:** `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `perf:` or `chore:`, then a short summary in the present tense, such as `feat: add search to the MCP server`.
 - **Ports:** the dev server starts at 4180 and moves up if that port is taken.
 - **The repo is public.** Commit nothing private: no secrets, no `.env` values, no personal details. Maintainers keep private notes, and anything waiting on a maintainer's decision, in `.private/`, which git ignores.
