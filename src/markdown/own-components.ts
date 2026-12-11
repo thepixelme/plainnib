@@ -130,6 +130,8 @@ export interface LoadComponentsOptions {
   files: DataFiles;
   /** With the `math` setting, components are read with math, as pages are. */
   math?: boolean;
+  /** With versions, the folder of the version whose components to read, such as `versions/1.x`: each version has its own. */
+  folder?: string;
   warn: (message: string) => void;
 }
 
@@ -168,8 +170,10 @@ interface Found {
 export async function loadOwnComponents(root: string, options: LoadComponentsOptions): Promise<OwnComponents | undefined> {
   const { languages, warn } = options;
   const main = languages?.default ?? DEFAULT_LANGUAGE;
-  const folders: { folder: string; language?: string }[] = [{ folder: COMPONENTS_FOLDER }];
-  if (languages?.parser === 'dir') for (const code of languages.all) folders.push({ folder: `${code}/${COMPONENTS_FOLDER}`, language: code });
+  /** A path in the version's folder, or in the content folder. */
+  const inTop = (path: string) => (options.folder ? `${options.folder}/${path}` : path);
+  const folders: { folder: string; language?: string }[] = [{ folder: inTop(COMPONENTS_FOLDER) }];
+  if (languages?.parser === 'dir') for (const code of languages.all) folders.push({ folder: inTop(`${code}/${COMPONENTS_FOLDER}`), language: code });
 
   const found: Found[] = [];
   const unread: Unread = { files: new Map(), folders: [] };
@@ -258,7 +262,7 @@ export async function loadOwnComponents(root: string, options: LoadComponentsOpt
       if (!original) {
         throw new Error(
           `${component.file}: <${component.name}> has no file in the default language, "${main}", which pages in every other language fall back on. ` +
-            `Add ${languages?.fileIn(main, `${COMPONENTS_FOLDER}/${component.name}.mdx`) ?? `${COMPONENTS_FOLDER}/${component.name}.mdx`}.`,
+            `Add ${inTop(languages?.fileIn(main, `${COMPONENTS_FOLDER}/${component.name}.mdx`) ?? `${COMPONENTS_FOLDER}/${component.name}.mdx`)}.`,
         );
       }
       // Pages use a component the same way in every language, so its translations take the same attributes.

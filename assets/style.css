@@ -72,20 +72,29 @@ kbd { padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; bac
 .theme-switch button[aria-pressed="true"] { background: var(--bg-soft); color: var(--fg); }
 .theme-switch svg { width: 15px; height: 15px; }
 :root:not(.js) :is(.menu-btn, .search-btn, .theme-switch) { display: none; }
-/* The language menu: a list of links that opens without JavaScript. On phones it is in the menu. */
-.topbar .language-menu { position: relative; }
-.topbar .language-menu > summary { display: flex; align-items: center; height: 34px; padding: 0 8px; border-radius: 8px; color: var(--muted); font-size: 14px; list-style: none; cursor: pointer; }
-.language-menu > summary::-webkit-details-marker { display: none; }
-.language-menu > summary > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* The language and version menus: lists of links that open without JavaScript. On phones they are in the menu. */
+.topbar :is(.language-menu, .version-menu) { position: relative; }
+.topbar :is(.language-menu, .version-menu) > summary { display: flex; align-items: center; height: 34px; padding: 0 8px; border-radius: 8px; color: var(--muted); font-size: 14px; list-style: none; cursor: pointer; }
+:is(.language-menu, .version-menu) > summary::-webkit-details-marker { display: none; }
+:is(.language-menu, .version-menu) > summary > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .language-menu svg { flex: none; width: 16px; height: 16px; }
-.topbar .language-menu > summary:hover, .topbar .language-menu[open] > summary { background: var(--bg-soft); color: var(--fg); }
-.topbar .language-menu ul { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 160px; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); list-style: none; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
-.topbar .language-menu a { display: block; padding: 6px 10px; border-radius: 6px; color: var(--fg); font-size: 14px; text-decoration: none; white-space: nowrap; }
-.topbar .language-menu a:hover { background: var(--bg-soft); }
-.topbar .language-menu a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 550; }
-@media (max-width: 767.98px) {
-  .topbar .language-menu { display: none; }
+/* The version menu shows the version's name, and a small arrow after it in the header. */
+.topbar .version-menu > summary > span::after { content: ""; width: 5px; height: 5px; margin: 0 2px 3px 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }
+.topbar :is(.language-menu, .version-menu) > summary:hover, .topbar :is(.language-menu, .version-menu)[open] > summary { background: var(--bg-soft); color: var(--fg); }
+.topbar :is(.language-menu, .version-menu) ul { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 160px; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); list-style: none; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+.topbar :is(.language-menu, .version-menu) a { display: block; padding: 6px 10px; border-radius: 6px; color: var(--fg); font-size: 14px; text-decoration: none; white-space: nowrap; }
+.topbar :is(.language-menu, .version-menu) a:hover { background: var(--bg-soft); }
+.topbar :is(.language-menu, .version-menu) a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 550; }
+/* In `flux`, the panel is at the bottom, so the version menu opens upwards too, and on wide screens it isn't in the sidebar. */
+[data-frame="flux"] .topbar .version-menu ul { top: auto; bottom: calc(100% + 12px); }
+@media (min-width: 768px) {
+  [data-frame="flux"] .sidebar .sidebar-versions { display: none; }
 }
+@media (max-width: 767.98px) {
+  .topbar :is(.language-menu, .version-menu) { display: none; }
+}
+/* The notice on a page of a version that isn't released yet, or no longer maintained. */
+.version-notice { margin: 0 0 20px; }
 
 /* Layout: one column on phones, two from 768px, three from 1280px */
 .layout { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 1440px; margin: 0 auto; }

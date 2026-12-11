@@ -27,6 +27,7 @@ export const ENGLISH = {
   'theme.system': 'Same as the system',
   'theme.dark': 'Dark',
   'language.menu': 'Language: {language}',
+  'version.menu': 'Version: {version}',
   'link.newTab': '(opens in a new tab)',
   'github.stars': 'stars',
   // Search.
@@ -46,6 +47,8 @@ export const ENGLISH = {
   'page.edit': 'Edit this page on GitHub',
   'page.lastUpdated': 'Last updated {date}',
   'page.untranslated': "This page hasn't been translated into {language} yet, so it shows the {original} version.",
+  'version.unreleased': "This page is for {version}, which isn't released yet. The current version is {current}.",
+  'version.unmaintained': 'This page is for {version}, which is no longer maintained. The current version is {current}.',
   'pager.label': 'Previous and next pages',
   'pager.previous': 'Previous',
   'pager.next': 'Next',
@@ -120,6 +123,7 @@ export const FEATURE_TEXT = {
   twoslash: ['code.type', 'code.error'],
   graph: ['graph.label', 'graph.list', 'graph.tooLarge', 'graph.skip'],
   headerTabs: ['sections.label'],
+  versions: ['version.menu', 'version.unreleased', 'version.unmaintained'],
 } as const satisfies { [Feature in keyof SiteConfig | 'ts2js' | 'twoslash' | 'graph' | 'headerTabs']?: readonly TextKey[] };
 
 /** An optional feature with strings of its own. */
@@ -128,12 +132,19 @@ export type TextFeature = keyof typeof FEATURE_TEXT;
 /** Which of the optional features with strings of their own are on, as the settings say. */
 export type TextFeatures = { readonly [Feature in TextFeature]?: boolean };
 
-/** The settings that turn features on: the features by name, and `frame`, whose `"tabs": "header"` is `headerTabs`. */
-export type TextSettings = TextFeatures & { readonly frame?: Pick<FrameSetting, 'tabs'> };
+/**
+ * The settings that turn features on: the features by name, `frame`, whose `"tabs": "header"` is
+ * `headerTabs`, and `versions`, on when it lists versions.
+ */
+export type TextSettings = Omit<TextFeatures, 'versions'> & {
+  readonly frame?: Pick<FrameSetting, 'tabs'>;
+  readonly versions?: boolean | readonly unknown[];
+};
 
 /** Which features the settings turn on. */
 function featuresOf(settings: TextSettings): TextFeatures {
-  return { ...settings, headerTabs: settings.headerTabs === true || settings.frame?.tabs === 'header' };
+  const versions = Array.isArray(settings.versions) ? settings.versions.length > 0 : settings.versions === true;
+  return { ...settings, headerTabs: settings.headerTabs === true || settings.frame?.tabs === 'header', versions };
 }
 
 /** The strings of a site's languages. */

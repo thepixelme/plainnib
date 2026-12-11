@@ -31,6 +31,37 @@ export interface LanguageVersion {
   translated: boolean;
 }
 
+/** One entry of the version menu. */
+export interface VersionLink {
+  /** The version's name. */
+  name: string;
+  /** What the menu calls it, in the page's language. */
+  label: string;
+  /**
+   * Where it links: the address of the page in that version, or of that version's home page when
+   * the page isn't there, or for a version hosted elsewhere, its full address.
+   */
+  href: string;
+  /** It goes to the same page in that version, so with JavaScript it keeps the reader's place, the part after `#`. */
+  samePage: boolean;
+}
+
+/** With the `versions` setting, what a page shows of its version. */
+export interface VersionView {
+  /** The name of the page's version, for `data-version`. */
+  name: string;
+  /** What the menu calls it, in the page's language. */
+  label: string;
+  /** The address of the version's home page in the page's language, which the site's title links to. */
+  home: string;
+  /** The version menu: every version, newest first. Empty on the "not found" page, which has none. */
+  menu: VersionLink[];
+  /** The notice at the top of the page, with the default version's label and the address of the page in it, or of its home page. */
+  notice?: { kind: 'unreleased' | 'unmaintained'; label: string; href: string };
+  /** Ask search engines to leave the page out. */
+  noIndex: boolean;
+}
+
 export interface PageView {
   config: SiteConfig;
   urls: SiteUrls;
@@ -75,6 +106,8 @@ export interface PageView {
   text?: Text;
   /** With more than one language, the page in each, the default language first. */
   languages?: LanguageVersion[];
+  /** With the `versions` setting, the page's version, the menu and the notice. */
+  versions?: VersionView;
   /** Stylesheets of the site's own, as paths in the site, linked after plainnib's own, in this order. */
   styles?: string[];
   /** Scripts of the site's own, as paths in the site, loaded as modules after plainnib's own, in this order. */
@@ -103,8 +136,12 @@ function ownPath(page: Page): string {
   return page.untranslated ? page.basePath : page.path;
 }
 
-/** The home page of a page's language: the site's, or with translations, `/vi/` for a Vietnamese page. */
-function homeOf({ config, urls, page }: PageView): string {
+/**
+ * The home page of a page's language: the site's, or with translations, `/vi/` for a Vietnamese
+ * page. With versions, its version's: `/vi/1.x/`.
+ */
+function homeOf({ config, urls, page, versions }: PageView): string {
+  if (versions) return versions.home;
   const language = page?.language;
   return language && config.i18n && language !== config.i18n.defaultLanguage ? urls.pageHref(language) : urls.base;
 }
@@ -150,6 +187,8 @@ export function renderPage(view: PageView): string {
     ...(config.webmcp?.trialTokens ?? []).map((token) => `<meta http-equiv="origin-trial" content="${esc(token)}">`),
     `<title>${esc(docTitle)}</title>`,
     description && `<meta name="description" content="${esc(description)}">`,
+    // With `"noIndex": true` on a version, search engines are asked to leave its pages out.
+    view.versions?.noIndex && '<meta name="robots" content="noindex">',
     config.credit && '<meta name="generator" content="plainnib">',
     page && config.url && `<link rel="canonical" href="${esc(urls.absolutePage(ownPath(page)))}">`,
     ...alternateLinks(view),
@@ -184,13 +223,15 @@ export function renderPage(view: PageView): string {
 
   const tocList = home ? '' : renderToc(view.toc);
   const languageMenu = renderLanguageMenu(view);
+  const versionMenu = renderVersionMenu(view);
   const headerTabs = renderHeaderTabs(view);
   // In `flux`, the sidebar is a popover, opened by the panel's button without a script.
   const flux = frame === 'flux';
   const extras = [
     ...config.links.map((link) => `<li><a href="${esc(urls.link(link.href))}">${esc(link.text)}</a></li>`),
     config.github ? `<li><a href="${esc(config.github.href)}"${starsAttribute(config)}>GitHub</a></li>` : '',
-    // On phones the header's language menu moves into the menu, as the header's links do.
+    // On phones the header's version and language menus move into the menu, as the header's links do.
+    versionMenu ? `<li class="sidebar-versions">${versionMenu}</li>` : '',
     languageMenu ? `<li class="sidebar-languages">${languageMenu}</li>` : '',
   ].join('');
   const editLink = !home && view.editUrl ? `<a class="edit-link" href="${esc(view.editUrl)}">${icons.edit}<span>${esc(t['page.edit'])}</span></a>` : '';
@@ -200,7 +241,7 @@ export function renderPage(view: PageView): string {
   const body = [
     `<a class="skip" href="#content">${esc(t['header.skip'])}</a>`,
     renderBanner(view),
-    renderHeader(view, languageMenu, headerTabs),
+    renderHeader(view, versionMenu + languageMenu, headerTabs),
     `<div class="layout${home ? ' home' : ''}">`,
     `<aside class="sidebar" id="sidebar"${flux ? ' popover' : ''}><nav aria-label="${esc(t['sidebar.label'])}">${sidebar}`,
     extras ? `<ul class="sidebar-extra">${extras}</ul>` : '',
@@ -208,6 +249,7 @@ export function renderPage(view: PageView): string {
     flux ? '' : '<div class="backdrop" data-menu-close></div>',
     '<main id="content" class="content">',
     '<article>',
+    renderVersionNotice(view),
     heading,
     // In `spacious`, this is the only table of contents, a box at the top of the page, open to start with.
     tocList ? `<details class="toc-inline"${frame === 'spacious' ? ' open' : ''}><summary>${esc(t['toc.title'])}</summary>${tocList}</details>` : '',
@@ -229,7 +271,7 @@ export function renderPage(view: PageView): string {
     '<!doctype html>',
     // `data-search-server` has the browser ask the search endpoint, and tells `serve` to answer it.
     // `data-webmcp` has app.js load the tools for the agent in the browser, where the browser has WebMCP.
-    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${config.search.server ? ' data-search-server' : ''}${config.webmcp ? ' data-webmcp' : ''}${frameAttributes(frame, headerTabs)}>`,
+    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${config.search.server ? ' data-search-server' : ''}${config.webmcp ? ' data-webmcp' : ''}${frameAttributes(frame, headerTabs)}${view.versions ? ` data-version="${esc(view.versions.name)}"` : ''}>`,
     `<head>\n${head.filter(Boolean).join('\n')}\n</head>`,
     `<body>\n${body.filter(Boolean).join('\n')}\n</body>`,
     '</html>',
@@ -306,6 +348,45 @@ function renderLanguageMenu(view: PageView): string {
     `<ul>${links.join('')}</ul>`,
     '</details>',
   ].join('');
+}
+
+/**
+ * The version menu, with the `versions` setting: plain links to this page in each version, or to
+ * that version's home page where the page isn't, in a `<details>` that opens without JavaScript.
+ * The current version is marked. A link to the same page is marked too, so the browser script can
+ * add the reader's place, the part after `#`.
+ */
+function renderVersionMenu(view: PageView): string {
+  const { page, versions } = view;
+  if (!page || !versions || versions.menu.length < 2) return '';
+  const t = view.text ?? ENGLISH;
+  const links = versions.menu.map((version) => {
+    const here = version.name === versions.name ? ' aria-current="page"' : '';
+    const same = version.samePage && !here ? ' data-same-page' : '';
+    return `<li><a href="${esc(version.href)}"${same}${here}>${esc(version.label)}</a></li>`;
+  });
+  return [
+    '<details class="version-menu">',
+    `<summary aria-label="${esc(fill(t['version.menu'], { version: versions.label }))}"><span>${esc(versions.label)}</span></summary>`,
+    `<ul>${links.join('')}</ul>`,
+    '</details>',
+  ].join('');
+}
+
+/**
+ * The notice at the top of a page in a version other than the default, in the page's language:
+ * that it isn't released yet, or no longer maintained, with a link to the default version.
+ */
+function renderVersionNotice(view: PageView): string {
+  const notice = view.versions?.notice;
+  if (!view.page || !view.versions || !notice) return '';
+  const t = view.text ?? ENGLISH;
+  const words = fillHtml(t[notice.kind === 'unreleased' ? 'version.unreleased' : 'version.unmaintained'], {
+    version: esc(view.versions.label),
+    current: `<a href="${esc(notice.href)}">${esc(notice.label)}</a>`,
+  });
+  const kind = notice.kind === 'unreleased' ? 'callout-info' : 'callout-warn';
+  return `<div class="callout ${kind} version-notice" role="note"><span class="callout-icon">${notice.kind === 'unreleased' ? icons.info : icons.warn}</span><div class="callout-content"><p>${words}</p></div></div>`;
 }
 
 function assetHref(value: string, urls: SiteUrls): string {

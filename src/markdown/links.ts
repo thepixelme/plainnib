@@ -25,6 +25,13 @@ export interface LinkTargets {
    * which page it means: it follows "links to <file>, ".
    */
   variant?: (page: Page, fragment: string | undefined) => { page: Page; note?: string };
+  /**
+   * With versions, the top of the version the links are written in, which links starting with `/`
+   * are read from, so a copied version keeps working as it was: its folder, for files, and its
+   * addresses, for pages. A link that `outside` says goes elsewhere, such as to another version's
+   * pages, is read from the site's top.
+   */
+  top?: { folder: string; address: (path: string) => string; outside: (path: string) => boolean };
   urls: SiteUrls;
 }
 
@@ -107,21 +114,26 @@ export function resolveLink(url: string, fromFile: string, targets: LinkTargets)
     };
   };
 
+  // In a version, a link starting with `/` names a file in the version's folder, or an address in the version.
+  const top = path.startsWith('/') && targets.top && !targets.top.outside(target) ? targets.top : undefined;
+  const file = top?.folder ? (target ? `${top.folder}/${target}` : top.folder) : target;
+  const address = top ? top.address(target) : target;
+
   if (/\.mdx?$/i.test(target)) {
-    const page = targets.byFile.get(target);
+    const page = targets.byFile.get(file);
     if (!page) {
       return { html: url, markdown: url, broken: `links to ${path}, but there is no such page (or it is a draft)` };
     }
     return toPage(page, true);
   }
-  if (targets.assets.has(target)) {
-    const served = targets.assetPaths?.get(target) ?? target;
-    return { html: urls.href(served) + suffix, markdown: urls.absolute(served) + suffix, file: target };
+  if (targets.assets.has(file)) {
+    const served = targets.assetPaths?.get(file) ?? file;
+    return { html: urls.href(served) + suffix, markdown: urls.absolute(served) + suffix, file };
   }
-  const page = targets.byPath.get(target);
+  const page = targets.byPath.get(address);
   if (page) return toPage(page, false);
-  const href = urls.href(target) + (trailingSlash && target !== '' ? '/' : '');
-  const result: ResolvedLink = { html: href + suffix, markdown: urls.absolute(target) + suffix };
+  const href = urls.href(address) + (trailingSlash && address !== '' ? '/' : '');
+  const result: ResolvedLink = { html: href + suffix, markdown: urls.absolute(address) + suffix };
   if (!path.startsWith('/')) result.broken = `links to ${path}, but there is no such file`;
   return result;
 }

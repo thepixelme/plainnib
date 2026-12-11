@@ -345,11 +345,27 @@ test("a feature's own strings are asked of each language only when the feature i
     twoslash: ['code.type', 'code.error'],
     graph: ['graph.label', 'graph.list', 'graph.tooLarge', 'graph.skip'],
     headerTabs: ['sections.label'],
+    versions: ['version.menu', 'version.unreleased', 'version.unmaintained'],
   });
-  assert.deepEqual(wantedKeys({ mermaid: true, ts2js: true, twoslash: true, graph: true, headerTabs: true }), Object.keys(ENGLISH));
+  assert.deepEqual(wantedKeys({ mermaid: true, ts2js: true, twoslash: true, graph: true, headerTabs: true, versions: true }), Object.keys(ENGLISH));
   assert.deepEqual(
     wantedKeys({ mermaid: false, ts2js: true }),
-    Object.keys(ENGLISH).filter((key) => !['diagram.failed', 'code.type', 'code.error', 'graph.label', 'graph.list', 'graph.tooLarge', 'graph.skip', 'sections.label'].includes(key)),
+    Object.keys(ENGLISH).filter(
+      (key) =>
+        ![
+          'diagram.failed',
+          'code.type',
+          'code.error',
+          'graph.label',
+          'graph.list',
+          'graph.tooLarge',
+          'graph.skip',
+          'sections.label',
+          'version.menu',
+          'version.unreleased',
+          'version.unmaintained',
+        ].includes(key),
+    ),
   );
   // A site translated before diagrams came, that doesn't use them, still builds with --strict.
   const { 'diagram.failed': note, ...vi } = fixtureText.vi as Record<string, string>;

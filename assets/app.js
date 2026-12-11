@@ -94,12 +94,24 @@ function t(key, values = {}) {
 }
 
 /**
- * The language menu is a `<details>`, which works without this script. With it, the menu also
- * closes on a click elsewhere, and on Escape, which gives the focus back to the menu.
+ * The language and version menus are each a `<details>`, which works without this script. With it,
+ * a menu also closes on a click elsewhere, and on Escape, which gives the focus back to the menu.
+ * The version menu's links to the same page keep the reader's place on it, the part after `#`.
  */
 function setupLanguageMenu() {
-  const menus = /** @type {HTMLDetailsElement[]} */ ([...document.querySelectorAll('details.language-menu')]);
+  const menus = /** @type {HTMLDetailsElement[]} */ ([...document.querySelectorAll('details.language-menu, details.version-menu')]);
   if (menus.length === 0) return;
+  const samePage = /** @type {HTMLAnchorElement[]} */ ([...document.querySelectorAll('details.version-menu a[data-same-page]')]);
+  const keepPlace = () => {
+    for (const link of samePage) {
+      const path = (link.getAttribute('href') ?? '').replace(/#.*$/, '');
+      link.setAttribute('href', path + location.hash);
+    }
+  };
+  if (samePage.length > 0) {
+    keepPlace();
+    addEventListener('hashchange', keepPlace);
+  }
   document.addEventListener('click', (event) => {
     for (const menu of menus) {
       if (menu.open && !(event.target instanceof Node && menu.contains(event.target))) menu.open = false;
