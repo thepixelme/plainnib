@@ -299,7 +299,7 @@
       {
         "kind": "OBJECT",
         "name": "Author",
-        "description": "Someone who wrote books in the catalogue.\n\n<script>alert(\"bio\")</script>\n\nSee [their page](javascript:alert(1)), or [the catalogue](https://example.com/catalogue).",
+        "description": "Someone who wrote books in the catalogue.\n\nSee [their page](javascript:alert(1)), or [the catalogue](https://example.com/catalogue).",
         "specifiedByURL": null,
         "isOneOf": null,
         "fields": [

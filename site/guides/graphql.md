@@ -141,7 +141,7 @@ The server must allow requests from your docs site's address (this is called COR
 
 ## Text from the schema
 
-Text from the schema is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, and only links to web pages, to pages of the site and to `#` anchors are kept.
+Text from the schema is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, and only links to web pages, to pages of the site and to `#` anchors are kept. A schema with HTML in its descriptions gets one warning, naming the first line it is on and how many descriptions have it, so `--strict` catches it.
 
 Parts of an introspection result that can't be read, such as a field without a type or a type the file doesn't define, are warnings naming the file, and the line where it can say, so `--strict` catches them. The rest of the pages are still made. A type, field, argument or enum value listed twice is a warning too, and only the first is read.
 

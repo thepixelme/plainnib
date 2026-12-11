@@ -33,8 +33,6 @@ type Book implements Node {
 """
 Someone who wrote books in the catalogue.
 
-<script>alert("bio")</script>
-
 See [their page](javascript:alert(1)), or [the catalogue](https://example.com/catalogue).
 """
 type Author implements Node {

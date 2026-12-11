@@ -100,7 +100,7 @@ const requestOf = (copy: string) => /\*\*Request\*\*\n\n```graphql\n([^]*?)\n```
 // ---- The pages -------------------------------------------------------------------------------------------
 
 test('an introspection result makes a page per operation and per type, in folders of their own, with no warnings', () => {
-  assert.deepEqual(fixture.warnings, ['api/schema.json:302: a description has HTML in it, which pages show as text. Write Markdown instead.']);
+  assert.deepEqual(fixture.warnings, []);
   const paths = fixture.pages.map((page) => page.path).filter((path) => path.startsWith('reference/graphql'));
   assert.deepEqual(paths, [
     'reference/graphql',
@@ -251,11 +251,19 @@ test('without type pages, type names are plain text, and only the operations get
   assert.doesNotMatch(text(site, 'gql.md'), /## Types|Endpoint/);
 });
 
-test('descriptions are untrusted Markdown: HTML in them is shown as text, and unsafe links are dropped', () => {
-  const html = prose(fixture, 'reference/graphql/types/author/index.html');
+test('descriptions are untrusted Markdown: HTML in them is shown as text, with one warning for the file, and unsafe links are dropped', async () => {
+  // The fixture keeps its descriptions plain, so it builds with --strict; here the Author's has a script in it.
+  const plain = 'Someone who wrote books in the catalogue.\\n\\n';
+  const schema = await readFile(SCHEMA, 'utf8');
+  assert.ok(schema.includes(plain));
+  const site = await build({ 'api/schema.json': schema.replace(plain, `${plain}<script>alert(\\"bio\\")</script>\\n\\n`) });
+  assert.deepEqual(site.warnings, ['api/schema.json:302: a description has HTML in it, which pages show as text. Write Markdown instead.']);
+  const html = prose(site, 'reference/graphql/types/author/index.html');
   assert.match(html, /<p>&#x3C;script>alert\("bio"\)&#x3C;\/script><\/p>\n<p>See their page, or <a href="https:\/\/example\.com\/catalogue">the catalogue<\/a>\.<\/p>/);
   assert.doesNotMatch(html, /<script>|javascript:/);
-  assert.match(text(fixture, 'reference/graphql/types/author.md'), /\\<script>alert\("bio"\)\\<\/script>\n\nSee their page, or \[the catalogue\]\(https:\/\/example\.com\/catalogue\)\./);
+  assert.match(text(site, 'reference/graphql/types/author.md'), /\\<script>alert\("bio"\)\\<\/script>\n\nSee their page, or \[the catalogue\]\(https:\/\/example\.com\/catalogue\)\./);
+  // In the fixture, the unsafe link is dropped all the same.
+  assert.doesNotMatch(prose(fixture, 'reference/graphql/types/author/index.html'), /javascript:/);
   // A description that isn't one plain line isn't the lead.
   assert.match(text(fixture, 'reference/graphql/types/author.md'), /^# Author\n\n`type Author implements Node`\n\nSomeone who wrote books/);
 });
@@ -263,7 +271,7 @@ test('descriptions are untrusted Markdown: HTML in them is shown as text, and un
 test('an introspection result may be the whole answer of a server, with "data" around it', async () => {
   const schema = JSON.parse(await readFile(SCHEMA, 'utf8')) as unknown;
   const site = await build({ 'api/schema.json': json({ data: schema }) });
-  assert.deepEqual(site.warnings, ['api/schema.json:303: a description has HTML in it, which pages show as text. Write Markdown instead.']);
+  assert.deepEqual(site.warnings, []);
   for (const path of ['reference/graphql/queries/book.md', 'reference/graphql/types/book.md', 'reference/graphql.md']) assert.equal(text(site, path), text(fixture, path));
 });
 
@@ -577,7 +585,7 @@ test("plainnib version copies the entry's file, and each version's pages show it
   const current = join(dir, 'api', 'schema.json');
   await writeFile(current, (await readFile(current, 'utf8')).replace('"A book by its ID."', '"A book, found by its ID."'));
   const site = await buildSite(dir, { renderer });
-  assert.deepEqual(site.warnings, ['api/schema.json:302: a description has HTML in it, which pages show as text. Write Markdown instead.', 'versions/1.0/api/schema.json:302: a description has HTML in it, which pages show as text. Write Markdown instead.']);
+  assert.deepEqual(site.warnings, []);
   assert.deepEqual(
     site.pages.filter((page) => page.path.endsWith('queries/book')).map((page) => `${page.version} ${page.path}`),
     ['2.0 reference/graphql/queries/book', '1.0 1.0/reference/graphql/queries/book'],
