@@ -73,14 +73,14 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
     },
   };
   const base = () => build?.urls.base ?? '/';
-  // With `"search": {"server": true}`, the search endpoint answers from the latest build that worked.
+  // With `"search": {"server": true}`, the search endpoint answers from the latest build that worked: with `onlyVersion`, from that version's pages.
   let searched: { build: SiteBuild; source: DocsSource } | undefined;
   const search = createDocsSearchHandler({
     site: {
       label: root,
       async load() {
         if (!build) throw new Error("The site hasn't built yet.");
-        if (searched?.build !== build) searched = { build, source: buildSource(build) };
+        if (searched?.build !== build) searched = { build, source: buildSource(build, options.onlyVersion) };
         return searched.source.load();
       },
     },

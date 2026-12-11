@@ -198,6 +198,22 @@ export interface VersionSetting {
 export const VERSIONS_FOLDER = 'versions';
 
 /**
+ * The files the build writes at the top of a site, whatever its pages: the home page and its
+ * Markdown copy, the "not found" page, the llms files, the feed of a changelog home page, and the
+ * file that has GitHub Pages serve folders starting with `_`. The build writes them by these
+ * names, and a version can't have one, since its pages' folder would be where the file is.
+ */
+export const TOP_FILES = {
+  home: 'index.html',
+  homeMarkdown: 'index.md',
+  notFound: '404.html',
+  llms: 'llms.txt',
+  llmsFull: 'llms-full.txt',
+  feed: 'rss.xml',
+  noJekyll: '.nojekyll',
+} as const;
+
+/**
  * A language code, which becomes part of page addresses: a language in 2 or 3 small letters, then
  * optionally a script in 4 letters and a region in 2 capitals or 3 digits: `vi`, `pt-BR`, `zh-Hans`, `zh-Hant-TW`.
  */
@@ -749,13 +765,16 @@ const VERSIONS_EXAMPLE = '[{"name": "2.0"}, {"name": "1.x"}]';
 
 /**
  * Why a name can't be a version's, or `undefined` when it can. Names start their pages' addresses,
- * so they follow the `slug` rules, and can't be `_plainnib` or a language's code. `plainnib version`
- * checks the name it is given with this too.
+ * so they follow the `slug` rules, and can't be `_plainnib`, the name of a file the build writes at
+ * the top of the site, or a language's code. Names are compared without capitals, as a Mac or
+ * Windows disk compares them. `plainnib version` checks the name it is given with this too.
  */
 export function versionNameProblem(name: string, i18n: I18nSetting | undefined): string | undefined {
   const problem = addressPartProblem(name);
   if (problem) return `${problem}. A version's name starts its pages' addresses, so use letters, digits, "-", "_" and ".", such as "1.x"`;
   if (name.toLowerCase() === '_plainnib') return `can't be "${name}": its pages' addresses would start with /${name}/, where plainnib keeps its own files. Choose another name`;
+  const file = Object.values(TOP_FILES).find((each) => each.toLowerCase() === name.toLowerCase());
+  if (file !== undefined) return `can't be "${name}": its pages would be in a folder /${name}/, where the build writes the file /${file}. Choose another name`;
   const code = i18n?.languages.find((each) => each.toLowerCase() === name.toLowerCase());
   if (code !== undefined) {
     return `is "${name}", the code of a language in "i18n.languages", so its pages' addresses, /${name}/…, would be those of the "${code}" pages. Choose another name`;
@@ -968,7 +987,7 @@ export function siteUrls(config: SiteConfig): SiteUrls {
     pageHref,
     absolute: (sitePath) => origin + href(sitePath),
     absolutePage: (pagePath) => origin + pageHref(pagePath),
-    markdownPath: (pagePath) => (pagePath === '' ? 'index.md' : `${pagePath}.md`),
+    markdownPath: (pagePath) => (pagePath === '' ? TOP_FILES.homeMarkdown : `${pagePath}.md`),
     link: (value) => {
       if (!value.startsWith('/') || value.startsWith('//')) return value;
       const split = /^([^?#]*)(.*)$/.exec(value.replace(/^\/+/, ''));

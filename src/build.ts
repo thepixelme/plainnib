@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SiteWriter } from './build/writer.ts';
-import { CONFIG_FILE, loadConfig, siteUrls, VERSIONS_FOLDER, type NavLink, type OpenApiSetting, type SiteConfig, type SiteUrls, type VersionSetting } from './config.ts';
+import { CONFIG_FILE, loadConfig, siteUrls, TOP_FILES, VERSIONS_FOLDER, type NavLink, type OpenApiSetting, type SiteConfig, type SiteUrls, type VersionSetting } from './config.ts';
 import { readFrontmatterSchema } from './content/frontmatter.ts';
 import { addUntranslatedPages, Languages } from './content/i18n.ts';
 import { DEFAULT_LANGUAGE, loadContent, servedPath, slashed, sourceOf, type Content, type Page } from './content/load.ts';
@@ -228,6 +228,14 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     addApiPages(part, versions ? openApiIn(config.openapi, versions, part) : config.openapi, apis);
     // Then each page not yet translated into a language is shown there as it is, so every language has every page.
     addUntranslatedPages(part);
+  }
+  // A version without pages has no home page for the version menu's link to it to go to.
+  for (const part of versions ? parts : []) {
+    if (part.pages.length > 0) continue;
+    const place = part.version as VersionPlace;
+    const where = place.folder ? `${place.folder}/, the folder of the version "${place.name}", has` : `The current docs, the version "${place.name}", have`;
+    const fix = place.folder ? 'Copy the docs of that version there' : 'Write its pages in the content folder';
+    warnings.push(`${where} no pages, so the version menu's link to it goes to a page that isn't there. ${fix}, or take it out of "versions" in ${CONFIG_FILE}.`);
   }
   /** The default version's content, the only one without versions. */
   const main = parts[0] as Content;
@@ -823,7 +831,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
 
   // One "not found" page, in the default language.
   const notFoundText = textIn(codes[0] ?? DEFAULT_LANGUAGE);
-  generated('404.html', {
+  generated(TOP_FILES.notFound, {
     data: renderPage({
       config: shown,
       urls,
@@ -837,7 +845,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
       scripts: siteScripts,
     }),
   });
-  generated('.nojekyll', { data: '' });
+  generated(TOP_FILES.noJekyll, { data: '' });
   generated('_plainnib/style.css', { source: join(ASSETS_DIR, 'style.css') });
   generated('_plainnib/app.js', { source: join(ASSETS_DIR, 'app.js') });
   // The stylesheet of the layout named in `frame`, which every page links (see src/theme/page.ts). The default, `docs`, has none.
@@ -1000,8 +1008,10 @@ function openApiIn(settings: OpenApiSetting[], versions: Versions, content: Cont
 /**
  * Notes for the folders in `versions/` that no entry of the `versions` setting names: they are
  * copies of the docs' versions, read only as the versions the setting lists, and never as pages.
+ * Without the setting, `versions/` is a folder of pages like any other.
  */
 async function unlistedVersions(root: string, versions: Versions | undefined): Promise<string[]> {
+  if (!versions) return [];
   let names: string[];
   try {
     const entries = await readdir(join(root, VERSIONS_FOLDER), { withFileTypes: true });
@@ -1009,7 +1019,7 @@ async function unlistedVersions(root: string, versions: Versions | undefined): P
   } catch {
     return [];
   }
-  const listed = new Set(versions?.local.map((version) => version.name));
+  const listed = new Set(versions.local.map((version) => version.name));
   const unlisted = names.filter((name) => !listed.has(name));
   if (unlisted.length === 0) return [];
   const folders = listOf(unlisted.map((name) => `${VERSIONS_FOLDER}/${name}/`), 'en');
@@ -1052,13 +1062,14 @@ function versionLinks(folder: TreeFolder, versions: Versions, content: Content):
 }
 
 function htmlPath(page: Page): string {
-  return page.path === '' ? 'index.html' : `${page.path}/index.html`;
+  return page.path === '' ? TOP_FILES.home : `${page.path}/${TOP_FILES.home}`;
 }
 
 /**
  * Writes a build to a folder, replacing what was there. To avoid deleting the wrong thing,
  * it only replaces a folder that is empty or holds an earlier plainnib build. The files are
- * written beside it first, so a write that fails leaves the folder as it was.
+ * written beside it first, or inside it when nothing can be made beside it, so a write that fails
+ * leaves the folder as it was (see `SiteWriter`).
  */
 export async function writeSite(build: SiteBuild, outDir: string): Promise<void> {
   const writer = await SiteWriter.open(outDir, build.root);

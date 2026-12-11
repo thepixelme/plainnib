@@ -216,3 +216,80 @@ test('an empty output folder is kept and filled, and an earlier build is replace
   assert.equal(existsSync(join(out, 'guides')), false, 'nothing is left of the earlier build');
   assert.deepEqual(await readdir(parent), ['out']);
 });
+
+// A folder its owner can't write to stops nobody who is root, and Windows has no such permissions.
+const cantLockFolders = process.platform === 'win32' || process.getuid?.() === 0;
+
+test('when the output folder\'s own folder can\'t be written to, the site is built inside the output folder, with a note', { skip: cantLockFolders }, async () => {
+  const dir = await site({ 'index.md': '# Home\n\nFirst.\n', 'guides/setup.md': '# Setup\n' });
+  // As /var/www/html, the reader's own, in /var/www, which only its administrator can write to.
+  const parent = await mkdtemp(join(scratch, 'www-'));
+  const out = join(parent, 'html');
+  await mkdir(out);
+  await chmod(parent, 0o555);
+  try {
+    const first = await run(['build', dir, '--out', out]);
+    assert.equal(first.code, 0, first.stderr);
+    assert.match(first.stdout, new RegExp(`note: ${parent} can't be written to, so the site is built in a hidden folder inside ${out}, then moved into its place\\. A build that fails leaves ${out} as it was, but one stopped while the files are moved leaves it partly written\\.`));
+    assert.match(await readFile(join(out, 'index.html'), 'utf8'), /First\./);
+    assert.deepEqual(await leftovers(out), ['.nojekyll'], 'no hidden folder is left inside it');
+
+    // An earlier build is replaced, and nothing of it is left.
+    await writeFile(join(dir, 'index.md'), '# Home\n\nSecond.\n');
+    await rm(join(dir, 'guides'), { recursive: true });
+    assert.equal((await run(['build', dir, '--out', out])).code, 0);
+    assert.match(await readFile(join(out, 'index.html'), 'utf8'), /Second\./);
+    assert.equal(existsSync(join(out, 'guides')), false);
+    const before = await filesIn(out);
+
+    // A build that fails, or a warning with --strict, leaves it as it was.
+    await writeFile(join(dir, 'zz.mdx'), '# Last\n\n<Nope />\n');
+    assert.equal((await run(['build', dir, '--out', out])).code, 1);
+    await writeFile(join(dir, 'zz.mdx'), '# Last\n\n[Gone](gone.md)\n');
+    const strict = await run(['build', dir, '--out', out, '--strict']);
+    assert.equal(strict.code, 1);
+    assert.match(strict.stderr, /error: 1 warning with --strict, so nothing was written\./);
+    assert.deepEqual(await filesIn(out), before);
+    assert.match(await readFile(join(out, 'index.html'), 'utf8'), /Second\./);
+    assert.deepEqual(await leftovers(out), ['.nojekyll']);
+
+    // A folder of other files is still refused, and an output folder that isn't there can't be made.
+    await writeFile(join(out, 'notes.txt'), 'keep me');
+    await rm(join(out, '_plainnib'), { recursive: true });
+    const refused = await run(['build', dir, '--out', out]);
+    assert.match(refused.stderr, /html already has files that plainnib didn't make\. Empty it or pick another output folder\./);
+    assert.ok(existsSync(join(out, 'notes.txt')));
+    const missing = await run(['build', dir, '--out', join(parent, 'site')]);
+    assert.equal(missing.code, 1);
+    assert.match(missing.stderr, new RegExp(`error: The output folder ${join(parent, 'site')} can't be made, since ${parent} can't be written to\\. Make it first, or pick another output folder\\.`));
+    assert.deepEqual(await readdir(parent), ['html']);
+  } finally {
+    await chmod(parent, 0o755);
+  }
+});
+
+test('a file and a folder of the site at the same path stop the build with a message naming both', async () => {
+  const parent = await mkdtemp(join(scratch, 'parent-'));
+  const clash = async (paths: string[]) => {
+    const writer = await SiteWriter.open(join(parent, 'out'), mixed);
+    try {
+      for (const path of paths) writer.add(path, { data: 'x' });
+    } finally {
+      await writer.discard();
+    }
+  };
+  const rename = 'Rename what makes one of them: a page, a file of the content folder, or a version.';
+  // A version named like a page's Markdown copy, `guide.md`: the copy is written first, or the version's pages are.
+  await assert.rejects(clash(['guide.md', 'guide.md/index.html']), {
+    message: `The site would have both a file guide.md and a folder guide.md/, which holds guide.md/index.html, so it can't be written to ${join(parent, 'out')}. ${rename}`,
+  });
+  await assert.rejects(clash(['guide.md/old/index.html', 'guide.md']), { message: new RegExp(`^The site would have both a file guide\\.md and a folder guide\\.md/, which holds guide\\.md/old/index\\.html, so`) });
+  await assert.rejects(clash(['a/b', 'a/b/c/d.html']), { message: new RegExp(`^The site would have both a file a/b and a folder a/b/, which holds a/b/c/d\\.html, so`) });
+  // A file made at the end, such as a preview picture, is checked the same way.
+  const writer = await SiteWriter.open(join(parent, 'out'), mixed);
+  writer.add('og/index.png/x.html', { data: 'x' });
+  writer.add('og/index.png', { make: async () => new Uint8Array([1]) });
+  await assert.rejects(writer.commit(), { message: /^The site would have both a file og\/index\.png and a folder og\/index\.png\/, which holds og\/index\.png\/x\.html, so/ });
+  await writer.discard();
+  assert.deepEqual(await readdir(parent), []);
+});

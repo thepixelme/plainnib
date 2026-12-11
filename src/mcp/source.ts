@@ -75,15 +75,23 @@ function languageSearches(site: PagesFile, search: SearchIndex, read: (path: str
   };
 }
 
-/** A build that is already in memory, as `plainnib mcp <content folder>` makes. */
-export function buildSource(build: SiteBuild): DocsSource {
+/**
+ * A build that is already in memory, as `plainnib mcp <content folder>` makes. With `onlyVersion`,
+ * a build of that version alone, as `dev --only-version` makes: the docs are read as if it were the
+ * only version built with them, so it is the one searched without a version, and asking for another
+ * is asking for one there isn't. The versions on sites of their own stay listed.
+ */
+export function buildSource(build: SiteBuild, onlyVersion?: string): DocsSource {
   const text = (path: string) => {
     const data = build.files.get(path)?.data;
     if (data === undefined) throw new Error(`The build has no ${path}.`);
     return typeof data === 'string' ? data : Buffer.from(data).toString('utf8');
   };
-  const site = checkPages(JSON.parse(text(PAGES)), PAGES);
-  const search = loadSearchFile(JSON.parse(text(SEARCH)) as SearchFile);
+  const listed = checkPages(JSON.parse(text(PAGES)), PAGES);
+  const site = onlyVersion === undefined || !listed.versions ? listed : { ...listed, versions: listed.versions.filter((version) => version.url !== undefined || version.name === onlyVersion) };
+  // The default version's search index, in the default language: with one version built, that version's, which has its own unless it is the default.
+  const only = onlyVersion === undefined ? undefined : site.versions?.find((version) => version.name === onlyVersion);
+  const search = loadSearchFile(JSON.parse(text(only && !only.default ? searchFilePath(undefined, only.name) : SEARCH)) as SearchFile);
   const docs: LoadedDocs = {
     site,
     search,

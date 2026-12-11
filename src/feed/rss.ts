@@ -1,4 +1,4 @@
-import type { SiteConfig, SiteUrls } from '../config.ts';
+import { TOP_FILES, type SiteConfig, type SiteUrls } from '../config.ts';
 import type { Page } from '../content/load.ts';
 import type { ChangelogEntry } from '../markdown/changelog.ts';
 import { decodeReferences } from '../markdown/links.ts';
@@ -14,7 +14,7 @@ export const FEED_LENGTH = 50;
 
 /** Where a changelog page's feed goes: beside the page, such as `changelog/rss.xml`, or `rss.xml` for the home page. */
 export function feedPath(pagePath: string): string {
-  return pagePath === '' ? 'rss.xml' : `${pagePath}/rss.xml`;
+  return pagePath === '' ? TOP_FILES.feed : `${pagePath}/${TOP_FILES.feed}`;
 }
 
 export interface FeedInput {
