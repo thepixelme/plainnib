@@ -1,0 +1,7 @@
+{
+  "title": "Lending library",
+  "url": "https://docs.example.com/",
+  "graphql": [
+    { "file": "api/schema.graphql", "folder": "reference/graphql", "examples": "api/examples.graphql", "types": true, "tryIt": "http://localhost:4181/graphql" }
+  ]
+}

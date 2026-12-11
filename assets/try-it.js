@@ -1,7 +1,9 @@
 // @ts-check
 // plainnib "Try it" panels. Each API operation carries what its panel needs as JSON; this
 // script turns it into a form that sends the request from the reader's browser straight to the
-// API and shows the answer. It loads only on pages that have a panel.
+// API and shows the answer. An OpenAPI operation's panel fills in its parameters, sign-in and
+// body; a GraphQL operation's sends a query and its variables as JSON in a POST. It loads only on
+// pages that have a panel.
 //
 // Safety:
 // - Sign-in values live only in this page's memory. They are never stored, never put in the
@@ -33,6 +35,12 @@
  */
 
 /**
+ * What the page writes for a GraphQL operation: the same shape as `GraphQlTryIt` in src/graphql/view.ts.
+ * `variables` is JSON text, `''` when the query has none.
+ * @typedef {{ kind: 'graphql', url: string, query: string, variables: string }} TryItGraphQl
+ */
+
+/**
  * What the reader filled in.
  * @typedef {object} TryItValues
  * @property {number} [server] Which of the operation's servers, by its index. -1, or no servers, means `address`.
@@ -42,6 +50,9 @@
  * @property {number} [signIn] Which way to sign in, by its index in `security`.
  * @property {Record<string, Credentials>} [credentials] Sign-in values, by scheme name.
  * @property {BodyValue} [body]
+ * @property {string} [query] A GraphQL query, as typed.
+ * @property {string} [queryVariables] Its variables, as JSON text.
+ * @property {{ name: string, value: string }[]} [headers] Headers sent with a GraphQL query, as typed.
  *
  * @typedef {{ token?: string, key?: string, username?: string, password?: string }} Credentials
  * @typedef {{ name: string, value: string | Blob | (string | Blob)[] }} BodyField
@@ -260,6 +271,50 @@ export function buildRequest(op, values = {}) {
   const init = { method, headers, mode: 'cors', credentials: 'omit', redirect: 'manual', cache: 'no-store' };
   if (body !== undefined) init.body = body;
   return { url: target.href, display, init };
+}
+
+/**
+ * Builds the POST a GraphQL panel sends, or says why it can't be sent: the query and its variables
+ * as JSON, to the operation's address or one typed in, with the headers filled in. A header with
+ * no value isn't sent. Header values go only into the request's headers.
+ * @param {TryItGraphQl} op
+ * @param {TryItValues} [values]
+ * @returns {BuiltRequest | Problem}
+ */
+export function buildGraphQlRequest(op, values = {}) {
+  const checked = checkServer((values.server ?? 0) >= 0 ? op.url : (values.address ?? ''));
+  if ('problem' in checked) return checked;
+  const query = values.query ?? op.query;
+  if (query.trim() === '') return { problem: 'Write a query to send.' };
+  const typed = (values.queryVariables ?? op.variables).trim();
+  /** @type {Record<string, unknown> | undefined} */
+  let variables;
+  if (typed !== '') {
+    /** @type {unknown} */
+    let read;
+    try {
+      read = JSON.parse(typed);
+    } catch (error) {
+      return { problem: `The variables aren't valid JSON: ${error instanceof Error ? error.message : 'they could not be read'}.` };
+    }
+    if (!isRecord(read)) return { problem: 'Write the variables as a JSON object, such as {"id": "1"}.' };
+    variables = read;
+  }
+  const headers = new Headers();
+  for (const header of values.headers ?? []) {
+    const key = header.name.trim();
+    if (key === '' || header.value.trim() === '') continue;
+    const problem = addHeader(headers, key, header.value.trim(), `The value for “${key}”`);
+    if (problem) return problem;
+  }
+  headers.set('Content-Type', 'application/json');
+  if (!headers.has('Accept')) headers.set('Accept', 'application/graphql-response+json, application/json');
+  const body = JSON.stringify(variables === undefined ? { query } : { query, variables });
+  const url = new URL(checked.url);
+  /** @type {BuiltRequest['init']} */
+  // A redirect isn't followed: the headers would go on to wherever it points.
+  const init = { method: 'POST', headers, body, mode: 'cors', credentials: 'omit', redirect: 'manual', cache: 'no-store' };
+  return { url: url.href, display: `${url.origin}${url.pathname}${url.search}`, init };
 }
 
 /**
@@ -811,10 +866,29 @@ function setupTryIt() {
     } catch {
       continue; // Without its data the panel stays hidden.
     }
-    if (!isOperation(data)) continue;
-    const curlId = section.dataset.curl ?? '';
-    mountPanel(section, data, `try-it-${++count}`, curlId && document.getElementById(curlId) ? curlId : '');
+    const id = `try-it-${count + 1}`;
+    if (isGraphQl(data)) {
+      const op = data;
+      mountPanel(section, 'Send this query from your browser', () => buildGraphQlForm(op, id));
+    } else if (isOperation(data)) {
+      const op = data;
+      const curlId = section.dataset.curl ?? '';
+      const curl = curlId && document.getElementById(curlId) ? curlId : '';
+      mountPanel(section, 'Send this request from your browser', () => buildForm(op, id, curl));
+    } else {
+      continue;
+    }
+    count++;
   }
+}
+
+/**
+ * Whether data has the shape of a `TryItGraphQl`.
+ * @param {unknown} data
+ * @returns {data is TryItGraphQl}
+ */
+function isGraphQl(data) {
+  return isRecord(data) && data.kind === 'graphql' && typeof data.url === 'string' && typeof data.query === 'string' && typeof data.variables === 'string';
 }
 
 /**
@@ -835,20 +909,19 @@ function isOperation(data) {
 /**
  * Puts the "Try it" toggle in a section and shows it. The form is built when it is first opened.
  * @param {HTMLElement} section
- * @param {TryItOperation} op
- * @param {string} id
- * @param {string} curl
+ * @param {string} sub The words beside "Try it".
+ * @param {() => HTMLFormElement} makeForm
  */
-function mountPanel(section, op, id, curl) {
+function mountPanel(section, sub, makeForm) {
   const details = h(
     'details',
     { class: 'try-it-panel' },
-    h('summary', {}, h('span', { class: 'try-it-toggle' }, 'Try it'), h('span', { class: 'try-it-sub' }, 'Send this request from your browser')),
+    h('summary', {}, h('span', { class: 'try-it-toggle' }, 'Try it'), h('span', { class: 'try-it-sub' }, sub)),
   );
   details.addEventListener('toggle', () => {
     if (!details.open || details.querySelector('.try-it-form, .try-it-broken')) return;
     try {
-      details.append(buildForm(op, id, curl));
+      details.append(makeForm());
     } catch {
       details.append(h('p', { class: 'try-it-note try-it-broken' }, "This panel couldn't be made from the API file."));
     }
@@ -858,14 +931,46 @@ function mountPanel(section, op, id, curl) {
 }
 
 /**
- * The panel's form.
+ * Makes ids for a panel's fields: `try-it-1-1`, `try-it-1-2`…
+ * @param {string} id
+ * @returns {() => string}
+ */
+function idsFrom(id) {
+  let n = 0;
+  return () => `${id}-${++n}`;
+}
+
+/**
+ * An OpenAPI operation's form.
  * @param {TryItOperation} op
  * @param {string} id
  * @param {string} curl
  */
 function buildForm(op, id, curl) {
-  let n = 0;
-  const next = () => `${id}-${++n}`;
+  const next = idsFrom(id);
+  const parts = [serverPart(op, next), signInPart(op, next, curl), ...parameterParts(op, next, curl), bodyPart(op, next)];
+  return requestForm(parts, (values) => buildRequest(op, values), op.method.toUpperCase(), curl);
+}
+
+/**
+ * A GraphQL operation's form: the address, the query and its variables, and headers.
+ * @param {TryItGraphQl} op
+ * @param {string} id
+ */
+function buildGraphQlForm(op, id) {
+  const next = idsFrom(id);
+  const parts = [serverPart({ servers: [{ url: op.url, variables: [] }] }, next), queryPart(op, next), headerPart(next)];
+  return requestForm(parts, (values) => buildGraphQlRequest(op, values), 'POST', '');
+}
+
+/**
+ * The panel's form: its parts, then where the request will go, the Send button and the answer.
+ * @param {(Part | undefined)[]} parts
+ * @param {(values: TryItValues) => BuiltRequest | Problem} build
+ * @param {string} method Shown before the address while the request can't be sent yet.
+ * @param {string} curl The curl sample's element id, `''` when there is none.
+ */
+function requestForm(parts, build, method, curl) {
   /** Each part of the form adds what it holds to the values. @type {((values: TryItValues) => void)[]} */
   const readers = [];
   const read = () => {
@@ -878,7 +983,6 @@ function buildForm(op, id, curl) {
   // No field has a `name`, and a "dialog" form outside a dialog goes nowhere, so the form can never
   // send its fields as part of this page's address.
   const form = h('form', { class: 'try-it-form', method: 'dialog', novalidate: true });
-  const parts = [serverPart(op, next), signInPart(op, next, curl), ...parameterParts(op, next, curl), bodyPart(op, next)];
   for (const part of parts) {
     if (!part) continue;
     form.append(part.element);
@@ -896,11 +1000,11 @@ function buildForm(op, id, curl) {
   let scheduled = false;
   const update = () => {
     scheduled = false;
-    const built = buildRequest(op, read());
+    const built = build(read());
     // A problem the status line already shows after a send isn't repeated here.
     preview.hidden = 'problem' in built && status.dataset.kind === 'problem' && (status.textContent ?? '').startsWith(built.problem);
     if ('problem' in built) {
-      preview.replaceChildren(h('span', { class: 'try-it-method' }, op.method.toUpperCase()), ' ', h('span', { class: 'try-it-wait' }, built.problem));
+      preview.replaceChildren(h('span', { class: 'try-it-method' }, method), ' ', h('span', { class: 'try-it-wait' }, built.problem));
     } else {
       preview.replaceChildren(h('span', { class: 'try-it-method' }, built.init.method), ' ', h('span', { class: 'try-it-url' }, built.display));
     }
@@ -932,7 +1036,7 @@ function buildForm(op, id, curl) {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (controller) return;
-    const built = buildRequest(op, read());
+    const built = build(read());
     answer.hidden = true;
     answer.replaceChildren();
     if ('problem' in built) {
@@ -1058,7 +1162,7 @@ async function readSome(response, limit) {
 
 /**
  * The server: a choice of the operation's servers, their variables, and another address.
- * @param {TryItOperation} op
+ * @param {{ servers: TryItServer[] }} op
  * @param {() => string} next
  * @returns {Part}
  */
@@ -1307,6 +1411,92 @@ function parameterHint(parameter) {
   if (parameter.type === 'array') return ['Separate values with commas.'];
   if (parameter.type === 'object') return ['A JSON object.'];
   return [];
+}
+
+/**
+ * A GraphQL query and its variables, each in a text box, starting with the page's example.
+ * @param {TryItGraphQl} op
+ * @param {() => string} next
+ * @returns {Part}
+ */
+function queryPart(op, next) {
+  /**
+   * @param {string} start
+   * @param {number} least The fewest rows it shows.
+   */
+  const box = (start, least) => {
+    const text = h('textarea', { id: next(), class: 'try-it-input try-it-text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off' });
+    text.value = start;
+    text.rows = Math.min(16, Math.max(least, start.split('\n').length + 1));
+    return text;
+  };
+  const query = box(op.query, 6);
+  const variables = box(op.variables, 3);
+  const fieldset = h(
+    'fieldset',
+    { class: 'try-it-group' },
+    h('legend', {}, 'Query'),
+    h(
+      'div',
+      { class: 'try-it-fields' },
+      field(['Query ', h('span', { class: 'try-it-type' }, 'GraphQL')], query, [], true),
+      field(['Variables ', h('span', { class: 'try-it-type' }, 'JSON')], variables, ['A JSON object, or nothing when the query has no variables.'], true),
+    ),
+  );
+  return {
+    element: fieldset,
+    read(values) {
+      values.query = query.value;
+      values.queryVariables = variables.value;
+    },
+  };
+}
+
+/**
+ * Headers to send with a GraphQL query, such as one to sign in: a row for each, added and removed
+ * by the reader. Values are password fields, so the browser neither shows nor keeps them.
+ * @param {() => string} next
+ * @returns {Part}
+ */
+function headerPart(next) {
+  const fieldset = h('fieldset', { class: 'try-it-group' }, h('legend', {}, 'Headers'));
+  /** @type {{ name: HTMLInputElement, value: HTMLInputElement }[]} */
+  const rows = [];
+  const list = h('div', { class: 'try-it-extras' });
+  const add = h('button', { type: 'button', class: 'try-it-button try-it-small' }, 'Add a header');
+  /** @param {string} start */
+  const addRow = (start) => {
+    const name = h('input', { id: next(), type: 'text', class: 'try-it-input', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+    name.value = start;
+    const value = h('input', { id: next(), type: 'password', class: 'try-it-input', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+    const remove = h('button', { type: 'button', class: 'try-it-button try-it-small' }, 'Remove');
+    remove.setAttribute('aria-label', 'Remove this header');
+    const row = { name, value };
+    const element = h('div', { class: 'try-it-extra' }, field(['Header'], name), field(['Value'], value), remove);
+    remove.addEventListener('click', () => {
+      rows.splice(rows.indexOf(row), 1);
+      element.remove();
+      add.focus();
+      add.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    rows.push(row);
+    list.append(element);
+    return row;
+  };
+  add.addEventListener('click', () => addRow('').name.focus());
+  // Most GraphQL APIs sign in with this header; with no value, it isn't sent.
+  addRow('Authorization');
+  fieldset.append(
+    list,
+    h('div', {}, add),
+    h('p', { class: 'try-it-hint' }, "A header with no value isn't sent. Header values stay on this page. They aren't saved, and they're gone when you leave it."),
+  );
+  return {
+    element: fieldset,
+    read(values) {
+      values.headers = rows.map((row) => ({ name: row.name.value, value: row.value.value }));
+    },
+  };
 }
 
 /**

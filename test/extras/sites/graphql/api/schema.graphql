@@ -1,0 +1,131 @@
+"""
+A small lending library: its books, the people who borrow them, and their loans.
+"""
+schema {
+  query: Query
+  mutation: Mutation
+  subscription: Subscription
+}
+
+"An object with an ID, which `node` can fetch."
+interface Node {
+  "The object's ID."
+  id: ID!
+}
+
+"A book in the library's catalogue."
+type Book implements Node {
+  id: ID!
+  "The book's title, as printed on its cover."
+  title: String!
+  authors: [Author!]!
+  genre: Genre!
+  "When the library bought it."
+  addedAt: DateTime!
+  "How many copies are on the shelves now."
+  available: Int!
+  isbn: String @deprecated(reason: "Use `identifiers` instead.")
+  identifiers: [String!]!
+  "Loans of this book, newest first."
+  loans(first: Int = 10): [Loan!]!
+}
+
+"""
+Someone who wrote books in the catalogue.
+
+<script>alert("bio")</script>
+
+See [their page](javascript:alert(1)), or [the catalogue](https://example.com/catalogue).
+"""
+type Author implements Node {
+  id: ID!
+  name: String!
+  books: [Book!]!
+}
+
+"Someone with a library card."
+type Member implements Node {
+  id: ID!
+  name: String!
+  email: String!
+  loans(status: LoanStatus): [Loan!]!
+}
+
+"A book lent to a member."
+type Loan implements Node {
+  id: ID!
+  book: Book!
+  member: Member!
+  status: LoanStatus!
+  due: DateTime!
+}
+
+"Kinds of book."
+enum Genre {
+  FICTION
+  HISTORY
+  SCIENCE
+  "Poetry, which is now shelved with fiction."
+  VERSE @deprecated(reason: "Shelved as `FICTION` since 2025.")
+}
+
+"Where a loan is."
+enum LoanStatus {
+  "Out with the member."
+  OUT
+  "Back on the shelf."
+  RETURNED
+  "Past its due date."
+  LATE
+}
+
+"What a search can find."
+union SearchResult = Book | Author
+
+"A new book for the catalogue."
+input BookInput {
+  title: String!
+  authorIds: [ID!]!
+  genre: Genre = FICTION
+  copies: Int = 1
+}
+
+"A way to name a book: give one of these."
+input BookKey @oneOf {
+  id: ID
+  isbn: String
+}
+
+"A date and time, as an ISO 8601 string."
+scalar DateTime @specifiedBy(url: "https://scalars.graphql.org/andimarek/date-time")
+
+type Query {
+  "A book by its ID."
+  book(id: ID!): Book
+  "Books in the catalogue, a page at a time."
+  books(genre: Genre, first: Int = 20, after: String): [Book!]!
+  "Finds books and authors whose names hold the text."
+  search(text: String!): [SearchResult!]!
+  "The member who is signed in."
+  me: Member
+  "Any object by its ID."
+  node(id: ID!): Node
+  "A book by its ID or its ISBN."
+  findBook(key: BookKey!): Book
+  "How many books are out."
+  loanCount: Int! @deprecated(reason: "Count `me.loans` instead.")
+}
+
+type Mutation {
+  "Adds a book to the catalogue."
+  addBook(input: BookInput!): Book!
+  "Lends a book to a member."
+  borrow(bookId: ID!, memberId: ID!): Loan!
+  "Takes a book back."
+  giveBack(loanId: ID!): Loan!
+}
+
+type Subscription {
+  "Sends each of a member's loans as it falls due."
+  loanDue(memberId: ID): Loan!
+}

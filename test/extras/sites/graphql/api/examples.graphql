@@ -1,0 +1,31 @@
+"Looks a book up, with who wrote it."
+query FindBook($id: ID!) {
+  book(id: $id) {
+    title
+    genre
+    ...Credits
+  }
+}
+
+fragment Credits on Book {
+  authors {
+    name
+  }
+}
+
+query Catalogue($genre: Genre = HISTORY) {
+  books(genre: $genre, first: 5) {
+    id
+    title
+  }
+  me {
+    name
+  }
+}
+
+mutation AddBook($input: BookInput!) {
+  addBook(input: $input) {
+    id
+    title
+  }
+}
