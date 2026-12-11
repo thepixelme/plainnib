@@ -1,8 +1,8 @@
-import { isNode, parseDocument, type Document } from 'yaml';
+import { isNode, parseDocument, visit, type Document } from 'yaml';
 import type { Page } from '../content/load.ts';
 import type { OpenApiFiles } from '../openapi/site.ts';
 import type { DataFile, DataFiles } from '../schema/files.ts';
-import { text, type MdNode, type Position, type Props } from './nodes.ts';
+import { text, walk, type MdNode, type Position, type Props } from './nodes.ts';
 import { markdownBlocks } from './snippet.ts';
 
 /*
@@ -55,12 +55,29 @@ export function madeHeading(depth: number, children: MdNode[], context: ExpandCo
 /**
  * Markdown read from a data file, such as a tool's description: any HTML is shown as text, only
  * web, relative and `#` links are kept, and headings become bold paragraphs, out of the table of
- * contents. Text nested too deeply is shown as plain text, with a warning naming `file`.
+ * contents. Text nested too deeply is shown as plain text, with a warning naming `file`. A
+ * description from an API file is noted, so the build warns once for each file with HTML in its
+ * descriptions (see `ApiFiles.noteDescription`).
  */
 export function fileMarkdown(source: string, context: ExpandContext, file: string): MdNode[] {
   const tooDeep = () =>
     (context.apis?.warn ?? context.warn)(`${file}: a description is nested too deeply to show as Markdown, so it is shown as text (shown at ${context.at}).`);
+  context.apis?.noteDescription(file, source);
   return markdownBlocks(source, { untrusted: true, position: context.position, tooDeep });
+}
+
+/** Whether a piece of Markdown has HTML in it, which `fileMarkdown` shows as text. */
+export function hasHtml(markdown: string): boolean {
+  if (!markdown.includes('<')) return false;
+  let found = false;
+  for (const block of markdownBlocks(markdown)) {
+    walk(block, (node) => {
+      if (node.type === 'html' && node.value?.trim()) found = true;
+      return !found;
+    });
+    if (found) break;
+  }
+  return found;
 }
 
 /** Sets what the Markdown copy shows in place of an element. `[]` keeps it out of the copy. */
@@ -92,17 +109,42 @@ export function readDataFile(src: string, context: ExpandContext, example: strin
 
 const documents = new WeakMap<DataFile, Document>();
 
-/**
- * The line of a data file where the value at `path` starts, such as `['tools', 2]` for the third
- * tool, for messages. JSON is read as YAML, which keeps where each value is.
- */
-export function lineIn(file: DataFile, path: (string | number)[]): number | undefined {
+/** A data file read as YAML, which keeps where each value is, once for each file. JSON is YAML too. */
+function documentOf(file: DataFile): Document {
   let document = documents.get(file);
   if (!document) {
     document = parseDocument(file.text, { uniqueKeys: false });
     documents.set(file, document);
   }
-  const node = document.getIn(path, true);
+  return document;
+}
+
+/** The line of a file's text that the character at `offset` is on. */
+const lineAt = (text: string, offset: number): number => text.slice(0, offset).split('\n').length;
+
+/**
+ * The line of a data file where the value at `path` starts, such as `['tools', 2]` for the third
+ * tool, for messages. JSON is read as YAML, which keeps where each value is.
+ */
+export function lineIn(file: DataFile, path: (string | number)[]): number | undefined {
+  const node = documentOf(file).getIn(path, true);
   const offset = isNode(node) ? node.range?.[0] : undefined;
-  return offset === undefined ? undefined : file.text.slice(0, offset).split('\n').length;
+  return offset === undefined ? undefined : lineAt(file.text, offset);
+}
+
+/**
+ * The first line of a data file with one of `values` on it, as text, compared without the spaces
+ * and line breaks at either end, for messages about text a file holds, such as a description.
+ */
+export function firstLineOf(file: DataFile, values: Set<string>): number | undefined {
+  let first: number | undefined;
+  // In the order the file is written, so the first found is the first in the file.
+  visit(documentOf(file), {
+    Scalar(_, node) {
+      if (typeof node.value !== 'string' || !node.range || !values.has(node.value.trim())) return undefined;
+      first = node.range[0];
+      return visit.BREAK;
+    },
+  });
+  return first === undefined ? undefined : lineAt(file.text, first);
 }

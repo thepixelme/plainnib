@@ -116,8 +116,9 @@ export const asyncApiReader: ApiReader<AsyncApiSetting> = {
 
 /**
  * One page per operation, at its name in the file, made an address by the slugger:
- * `sendUserSignedUp`'s page is `sendusersignedup`. Its lead is its summary when it has a title (and
- * the summary isn't the title), else its description, when either is one plain line.
+ * `sendUserSignedUp`'s page is `sendusersignedup`, and `index`'s is `index-1`. Its lead is its
+ * summary when it has a title (and the summary isn't the title), else its description, when
+ * either is one plain line.
  */
 function operationPages(model: AsyncModel, folder: string): PlannedPage[] {
   const claim = claimer(model, folder);
@@ -177,7 +178,11 @@ function slugText(text: string): string {
   return text.replace(/[^\p{L}\p{M}\p{N}_-]+/gu, ' ').trim();
 }
 
-/** A page's address: the slugger's id for the text, on its own, so clashes are caught rather than numbered. */
+/**
+ * A page's address: the slugger's id for the text, on its own, so clashes are caught rather than
+ * numbered. `index` is the folder's own page, so an operation or tag called that gets `index-1`.
+ */
 function addressSlug(text: string): string {
-  return createSlugger()(slugText(text));
+  const slug = createSlugger()(slugText(text));
+  return slug === 'index' ? 'index-1' : slug;
 }

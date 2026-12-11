@@ -3,8 +3,6 @@ import { readApiFile } from '../api/files.ts';
 import { child, listAt, RefReader, scalarText, topOf, words, type Found, type Here } from '../api/refs.ts';
 import { MAX_DATA_FILE_BYTES, plain } from '../limits.ts';
 import { lineIn } from '../markdown/expand.ts';
-import { walk } from '../markdown/nodes.ts';
-import { markdownBlocks } from '../markdown/snippet.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { isObject, resolveRef } from '../schema/resolve.ts';
 import type {
@@ -25,7 +23,7 @@ import type {
   AsyncServerVariable,
   AsyncTag,
 } from './model.ts';
-import { applyTraits } from './traits.ts';
+import { applyTraits, MOST_TRAIT_KEYS } from './traits.ts';
 
 /*
  * Reads an AsyncAPI 3 file, in JSON or YAML, from the content folder into the model in
@@ -35,8 +33,9 @@ import { applyTraits } from './traits.ts';
  * one inside the content folder. `$ref`s inside schemas are left for the JSON Schema view, which
  * follows them itself.
  *
- * Anything a page can be shown without, such as a broken `$ref`, an operation whose action isn't
- * `send` or `receive`, or HTML in a description, is passed to `warn` as `file:line: …`.
+ * Anything a page can be shown without, such as a broken `$ref`, or an operation whose action
+ * isn't `send` or `receive`, is passed to `warn` as `file:line: …`. HTML in a description is shown
+ * as text, and the build warns once for each file that has any (see src/api/files.ts).
  */
 
 type Obj = Record<string, unknown>;
@@ -65,11 +64,16 @@ function checkVersion(file: string, doc: unknown): string {
     throw new Error(`The AsyncAPI file ${file} doesn't say its version: it needs "asyncapi": "3.0.0" at the top.`);
   }
   const version = scalarText(doc.asyncapi) ?? '';
-  if (/^[12]\./.test(version)) {
+  if (/^[12](?:\.|$)/.test(version)) {
     throw new Error(
       `The AsyncAPI file ${file} is AsyncAPI ${version}, and plainnib reads AsyncAPI 3. ` +
         `Convert it first with AsyncAPI's own command, run in the content folder: asyncapi convert ${file} --output ${file}`,
     );
+  }
+  // YAML reads `asyncapi: 3.0` as the number 3, which says nothing of the minor version.
+  if (typeof doc.asyncapi === 'number') {
+    const example = /\.json$/i.test(file) ? '"asyncapi": "3.0.0"' : 'asyncapi: "3.0.0"';
+    throw new Error(`The AsyncAPI file ${file} gives its version as the number ${version}, and AsyncAPI versions are text. Write the version in quotes, such as ${example}.`);
   }
   if (!/^3\.\d+(?:\.\d+)?(?:-[\w.]+)?$/.test(version)) {
     throw new Error(`The AsyncAPI file ${file} is AsyncAPI ${JSON.stringify(doc.asyncapi)}. plainnib reads AsyncAPI 3, such as "asyncapi": "3.0.0".`);
@@ -152,7 +156,7 @@ class Reader {
       info: {
         title: words(info.title)?.trim() ?? 'API',
         version: scalarText(info.version) ?? '',
-        ...optional('description', infoAt && this.#description(info, infoAt)),
+        ...optional('description', words(info.description)),
       },
       ...optional('defaultContentType', this.#defaultContentType),
       servers,
@@ -187,7 +191,7 @@ class Reader {
         const examples = scalarList(at.value.examples);
         if (values) variable.enum = values;
         if (examples) variable.examples = examples;
-        const description = this.#description(at.value, at);
+        const description = words(at.value.description);
         if (description !== undefined) variable.description = description;
         variables.push(variable);
       }
@@ -200,7 +204,7 @@ class Reader {
       ...optional('pathname', words(value.pathname)),
       ...optional('title', words(value.title)),
       ...optional('summary', words(value.summary)),
-      ...optional('description', this.#description(value, found)),
+      ...optional('description', words(value.description)),
       variables,
       security: this.#security(value.security, found),
       ...optional('externalDocs', this.#externalDocs(value.externalDocs, child(found, 'externalDocs'))),
@@ -221,7 +225,7 @@ class Reader {
         const name = /^\/components\/securitySchemes\/[^/]+$/.test(found.pointer) ? nameOf(found) : undefined;
         const scheme = readScheme(found.value, name);
         if (scheme) {
-          const description = this.#description(found.value, found);
+          const description = words(found.value.description);
           if (description !== undefined) scheme.description = description;
         } else {
           this.#problem(found, `a security scheme has no "type", so it is left out`);
@@ -248,7 +252,7 @@ class Reader {
       ...optional('address', typeof value.address === 'string' ? value.address : undefined),
       ...optional('title', words(value.title)),
       ...optional('summary', words(value.summary)),
-      ...optional('description', this.#description(value, found)),
+      ...optional('description', words(value.description)),
       messages: [],
       servers: [],
       parameters: [],
@@ -284,7 +288,7 @@ class Reader {
         if (!at) continue;
         const parameter: AsyncParameter = {
           name,
-          ...optional('description', this.#description(at.value, at)),
+          ...optional('description', words(at.value.description)),
           ...optional('default', scalarText(at.value.default)),
           ...optional('enum', scalarList(at.value.enum)),
           ...optional('examples', scalarList(at.value.examples)),
@@ -338,7 +342,7 @@ class Reader {
       return undefined;
     }
     const traits = listAt(found.value.traits, found, 'traits').flatMap(({ raw: trait, here: at }) => this.#refs.deref(trait, at) ?? []);
-    const value = traits.length > 0 ? applyTraits(found, traits, this.#refs) : found.value;
+    const value = traits.length > 0 ? applyTraits(found, traits, this.#refs, () => this.#tooLarge(found, 'operation', id)) : found.value;
     let channel: AsyncChannel | undefined;
     if (value.channel === undefined) this.#problem(found, `the operation "${id}" names no channel`);
     else channel = this.#channelAt(value.channel, child(found, 'channel'), allServers);
@@ -349,7 +353,7 @@ class Reader {
       ...optional('channel', channel),
       ...optional('title', words(value.title)),
       ...optional('summary', words(value.summary)),
-      ...optional('description', this.#description(value, found)),
+      ...optional('description', words(value.description)),
       security: this.#security(value.security, found),
       tags: this.#tags(value.tags, found),
       ...optional('externalDocs', this.#externalDocs(value.externalDocs, child(found, 'externalDocs'))),
@@ -372,7 +376,7 @@ class Reader {
     if (value.address !== undefined) {
       const address = this.#refs.deref(value.address, child(found, 'address'));
       const location = address && words(address.value.location);
-      if (address && location !== undefined) reply.address = { location, ...optional('description', this.#description(address.value, address)) };
+      if (address && location !== undefined) reply.address = { location, ...optional('description', words(address.value.description)) };
     }
     return reply;
   }
@@ -387,20 +391,20 @@ class Reader {
     const known = this.#messages.get(key);
     if (known) return { message: known, key };
     const traits = listAt(found.value.traits, found, 'traits').flatMap(({ raw: trait, here: at }) => this.#refs.deref(trait, at) ?? []);
-    const value = traits.length > 0 ? applyTraits(found, traits, this.#refs) : found.value;
+    const value = traits.length > 0 ? applyTraits(found, traits, this.#refs, () => this.#tooLarge(found, 'message', nameOf(found))) : found.value;
     const correlation = value.correlationId === undefined ? undefined : this.#refs.deref(value.correlationId, child(found, 'correlationId'));
     const location = correlation && words(correlation.value.location);
     const message: AsyncMessage = {
       ...optional('name', words(value.name)),
       ...optional('title', words(value.title)),
       ...optional('summary', words(value.summary)),
-      ...optional('description', this.#description(value, found)),
+      ...optional('description', words(value.description)),
       ...optional('contentType', words(value.contentType) ?? this.#defaultContentType),
       ...optional('headers', this.#payload(value.headers, child(found, 'headers'))),
       ...optional('payload', this.#payload(value.payload, child(found, 'payload'))),
       ...optional(
         'correlationId',
-        correlation && location !== undefined ? { location, ...optional('description', this.#description(correlation.value, correlation)) } : undefined,
+        correlation && location !== undefined ? { location, ...optional('description', words(correlation.value.description)) } : undefined,
       ),
       examples: readExamples(value.examples),
       tags: this.#tags(value.tags, found),
@@ -486,7 +490,7 @@ class Reader {
       if (!found || name === undefined || tags.some((tag) => tag.name === name)) continue;
       tags.push({
         name,
-        ...optional('description', this.#description(found.value, found)),
+        ...optional('description', words(found.value.description)),
         ...optional('externalDocs', this.#externalDocs(found.value.externalDocs, child(found, 'externalDocs'))),
       });
     }
@@ -514,14 +518,13 @@ class Reader {
     return bindings.length > 0 ? Object.fromEntries(bindings) : undefined;
   }
 
-  /** An object's `description`, after warning when it has HTML in it, which pages show as text. */
-  #description(value: Obj, here: Here): string | undefined {
-    const description = words(value.description);
-    const html = description === undefined ? undefined : firstHtml(description);
-    if (html !== undefined) {
-      this.#problem(child(here, 'description'), `a description has HTML in it, which is shown as text, not as HTML: ${html}. Write Markdown instead`);
-    }
-    return description;
+  /** Warns that an operation or message and its traits were too large to merge in full. */
+  #tooLarge(here: Here, kind: 'operation' | 'message', name: string): void {
+    this.#problem(
+      here,
+      `the ${kind} "${name}" and its traits are too large to merge in full, so past ${MOST_TRAIT_KEYS.toLocaleString('en-US')} keys the ${kind}'s own values are kept as written and the traits' are left out. ` +
+        `Make its traits smaller, or write what it needs in the ${kind} itself`,
+    );
   }
 
   /** Passes on a problem once, as `file:line: problem.` */
@@ -611,19 +614,6 @@ function formatLanguage(format: string): string {
   if (base.includes('avro') || /[+/]json$/.test(base)) return 'json';
   if (/[+/]xml$/.test(base) || base.includes('xsd')) return 'xml';
   return 'text';
-}
-
-/** The first HTML in a piece of Markdown, in one short line, or `undefined` when there is none. */
-function firstHtml(markdown: string): string | undefined {
-  if (!markdown.includes('<')) return undefined;
-  let found: string | undefined;
-  for (const block of markdownBlocks(markdown)) {
-    walk(block, (node) => {
-      if (found === undefined && node.type === 'html' && node.value?.trim()) found = node.value.replace(/\s+/g, ' ').trim();
-      return found === undefined;
-    });
-  }
-  return found === undefined || found.length <= 60 ? found : `${found.slice(0, 59)}…`;
 }
 
 /** Each string, number or true/false of a list as text, or `undefined` when there is no list. */

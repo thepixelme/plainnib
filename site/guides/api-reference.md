@@ -78,7 +78,7 @@ The samples use the first server listed for the operation, its path parameters a
 
 `$ref`s work as they do in the [`Schema` component](components.mdx#json-schema): inside the file, or to other files inside the content folder.
 
-Text from the file is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, only links to web pages, to pages of the site and to `#` anchors are kept, and code blocks in them are shown as written, without `[!code …]` marks. A `$ref` that leads nowhere, a sign-in scheme the file doesn't define, and an `operationId` used twice are warnings, so `--strict` catches them.
+Text from the file is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, only links to web pages, to pages of the site and to `#` anchors are kept, and code blocks in them are shown as written, without `[!code …]` marks. A file with HTML in its descriptions outside its schemas gets one warning, naming the first line it is on and how many descriptions have it. A `$ref` that leads nowhere, a sign-in scheme the file doesn't define, and an `operationId` used twice are warnings too, so `--strict` catches them all.
 
 A file can't make the build slow or huge. A schema, an example or a description nested more than 64 levels deep is shown cut short there, and an example or a sample longer than 20 KB is cut short too, each with a note under it and a warning naming the file.
 
