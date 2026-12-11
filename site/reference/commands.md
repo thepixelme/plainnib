@@ -16,6 +16,8 @@ plainnib tools -- <command> [args...]
                           The same, from a server that the command starts
 plainnib releases <owner/repo>
                           Save a GitHub repository's releases as a changelog page
+plainnib version <name> [folder]
+                          Copy the current docs into versions/<name>/, as a version
 ```
 
 The folder defaults to the current folder, except for `tools`, which needs a server, and `releases`, which needs a repository.
@@ -31,6 +33,7 @@ Builds the site in memory and serves it at http://localhost:4180, or the next fr
 | Option | Meaning |
 |---|---|
 | `-p`, `--port <n>` | The first port to try (default 4180) |
+| `--only-version <name>` | Build and serve only that [version](../guides/versions.md) of the docs, at its own addresses, for speed on a large site. Its version menu still lists the others |
 
 ## build
 
@@ -103,3 +106,19 @@ npx plainnib releases example/private-project -o docs/changelog.md --token-env G
 - Without a token, GitHub allows 60 requests an hour, and with one 5,000. Each request reads 100 releases. When the limit is used up, it says when to try again.
 - A variable named with `--token-env` that isn't set is a note, and GitHub is asked without a token.
 - It waits up to 30 seconds for each answer from GitHub.
+
+## version
+
+Copies the current docs into `versions/<name>/` and adds the version to the `versions` setting in `plainnib.json`, after the current docs, as [Versions](../guides/versions.md) describes. It copies the files the build reads, and leaves out what the build leaves out: names starting with `.`, `node_modules` and links, and at the top of the content folder, `versions/`, `plainnib.json`, `package.json`, lock files and the output folder. Each `openapi` entry whose file it copied gets a copy that points at the copied file. It prints how many files it copied and what it changed in the settings.
+
+```bash
+npx plainnib version 2.0
+npx plainnib version 3.0 docs --default
+```
+
+| Option | Meaning |
+|---|---|
+| `--default` | Make the new version the default one, whose addresses have no prefix |
+| `-o`, `--out <dir>` | The output folder to leave out (default `dist`) |
+
+It refuses, changing nothing, when `versions/<name>/` is already there, when `versions` lists the name already, when the name breaks the rules for a version's name, or when `plainnib.json` is missing or can't be read. A copy that fails partway leaves nothing behind.

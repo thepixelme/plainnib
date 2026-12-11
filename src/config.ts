@@ -748,6 +748,22 @@ function readVersionLabel(value: unknown, at: string, i18n: I18nSetting | undefi
 const VERSIONS_EXAMPLE = '[{"name": "2.0"}, {"name": "1.x"}]';
 
 /**
+ * Why a name can't be a version's, or `undefined` when it can. Names start their pages' addresses,
+ * so they follow the `slug` rules, and can't be `_plainnib` or a language's code. `plainnib version`
+ * checks the name it is given with this too.
+ */
+export function versionNameProblem(name: string, i18n: I18nSetting | undefined): string | undefined {
+  const problem = addressPartProblem(name);
+  if (problem) return `${problem}. A version's name starts its pages' addresses, so use letters, digits, "-", "_" and ".", such as "1.x"`;
+  if (name.toLowerCase() === '_plainnib') return `can't be "${name}": its pages' addresses would start with /${name}/, where plainnib keeps its own files. Choose another name`;
+  const code = i18n?.languages.find((each) => each.toLowerCase() === name.toLowerCase());
+  if (code !== undefined) {
+    return `is "${name}", the code of a language in "i18n.languages", so its pages' addresses, /${name}/…, would be those of the "${code}" pages. Choose another name`;
+  }
+  return undefined;
+}
+
+/**
  * Reads `versions`: the docs' versions, newest first. The first is the current docs, the content
  * folder's own pages; each other one is a copy in `versions/<name>/`, which must be there, or is
  * hosted elsewhere, at its `url`. Names become part of page addresses, so they are checked as a
@@ -768,19 +784,8 @@ function readVersions(value: unknown, folder: string, i18n: I18nSetting | undefi
     }
     const name = item.name;
     if (typeof name !== 'string' || name.trim() === '') throw new Error(`${CONFIG_FILE}: ${at} needs "name", the version's name, such as "1.x".`);
-    const problem = addressPartProblem(name);
-    if (problem) {
-      throw new Error(`${CONFIG_FILE}: ${at}."name" ${problem}. A version's name starts its pages' addresses, so use letters, digits, "-", "_" and ".", such as "1.x".`);
-    }
-    if (name.toLowerCase() === '_plainnib') {
-      throw new Error(`${CONFIG_FILE}: ${at}."name" can't be "${name}": its pages' addresses would start with /${name}/, where plainnib keeps its own files. Choose another name.`);
-    }
-    const code = i18n?.languages.find((each) => each.toLowerCase() === name.toLowerCase());
-    if (code !== undefined) {
-      throw new Error(
-        `${CONFIG_FILE}: ${at}."name" is "${name}", the code of a language in "i18n.languages", so its pages' addresses, /${name}/…, would be those of the "${code}" pages. Choose another name.`,
-      );
-    }
+    const problem = versionNameProblem(name, i18n);
+    if (problem) throw new Error(`${CONFIG_FILE}: ${at}."name" ${problem}.`);
     const labels = readVersionLabel(item.label, `${at}."label"`, i18n);
     for (const key of ['default', 'noIndex'] as const) {
       if (item[key] !== undefined && typeof item[key] !== 'boolean') throw new Error(`${CONFIG_FILE}: ${at}."${key}" must be true or false.`);

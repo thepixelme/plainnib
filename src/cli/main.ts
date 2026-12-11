@@ -1,11 +1,14 @@
 #!/usr/bin/env node
+import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { buildSite, buildSiteTo, type SiteBuild } from '../build.ts';
 import { SiteWriter } from '../build/writer.ts';
 import { checkLinks } from '../check/links.ts';
+import { CONFIG_FILE } from '../config.ts';
+import { makeVersion } from '../content/make-version.ts';
 import { closeTypeScript } from '../markdown/typescript.ts';
 import { initSite } from './init.ts';
 import { saveReleases } from './releases.ts';
@@ -31,13 +34,19 @@ Usage:
                             The same, from a server that command starts (stdio)
   plainnib releases <owner/repo>
                             Save a GitHub repository's releases as a changelog page
+  plainnib version <name> [folder]
+                            Copy the current docs into versions/<name>/ and add the
+                            version to plainnib.json
 
 Options:
-  -o, --out <path>   Output folder for build (default: dist), or the file for tools
-                     and releases (default: standard output)
+  -o, --out <path>   Output folder for build (default: dist), which version leaves out
+                     too, or the file for tools and releases (default: standard output)
   -p, --port <n>     Port for dev and serve (default: 4180, or the next free one)
       --host         Let other machines reach serve (listens on all addresses)
       --strict       Fail build or check on any warning, such as a broken link
+      --only-version <name>
+                     For dev: build and serve only that version of the docs
+      --default      For version: make the new version the default one
       --header-env <Name=VAR>
                      For tools: send the header Name with the value of the environment
                      variable VAR, so a token stays out of the command line. Repeatable
@@ -63,6 +72,8 @@ async function main(argv: string[]): Promise<number> {
       strict: { type: 'boolean' },
       'header-env': { type: 'string', multiple: true },
       'token-env': { type: 'string' },
+      'only-version': { type: 'string' },
+      default: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -76,7 +87,9 @@ async function main(argv: string[]): Promise<number> {
     console.log(HELP);
     return values.help ? 0 : 1;
   }
-  if (extra.length > 0) throw new Error(`Unexpected arguments: ${extra.join(' ')}`);
+  // `version` takes the version's name, then the folder.
+  const [folderArg, ...rest] = command === 'version' ? extra : [undefined, ...extra];
+  if (rest.length > 0) throw new Error(`Unexpected arguments: ${rest.join(' ')}`);
   if (after && command !== 'tools') throw new Error(`Only tools takes a command after --.`);
   const port = values.port === undefined ? 4180 : Number(values.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port must be a number from 1 to 65535.`);
@@ -149,7 +162,8 @@ async function main(argv: string[]): Promise<number> {
       return values.strict && problems > 0 ? 1 : 0;
     }
     case 'dev': {
-      const server = await startDev(target ?? '.', { port, host: '127.0.0.1' });
+      const onlyVersion = values['only-version'];
+      const server = await startDev(target ?? '.', { port, host: '127.0.0.1', ...(onlyVersion === undefined ? {} : { onlyVersion }) });
       console.log(`Previewing at ${server.url} (Ctrl+C to stop)`);
       await untilStopped();
       await server.close();
@@ -207,6 +221,19 @@ async function main(argv: string[]): Promise<number> {
       if (!values.out) process.stdout.write(saved.markdown);
       const drafts = saved.drafts > 0 ? ` (${count(saved.drafts, 'draft')} left out)` : '';
       console.error(`Saved ${count(saved.count, 'release')} from ${saved.repo}${values.out ? ` to ${values.out}` : ''}${drafts}.`);
+      return 0;
+    }
+    case 'version': {
+      if (target === undefined) throw new Error("Give the version's name, as in plainnib version 2.0");
+      stopOnSignal();
+      const folder = resolve(folderArg ?? '.');
+      // What the build leaves out: the output folder it writes to, and an earlier build left at the top of the content folder.
+      const ignore = [resolve(values.out ?? 'dist')];
+      if (values.out === undefined && existsSync(join(folder, 'dist', '_plainnib', 'pages.json'))) ignore.push(join(folder, 'dist'));
+      const made = await makeVersion(folder, target, { ignore, makeDefault: values.default === true });
+      console.log(`Copied ${count(made.files, 'file')} into ${made.folder}/.`);
+      console.log(`Changed ${CONFIG_FILE}:`);
+      for (const change of made.changes) console.log(`  ${change}`);
       return 0;
     }
     default:

@@ -1,3 +1,4 @@
+import type { Dirent } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { isMap, isScalar, isSeq, parse as parseYaml, parseDocument, type Node } from 'yaml';
@@ -203,9 +204,7 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
     const entries = await readdir(dir, { withFileTypes: true });
     entries.sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const entry of entries) {
-      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
-      // The versions' copies are read each as a site of its own, never as pages of the docs around them.
-      if (dir === top && entry.name === VERSIONS_FOLDER && entry.isDirectory()) continue;
+      if (walkLeavesOut(entry, dir === top)) continue;
       const full = join(dir, entry.name);
       if (ignore.has(full)) continue;
       const rel = relative(root, full).split(sep).join('/');
@@ -214,7 +213,6 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
       if (entry.isDirectory()) {
         await walk(full);
       } else if (entry.isFile()) {
-        if (inner === CONFIG_FILE || PACKAGE_FILES.has(inner)) continue;
         const meta = languages
           ? languages.metaFile(inner)
           : entry.name === META_FILE
@@ -306,6 +304,19 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
   for (const page of content.pages) languages?.checkPage(page);
   checkAddresses(content.pages, version?.prefix);
   return content;
+}
+
+/**
+ * Whether the content walk leaves out an entry of a folder, so the build never reads it: names
+ * starting with `.`, `node_modules`, and links, which it doesn't follow; and at the top of the
+ * content folder or of a version's folder, the settings file, the package files and `versions/`,
+ * whose copies are read each as a site of its own, never as pages of the docs around them.
+ * `plainnib version` copies the docs by the same rules, so a copy holds what the build reads.
+ */
+export function walkLeavesOut(entry: Dirent, atTop: boolean): boolean {
+  if (entry.name.startsWith('.') || entry.name === 'node_modules') return true;
+  if (entry.isDirectory()) return atTop && entry.name === VERSIONS_FOLDER;
+  return !entry.isFile() || (atTop && (entry.name === CONFIG_FILE || PACKAGE_FILES.has(entry.name)));
 }
 
 /**
