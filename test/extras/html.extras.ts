@@ -309,6 +309,77 @@ test('an agent lists, reads and searches the HTML pages through MCP', async () =
   }
 });
 
+test('blocks kept only for their words still start and end a line, on the page, in the Markdown copy and in search', async () => {
+  const dir = await project({
+    'plainnib.json': '{"html": ["pages"]}',
+    'pages/q3.html': [
+      '<!doctype html><title>Q3</title>',
+      '<div>Revenue: 10</div><div>Cost: 5</div>',
+      '<section>North</section><section>South</section>',
+      '<h2>Lines</h2>',
+      '<div>Line one<br></div><div>Line two</div>',
+      '<div>Kept apart</div><div><br></div><div>by an empty line.</div>',
+      '<p>Inline <span>spans</span><span>stay</span> together, as in a browser.</p>',
+      '<ul><li><div>An item</div><div>on two lines</div></li></ul>',
+      '<a href="https://example.com/"><div>A card</div><div>with its words</div></a>',
+      '<pre><code><div>x = 1</div><div>y = 2</div></code></pre>',
+    ].join('\n'),
+  });
+  const made = await buildSite(dir, { renderer });
+  assert.deepEqual(made.warnings, []);
+  assert.equal(
+    text(made, 'pages/q3.md'),
+    [
+      '# Q3',
+      '',
+      'Revenue: 10\\',
+      'Cost: 5\\',
+      'North\\',
+      'South',
+      '',
+      '## Lines',
+      '',
+      // A line break at the end of a block, and a block with nothing in it, add no line; a block of only a line break adds an empty one.
+      'Line one\\',
+      'Line two\\',
+      'Kept apart',
+      '',
+      'by an empty line.',
+      '',
+      'Inline spansstay together, as in a browser.',
+      '',
+      '- An item\\',
+      '  on two lines',
+      '',
+      '[A card\\',
+      'with its words](https://example.com/)',
+      '',
+      '```',
+      'x = 1',
+      'y = 2',
+      '```',
+      '',
+    ].join('\n'),
+  );
+  assert.match(text(made, 'pages/q3/index.html'), /<div class="prose"><p>Revenue: 10<br>\nCost: 5<br>\nNorth<br>\nSouth<\/p>/);
+  assert.match(text(made, 'pages/q3/index.html'), /<p><a href="https:\/\/example\.com\/">A card<br>\nwith its words<\/a><\/p>/);
+  const stored = Object.values((JSON.parse(text(made, '_plainnib/search.json')) as { index: { storedFields: Record<string, { path: string; text: string }> } }).index.storedFields);
+  assert.deepEqual(stored.filter((section) => section.path === 'pages/q3').map((section) => section.text), [
+    'Revenue: 10 Cost: 5 North South',
+    'Line one Line two Kept apart by an empty line. Inline spansstay together, as in a browser. An item on two lines A card with its words x = 1 y = 2',
+  ]);
+});
+
+test('a block kept only for its words gives its id to what it holds first, or to an anchor on its line', async () => {
+  const dir = await project({
+    'plainnib.json': '{"html": ["pages"]}',
+    'pages/ids.html': '<title>Ids</title><div id="first"><p>Held.</p></div><section id="second"><div><h2>Heading</h2></div></section><p>Before</p><div id="third">Words</div>',
+  });
+  const page = text(await buildSite(dir, { renderer }), 'pages/ids/index.html');
+  assert.match(page, /<p id="first">Held\.<\/p>\n<h2 id="second">Heading/);
+  assert.match(page, /<p>Before<\/p>\n<p><a id="third"><\/a>Words<\/p>/);
+});
+
 // ---- Settings, versions and limits ---------------------------------------------------------------
 
 test('plainnib version copies the folder of HTML pages, and the version keeps the pages it had', async () => {
@@ -364,4 +435,72 @@ test('a file too large, too deep, too wide or in an unknown character set gets a
   assert.match(text(made, 'pages/divs.md'), /^# Divs\n\nStart\.\n\ndeep\n$/);
   assert.match(text(made, 'pages/bold.md'), /deep/);
   assert.equal(text(made, 'pages/charset.md'), '# Charset\n\ncafé\n');
+});
+
+test('an HTML file in a folder of "html" is never copied as it is, whichever way the setting writes its accents, through a link or in a version', async () => {
+  // é as e and an accent on disk, and as one character in the settings, as a Mac's disk finds the folder either way.
+  const page = '<title>Q3</title><h2>Totals</h2><p>Up.</p><script>alert("RAW-SCRIPT")</script>';
+  const dir = await project({ 'plainnib.json': JSON.stringify({ html: ['rapporté'] }), 'rapporté/q3.html': page });
+  const linked = join(tmp, `linked-${Math.random().toString(36).slice(2)}`);
+  await symlink(dir, linked);
+  const titles = (made: SiteBuild) => (JSON.parse(text(made, '_plainnib/pages.json')) as { pages: { title: string }[] }).pages.map((each) => each.title);
+  const noOriginal = (made: SiteBuild) => {
+    for (const [path, file] of made.files) {
+      assert.ok(!file.source?.endsWith('.html'), `${path} isn't copied from an HTML file`);
+      if (file.data !== undefined) assert.ok(!(typeof file.data === 'string' ? file.data : Buffer.from(file.data).toString('utf8')).includes('RAW-SCRIPT'), `${path} has no script`);
+    }
+  };
+  for (const root of [dir, linked]) {
+    const made = await buildSite(root, { renderer });
+    assert.deepEqual(made.warnings, []);
+    noOriginal(made);
+    assert.deepEqual(titles(made), ['Home', 'Q3']);
+  }
+  await makeVersion(dir, '1.0');
+  const versioned = await buildSite(dir, { renderer });
+  noOriginal(versioned);
+  // The version keeps its page, from its copy.
+  assert.deepEqual(titles(versioned), ['Home', 'Q3', 'Home', 'Q3']);
+});
+
+test('MathML nested thousands deep is cut off at the depth limit, as other elements are, with a warning naming the file', async () => {
+  const dir = await project({
+    'plainnib.json': '{"html": ["pages"]}',
+    'pages/math.html': `<title>Math</title>\n<p>Start.</p>\n<p><math>${'<mrow>'.repeat(4000)}<mi>x</mi>${'</mrow>'.repeat(4000)}</math></p>`,
+  });
+  const made = await buildSite(dir, { renderer });
+  assert.deepEqual(made.warnings, [
+    'pages/math.html:3: elements are nested too deeply here: more than 256 elements, 64 lists, quotes and tables, or 16 bold, italic and other inline elements inside each other. What is deeper is shown as plain text.',
+  ]);
+  assert.equal(text(made, 'pages/math.md'), '# Math\n\nStart.\n\nx\n');
+});
+
+test('a long, flat file near the 10 MB limit is read in a few seconds, or left out with a warning naming it', async () => {
+  const most = MAX_HTML_FILE_BYTES - 1000;
+  const fill = (start: string, piece: string, end: string) => `${start}${piece.repeat(Math.floor((most - start.length - end.length) / piece.length))}${end}`;
+  const parts = (file: string, count: string) =>
+    `${file} would make a page of ${count} parts (headings, paragraphs, table cells, runs of text and the like), more than the 250,000 a page can have, so it is left out of the site. Split it into smaller pages.`;
+  // Each line is a text and a line break, in one paragraph: the paragraph counts one, and the last line has no break.
+  const lines = Math.floor((most - '<title>Log</title><div></div>'.length) / 'log line<br>\n'.length);
+  const shapes: { file: string; html: string; warnings: string[] }[] = [
+    // A log saved as HTML: one <div> of lines, each ending in <br>.
+    { file: 'pages/log.html', html: fill('<title>Log</title><div>', 'log line<br>\n', '</div>'), warnings: [parts('pages/log.html', (2 * lines).toLocaleString('en-US'))] },
+    // The cells of a table are counted as they are read, so it is left out without reading the rest.
+    { file: 'pages/rows.html', html: fill('<title>Rows</title><table>', '<tr><td>1</td></tr>\n', '</table>'), warnings: [parts('pages/rows.html', 'at least 250,001')] },
+    // One paragraph of inline elements becomes one paragraph.
+    { file: 'pages/spans.html', html: fill('<title>Spans</title><p>', '<span>ab </span>', '</p>'), warnings: [] },
+    // One wide row gives every short row below it a cell for each of its columns.
+    { file: 'pages/wide.html', html: fill(`<title>Wide</title><table><tr>${'<td>x'.repeat(1000)}`, '<tr><td>1', '</table>'), warnings: [parts('pages/wide.html', 'at least 251,000')] },
+    { file: 'pages/spanned.html', html: `<title>Spanned</title><table><tr><td colspan="1000" rowspan="65534">x${'<tr>'.repeat(65_534)}</table>`, warnings: [parts('pages/spanned.html', 'at least 251,000')] },
+  ];
+  for (const shape of shapes) {
+    const dir = await project({ 'plainnib.json': '{"html": ["pages"]}', [shape.file]: shape.html });
+    const started = performance.now();
+    const made = await buildSite(dir, { renderer });
+    const took = performance.now() - started;
+    assert.ok(took < 10_000, `${shape.file} is read in ${Math.round(took)} ms`);
+    assert.deepEqual(made.warnings, shape.warnings);
+    assert.equal(made.files.has(shape.file.replace(/\.html$/, '/index.html')), shape.warnings.length === 0);
+    await rm(dir, { recursive: true, force: true });
+  }
 });

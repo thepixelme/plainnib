@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import type { HtmlPageReader } from '../content/load.ts';
 import { walk, type MdNode } from '../markdown/nodes.ts';
-import { readHtmlContent } from './convert.ts';
+import { readHtmlContent, TooManyParts, type HtmlContent } from './convert.ts';
 import { loadParse5 } from './parse5.ts';
 
 /*
@@ -42,13 +42,23 @@ export async function htmlPageReader(folder: string, folders: string[]): Promise
       return undefined;
     }
     const source = decode(await readFile(full), file, warn);
-    const content = readHtmlContent(parse5.parse(source), file, warn);
-    const nodes = countNodes(content.blocks);
-    if (nodes > MAX_HTML_NODES) {
+    const tooMany = (parts: string) =>
       warn(
-        `${file} would make a page of ${nodes.toLocaleString('en-US')} parts (headings, paragraphs, table cells, runs of text and the like), ` +
+        `${file} would make a page of ${parts} parts (headings, paragraphs, table cells, runs of text and the like), ` +
           `more than the ${MAX_HTML_NODES.toLocaleString('en-US')} a page can have, so it is left out of the site. Split it into smaller pages.`,
       );
+    let content: HtmlContent;
+    try {
+      content = readHtmlContent(parse5.parse(source), file, warn, MAX_HTML_NODES);
+    } catch (error) {
+      // Its tables alone would have more cells than that, so it is left out before they are all made.
+      if (!(error instanceof TooManyParts)) throw error;
+      tooMany(`at least ${error.parts.toLocaleString('en-US')}`);
+      return undefined;
+    }
+    const nodes = countNodes(content.blocks);
+    if (nodes > MAX_HTML_NODES) {
+      tooMany(nodes.toLocaleString('en-US'));
       return undefined;
     }
     return {

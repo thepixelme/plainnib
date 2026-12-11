@@ -18,6 +18,7 @@ Put the files in a folder of your content folder, and name the folder in `plainn
 ```
 
 - Name each folder relative to the content folder. It must be there, inside the content folder, and not the content folder itself.
+- Write its name with the capitals it has on disk. `"Reports"` for a folder `reports` stops the build, with a message naming the folder as it is written: the servers most sites are built on read other capitals as another folder. An accented letter can be written either way, such as `é` as one character or as `e` and an accent.
 - Every `.html` and `.htm` file in the folder, and in the folders inside it, becomes a page. The files themselves aren't copied into the site, so the HTML as it was written is never served.
 - An `.html` file anywhere else is still copied into the site as it is, as before.
 
@@ -55,6 +56,8 @@ An `id` is kept when it is made of letters, digits, `_`, `.`, `:` and `-`, up to
 
 Other elements keep their text, but not the element: `<div>`, `<section>`, `<span>`, `<font>`, `<label>`, `<form>` and `<fieldset>`, whose `<legend>` becomes a paragraph, and elements a page makes up, such as `<report-row>`. Math written in MathML keeps its text.
 
+Their text is laid out as a browser lays it out. Those a browser shows as blocks, such as `<div>`, `<section>`, `<article>`, `<header>`, `<form>` and `<fieldset>`, each start a new line, so `<div>Revenue: 10</div><div>Cost: 5</div>` is two lines of a paragraph, not "Revenue: 10Cost: 5". An empty line between them, such as `<div><br></div>`, parts two paragraphs, as two `<br>` in a row do. `<span>`, `<font>`, `<label>` and elements a page makes up stay on the line, as in a browser. In a code block, a `<div>` for each line keeps the lines apart.
+
 Left out with all they hold:
 
 - scripts and styles: `<script>`, `<style>`, `<noscript>`, `<template>`, and `<link>`, `<meta>` and `<base>` in the head;
@@ -81,8 +84,8 @@ A table's first row is its header, as in a Markdown table. A cell that spans col
 A file can't make the build slow or huge, and one that is too much gets a warning naming it instead of stopping the build:
 
 - A file larger than 10 MB is left out of the site.
-- A file that would make a page of more than 250,000 parts (headings, paragraphs, table cells, runs of text and the like) is left out of the site.
-- What is nested more than 256 elements deep, more than 64 lists, quotes and tables inside each other, or more than 16 bold, italic and other inline elements inside each other, is shown as plain text.
+- A file that would make a page of more than 250,000 parts (headings, paragraphs, table cells, runs of text and the like) is left out of the site. Every row of a table has a cell for each of its columns, so one wide row above many short ones counts a cell for each column in each row. A table's cells are counted as it is read, so such a file is left out without reading the rest.
+- What is nested more than 256 elements deep, MathML's included, more than 64 lists, quotes and tables inside each other, or more than 16 bold, italic and other inline elements inside each other, is shown as plain text.
 - `colspan` and `rowspan` can add at most 100,000 cells to a file's tables. Past that, they count as 1.
 
 The file's character set is read as a browser reads it: from a byte order mark, or else from `<meta charset>` near its start, or else it is read as UTF-8. A character set Node can't read is read as UTF-8, with a warning.

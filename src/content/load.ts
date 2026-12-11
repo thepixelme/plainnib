@@ -2,7 +2,7 @@ import type { Dirent } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { isMap, isScalar, isSeq, parse as parseYaml, parseDocument, type Node } from 'yaml';
-import { CONFIG_FILE, isPictureForm, readLinks, VERSIONS_FOLDER, type NavLink } from '../config.ts';
+import { CONFIG_FILE, htmlFoldersOnDisk, isPictureForm, readLinks, VERSIONS_FOLDER, type NavLink } from '../config.ts';
 import { HTML_FILE, htmlPageReader } from '../html/pages.ts';
 import type { ExpandContext } from '../markdown/expand.ts';
 import type { MdNode } from '../markdown/nodes.ts';
@@ -211,8 +211,15 @@ export interface LoadOptions {
  */
 export async function loadContent(folder: string, options: LoadOptions = {}): Promise<Content> {
   const root = resolve(folder);
-  const htmlFolders = options.html ?? [];
+  // Checked against the folder here, where it is read, and named as they are written on disk.
+  const htmlFolders = htmlFoldersOnDisk(options.html ?? [], root);
   const readHtml = htmlFolders.length > 0 ? await htmlPageReader(root, htmlFolders) : undefined;
+  // Matched with their accented letters written one way, as a Mac's disk matches names, so a file in them is never copied as it is.
+  const htmlPrefixes = htmlFolders.map((html) => `${html.normalize('NFC')}/`);
+  const inHtmlFolder = (rel: string) => {
+    const letters = rel.normalize('NFC');
+    return htmlPrefixes.some((prefix) => letters.startsWith(prefix));
+  };
   const ignore = new Set((options.ignore ?? []).map((path) => resolve(path)));
   const languages = options.i18n;
   const main = languages?.default ?? DEFAULT_LANGUAGE;
@@ -278,7 +285,7 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
         } else if (isPartFile(rel)) {
           // A snippet for pages to include: neither a page nor a file of the site.
           continue;
-        } else if (PAGE_FILE.test(entry.name) || (readHtml && HTML_FILE.test(entry.name) && htmlFolders.some((html) => rel.startsWith(`${html}/`)))) {
+        } else if (PAGE_FILE.test(entry.name) || (readHtml && HTML_FILE.test(entry.name) && inHtmlFolder(rel))) {
           const html = !PAGE_FILE.test(entry.name);
           const named = html ? inner.replace(HTML_FILE, '.md') : inner;
           const place = languages ? languages.pageFile(named) : { language: main, baseFile: named };
