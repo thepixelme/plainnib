@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { API_FILE_NAME, apiSiteFiles, type ApiSiteFiles } from '../api/site.ts';
 import { buildSite, buildSiteTo, type SiteBuild } from '../build.ts';
 import { SiteWriter } from '../build/writer.ts';
 import { checkLinks } from '../check/links.ts';
@@ -13,7 +14,7 @@ import { initSite } from './init.ts';
 import { saveReleases } from './releases.ts';
 import { headersFromEnv, labelOf, listTools, type McpTarget } from '../mcp/client.ts';
 import { docsMcpServerFactory } from '../mcp/server.ts';
-import { openSource } from '../mcp/source.ts';
+import { apiSource, openSource } from '../mcp/source.ts';
 import { startDev } from '../server/dev.ts';
 import { startServe } from '../server/serve.ts';
 import { listOf } from '../theme/text.ts';
@@ -29,6 +30,9 @@ Usage:
   plainnib serve [dist]     Serve a built site, with the MCP endpoint at /mcp
   plainnib mcp [source]     MCP server over stdio; the source is a content folder,
                             a built site folder, or a site's URL
+  plainnib build <file...>  dev, build, check and mcp also take one or more OpenAPI,
+                            AsyncAPI or GraphQL files in place of a folder, and make
+                            a site of their pages alone
   plainnib tools <url>      Save the tools an MCP server lists (tools/list) as JSON
   plainnib tools -- <command> [args...]
                             The same, from a server that command starts (stdio)
@@ -44,6 +48,8 @@ Options:
   -p, --port <n>     Port for dev and serve (default: 4180, or the next free one)
       --host         Let other machines reach serve (listens on all addresses)
       --strict       Fail build or check on any warning, such as a broken link
+      --title <text> For a site made from API files: its title (default: the
+                     title in plainnib.json beside the first file, or else the file's)
       --only-version <name>
                      For dev: build and serve only that version of the docs
       --default      For version: make the new version the default one
@@ -70,6 +76,7 @@ async function main(argv: string[]): Promise<number> {
       port: { type: 'string', short: 'p' },
       host: { type: 'boolean' },
       strict: { type: 'boolean' },
+      title: { type: 'string' },
       'header-env': { type: 'string', multiple: true },
       'token-env': { type: 'string' },
       'only-version': { type: 'string' },
@@ -87,9 +94,12 @@ async function main(argv: string[]): Promise<number> {
     console.log(HELP);
     return values.help ? 0 : 1;
   }
-  // `version` takes the version's name, then the folder.
-  const [folderArg, ...rest] = command === 'version' ? extra : [undefined, ...extra];
+  const takesFiles = SITE_COMMANDS.has(command);
+  // `version` takes the version's name, then the folder. The commands that make a site take files too, read below.
+  const [folderArg, ...rest] = command === 'version' ? extra : [undefined, ...(takesFiles ? [] : extra)];
   if (rest.length > 0) throw new Error(`Unexpected arguments: ${rest.join(' ')}`);
+  if (values.title !== undefined && !takesFiles) throw new Error('--title is for a site made from API files, with build, dev, check or mcp.');
+  const site = takesFiles ? await siteOf(positionals.slice(1), values.title) : { folder: '.' };
   if (after && command !== 'tools') throw new Error(`Only tools takes a command after --.`);
   const port = values.port === undefined ? 4180 : Number(values.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port must be a number from 1 to 65535.`);
@@ -98,7 +108,7 @@ async function main(argv: string[]): Promise<number> {
     case 'build': {
       stopOnSignal();
       const started = performance.now();
-      const folder = resolve(target ?? '.');
+      const folder = resolve(site.folder);
       const out = resolve(values.out ?? 'dist');
       // Each file is written as soon as it is made, into a folder that takes the output folder's place once the build is done.
       const writer = await SiteWriter.open(out, folder);
@@ -106,7 +116,7 @@ async function main(argv: string[]): Promise<number> {
       const stopped = () => writer.discardNow();
       process.once('exit', stopped);
       try {
-        const build = await buildSiteTo(folder, writer, { ignore: [out] });
+        const build = await buildSiteTo(folder, writer, { ignore: [out], ...(site.api ? { api: site.api } : {}) });
         report(build);
         if (values.strict && build.warnings.length > 0) {
           await writer.discard();
@@ -138,7 +148,7 @@ async function main(argv: string[]): Promise<number> {
     case 'check': {
       stopOnSignal();
       // It writes no pictures, so takumi-js is used only when it is installed, for its warnings about fonts.
-      const build = await buildSite(resolve(target ?? '.'), { pictures: 'check' });
+      const build = await buildSite(resolve(site.folder), { pictures: 'check', ...(site.api ? { api: site.api } : {}) });
       report(build);
       const links = new Set(build.externalLinks.map((link) => link.url.replace(/#.*$/, ''))).size;
       if (links > 0) console.log(`Checking ${count(links, 'link')} to other sites…`);
@@ -163,7 +173,8 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'dev': {
       const onlyVersion = values['only-version'];
-      const server = await startDev(target ?? '.', { port, host: '127.0.0.1', ...(onlyVersion === undefined ? {} : { onlyVersion }) });
+      if (onlyVersion !== undefined && site.api) throw new Error('--only-version builds one version of a content folder, and a site made from API files has no versions.');
+      const server = await startDev(site.folder, { port, host: '127.0.0.1', ...(onlyVersion === undefined ? {} : { onlyVersion }), ...(site.api ? { api: site.api } : {}) });
       console.log(`Previewing at ${server.url} (Ctrl+C to stop)`);
       await untilStopped();
       await server.close();
@@ -182,13 +193,13 @@ async function main(argv: string[]): Promise<number> {
     case 'mcp': {
       // stdout carries the MCP messages, so everything else goes to stderr.
       console.log = console.error;
-      // Reading a content folder builds it; once read, Ctrl+C stops the server as below.
+      // Reading a content folder or API files builds the site; once read, Ctrl+C stops the server as below.
       const reading = stopOnSignal();
-      const source = await openSource(target ?? '.');
-      const { site } = await source.load();
+      const source = site.api ? await apiSource(site.api) : await openSource(site.folder);
+      const docs = await source.load();
       reading.done();
       const handle = serveStdio(docsMcpServerFactory(source));
-      console.error(`plainnib MCP server: ${site.pages.length} pages from ${source.label}`);
+      console.error(`plainnib MCP server: ${docs.site.pages.length} pages from ${source.label}`);
       await untilStopped(true);
       await handle.close();
       return 0;
@@ -242,6 +253,42 @@ async function main(argv: string[]): Promise<number> {
     default:
       throw new Error(`Unknown command "${command}". Run plainnib --help to see the commands.`);
   }
+}
+
+/** The commands that make a site from a content folder, or from one or more API files in its place. */
+const SITE_COMMANDS = new Set(['build', 'dev', 'check', 'mcp']);
+
+/**
+ * What a command that makes a site makes it from: a content folder (for `mcp`, a built site or a
+ * site's address too), or one or more API files, read from the folder that holds them. A file
+ * that isn't there, or a folder and files together, stops the command.
+ */
+async function siteOf(args: string[], title: string | undefined): Promise<{ folder: string; api?: ApiSiteFiles }> {
+  const kinds = await Promise.all(
+    args.map(async (arg) => {
+      if (/^https?:\/\//i.test(arg)) return 'address';
+      const info = await stat(arg).catch(() => undefined);
+      return info === undefined ? 'missing' : info.isFile() ? 'file' : 'folder';
+    }),
+  );
+  const files = args.filter((_, i) => kinds[i] === 'file');
+  const [first] = args;
+  if (files.length === 0 && args.length <= 1) {
+    // A folder that isn't there is said by the build, as before; a file that isn't there is said here.
+    if (first !== undefined && kinds[0] === 'missing' && API_FILE_NAME.test(first)) throw new Error(`${first} isn't there.`);
+    if (title !== undefined) throw new Error('--title is for a site made from API files. For a content folder, set "title" in plainnib.json.');
+    return { folder: first ?? '.' };
+  }
+  const missing = args.find((_, i) => kinds[i] === 'missing');
+  if (missing !== undefined) throw new Error(`${missing} isn't there.`);
+  const other = args.findIndex((_, i) => kinds[i] !== 'file');
+  if (other !== -1) {
+    if (files.length === 0) throw new Error(`Unexpected arguments: ${args.slice(1).join(' ')}. Give one content folder, or one or more API files.`);
+    const what = kinds[other] === 'address' ? "a site's address" : 'a folder';
+    throw new Error(`${args[other]} is ${what} and ${files[0]} is a file. Give one content folder, or one or more API files, not both.`);
+  }
+  const api = apiSiteFiles(files, title);
+  return { folder: api.root, api };
 }
 
 // Warnings and errors can quote a file or a server, so control characters are taken out before they reach the terminal.

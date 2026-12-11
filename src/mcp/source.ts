@@ -1,5 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
+import type { ApiSiteFiles } from '../api/site.ts';
 import type { PageInfo, PagesFile, SiteBuild } from '../build.ts';
 import { loadSearchFile, searchFilePath, type SearchFile, type SearchIndex } from '../search/index.ts';
 import { encodePath, VERSION } from '../util.ts';
@@ -171,16 +172,32 @@ export function urlSource(siteUrl: string, maxAgeMs = 5 * 60_000): DocsSource {
 }
 
 /**
+ * A site made from API files alone (see src/api/site.ts), built in memory, as `plainnib mcp
+ * api/openapi.yaml` makes.
+ */
+export async function apiSource(files: ApiSiteFiles): Promise<DocsSource> {
+  // Loaded only here, as for a content folder below.
+  const { buildSite } = await import('../build.ts');
+  const source = buildSource(await buildSite(files.root, { pictures: 'skip', api: files }));
+  return { ...source, label: files.files.map((file) => join(files.root, ...file.split('/'))).join(', ') };
+}
+
+/**
  * Picks the source for `plainnib mcp [source]` and `createDocsMcpHandler({ site })`:
  * an http(s) address is a site on the web; a folder with `_plainnib/pages.json` is a built site;
- * any other folder is content, built in memory first.
+ * an OpenAPI, AsyncAPI or GraphQL file makes a site of its pages alone; any other folder is
+ * content, built in memory first.
  */
 export async function openSource(spec: string): Promise<DocsSource> {
   if (/^https?:\/\//i.test(spec)) return urlSource(spec);
   const built = await stat(join(spec, PAGES)).catch(() => undefined);
   if (built?.isFile()) return folderSource(spec);
   const info = await stat(spec).catch(() => undefined);
-  if (!info?.isDirectory()) throw new Error(`${spec} is not a folder or a site address.`);
+  if (info?.isFile()) {
+    const { apiSiteFiles } = await import('../api/site.ts');
+    return apiSource(apiSiteFiles([spec]));
+  }
+  if (!info?.isDirectory()) throw new Error(`${spec} is not a folder, an API file or a site address.`);
   // Loaded only here, so a server reading a built site doesn't load the Markdown pipeline.
   const { buildSite } = await import('../build.ts');
   // The server serves no preview pictures, so it doesn't look for takumi-js, which draws them.

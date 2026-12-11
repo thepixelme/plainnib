@@ -11,6 +11,8 @@ plainnib build [folder]   Write the static site to dist/
 plainnib check [folder]   Check the links to other sites, as well as the build's own checks
 plainnib serve [dist]     Serve a built site, with the MCP endpoint at /mcp
 plainnib mcp [source]     MCP server over stdio
+plainnib build <file...>  dev, build, check and mcp also take OpenAPI, AsyncAPI or GraphQL
+                          files in place of a folder, and make a site of their pages alone
 plainnib tools <address>  Save the tools an MCP server lists, as JSON
 plainnib tools -- <command> [args...]
                           The same, from a server that the command starts
@@ -21,6 +23,21 @@ plainnib version <name> [folder]
 ```
 
 The folder defaults to the current folder, except for `tools`, which needs a server, and `releases`, which needs a repository.
+
+## API files in place of a folder
+
+`dev`, `build`, `check` and `mcp` take one or more OpenAPI, AsyncAPI or GraphQL files in place of the folder, and make a site of their pages alone, reading nothing else from the folder they are in. See [Sites from API files](../guides/api-sites.md).
+
+```bash
+npx plainnib dev api/openapi.yaml
+npx plainnib build api/openapi.yaml api/events.yaml --title "Example APIs"
+```
+
+| Option | Meaning |
+|---|---|
+| `--title <text>` | The site's title. Without it, the `title` in a `plainnib.json` beside the first file, or else the first file's title |
+
+A folder and files together are refused, and so is `--only-version`, since such a site has no versions.
 
 ## init
 
@@ -69,7 +86,8 @@ Runs the [MCP server](../guides/ai-agents.md) over stdio, for agents that start 
 
 - a site's address, such as `https://docs.example.com`;
 - a built site folder, such as `dist`;
-- a content folder, which is built in memory first.
+- a content folder, which is built in memory first;
+- one or more [API files](../guides/api-sites.md), whose site is built in memory first.
 
 ## tools
 

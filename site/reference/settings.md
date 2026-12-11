@@ -143,6 +143,7 @@ Each entry of `openapi` makes the pages for one OpenAPI file. [API reference pag
 | `folder` | none, required | The folder the pages go in, relative to the content folder |
 | `per` | `"tag"` | `"tag"` makes one page per tag; `"operation"` makes one page per operation |
 | `tryIt` | `true` | `false` leaves out the "Try it" panel |
+| `overview` | `false` | `true` adds a page called "Overview" at the top of the folder: the API's version, description and servers, and a link to each of its pages |
 
 `file` and `folder` must be inside the content folder. An entry with another key, or a path that leaves the content folder, stops the build.
 

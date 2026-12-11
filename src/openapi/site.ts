@@ -1,17 +1,18 @@
 import { plainLine } from '../api/blocks.ts';
 import { ApiFiles } from '../api/files.ts';
 import type { ApiReader, ReaderPage } from '../api/reader.ts';
-import type { OpenApiSetting } from '../config.ts';
+import { CONFIG_FILE, type OpenApiSetting } from '../config.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { loadOpenApi } from './load.ts';
 import type { ApiModel } from './model.ts';
 import { planPages } from './pages.ts';
-import { apiIndexBlocks, apiPageBlocks } from './view.ts';
+import { apiIndexBlocks, apiOverviewBlocks, apiPageBlocks } from './view.ts';
 
 /*
- * The `openapi` setting's pages: one page per tag (or per operation), and the folder's own page,
- * which lists every operation. Where they go, and how they join the sidebar, search and the rest,
- * is shared by every API setting (see src/api/pages.ts).
+ * The `openapi` setting's pages: one page per tag (or per operation), the folder's own page,
+ * which lists every operation, and with `"overview": true`, an overview page at the top of the
+ * folder. Where they go, and how they join the sidebar, search and the rest, is shared by every
+ * API setting (see src/api/pages.ts).
  */
 
 /**
@@ -43,6 +44,9 @@ export function openApiModel(apis: ApiFiles, file: string): ApiModel {
   return apis.once('openapi', file, () => loadOpenApi(file, apis.files, apis.warn));
 }
 
+/** The address of the page `"overview": true` adds, inside the entry's folder. */
+const OVERVIEW_SLUG = 'overview';
+
 /** Makes the pages of an `openapi` entry. */
 export const openApiReader: ApiReader<OpenApiSetting> = {
   pages(setting, apis) {
@@ -65,6 +69,23 @@ export const openApiReader: ApiReader<OpenApiSetting> = {
       };
     });
     const lead = plainLine(model.info.summary);
+    if (setting.overview) {
+      const taken = pages.find((page) => page.slug === OVERVIEW_SLUG);
+      if (taken) {
+        throw new Error(
+          `${model.file}: ${taken.what} would be at ${plan.folder ? `${plan.folder}/` : ''}${OVERVIEW_SLUG}/, where "overview": true puts the overview page. ` +
+            `${setting.per === 'operation' ? 'Give the operation another operationId' : 'Rename the tag'}, or take "overview" out of the openapi entry in ${CONFIG_FILE}.`,
+        );
+      }
+      // First in the folder, so the sidebar shows it at the top, unless a `_meta.json` there orders the pages.
+      pages.unshift({
+        slug: OVERVIEW_SLUG,
+        title: 'Overview',
+        description: lead ?? '',
+        what: 'the API\'s Overview page',
+        blocks: (context, links) => apiOverviewBlocks(model, plan, links, { lead: lead !== undefined, per: setting.per }, context),
+      });
+    }
     return {
       from: model.file,
       pages,
