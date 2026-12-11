@@ -21,6 +21,7 @@ import { functionText } from './browser-search.ts';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/webmcp', import.meta.url));
 const SAMPLE = fileURLToPath(new URL('./fixtures/sample', import.meta.url));
+const VERSIONS = fileURLToPath(new URL('./fixtures/versions', import.meta.url));
 const APP_JS = new URL('../assets/app.js', import.meta.url);
 
 // ---- A stand-in for document.modelContext -----------------------------------------------------------
@@ -277,6 +278,7 @@ let scratch: string;
 let fieldBuild: SiteBuild;
 let field: TestSite;
 let sample: TestSite;
+let versioned: TestSite;
 
 before(async () => {
   scratch = await mkdtemp(join(tmpdir(), 'plainnib-webmcp-'));
@@ -300,12 +302,25 @@ before(async () => {
   const samplePage = { href: 'https://preview.example/docs/guides/', base: '/docs/', webmcp: true, modelContext: new ModelContextStandIn('https://preview.example') };
   await open(sampleOut, samplePage);
   sample = { folder: sampleOut, context: samplePage.modelContext, page: samplePage, mcp: createDocsMcpHandler({ site: sampleOut }) };
+
+  // Versions, in two languages, with the search endpoint, served at another address than its `url`.
+  const versionsContent = join(scratch, 'versions-content');
+  await cp(VERSIONS, versionsContent, { recursive: true });
+  const versionsConfig = JSON.parse(await readFile(join(VERSIONS, 'plainnib.json'), 'utf8')) as object;
+  await writeFile(join(versionsContent, 'plainnib.json'), JSON.stringify({ ...versionsConfig, webmcp: true, search: { server: true } }));
+  const versionsOut = join(scratch, 'versions');
+  await writeSite(await buildSite(versionsContent), versionsOut);
+  served.push({ prefix: 'https://versions.example/docs/', folder: versionsOut, search: createDocsSearchHandler({ site: versionsOut }) });
+  const versionsPage = { href: 'https://versions.example/docs/1.x/guides/install/', base: '/docs/', webmcp: true, modelContext: new ModelContextStandIn('https://versions.example') };
+  await open(versionsOut, versionsPage);
+  versioned = { folder: versionsOut, context: versionsPage.modelContext, page: versionsPage, mcp: createDocsMcpHandler({ site: versionsOut }) };
 });
 
 after(async () => {
   console.warn = consoleWarn;
   await field?.mcp.close();
   await sample?.mcp.close();
+  await versioned?.mcp.close();
   await rm(scratch, { recursive: true, force: true });
 });
 
@@ -313,7 +328,7 @@ after(async () => {
 // ---- The tools, beside the MCP server's ------------------------------------------------------------
 
 test('the page offers four tools, named, described and taking input as the MCP server lists its tools', async () => {
-  for (const site of [field, sample]) {
+  for (const site of [field, sample, versioned]) {
     const tools = await site.context.getTools();
     assert.deepEqual(
       tools.map((tool) => tool.name),
@@ -342,6 +357,11 @@ test('the page offers four tools, named, described and taking input as the MCP s
   assert.match(fieldTools[2]?.description ?? '', /pass section, one of: Guides \(`guides`\), Reference \(`reference`\)\.$/);
   assert.equal((fieldTools[0]?.inputSchema?.properties as Record<string, { description: string }>).language.description, 'The language of the docs to use. One of: en (English, the default), vi (Tiếng Việt). Without it, the default language');
   assert.deepEqual((await sample.context.getTools())[0]?.inputSchema, { type: 'object', properties: {} });
+  // With versions, the tools take a version, and open_page says what it does with one.
+  const versionTools = await versioned.context.getTools();
+  assert.deepEqual(Object.keys((versionTools[1]?.inputSchema?.properties ?? {}) as object), ['url', 'language', 'version']);
+  assert.match(versionTools[3]?.description ?? '', /With language, opens that language's version of the page\. With version, opens the page in that version of the docs\.$/);
+  assert.doesNotMatch(fieldTools[3]?.description ?? '', /With version/);
 });
 
 /** Inputs, and what the answer must be besides the MCP server's: a pattern it matches, or `false` for a failure. */
@@ -487,6 +507,88 @@ test('in one language, search asks the search endpoint, and searches the index o
   } finally {
     endpoint.searchFails = false;
   }
+});
+
+test('with versions, list_pages, read_page and search_docs answer as the MCP server does, in the version asked for', async () => {
+  const cases: Case[] = [
+    ['list_pages', {}, /^Acme: 5 pages in English \(`en`\), version `2\.0` \(the default\)\.\n/],
+    ['list_pages', { version: '1.x' }, /^Acme: 3 pages in English \(`en`\), version `1\.x`\.\n/],
+    ['list_pages', { version: 'NEXT', language: 'vi' }, /^Acme: 2 pages in Tiếng Việt \(`vi`\), version Next \(`next`\)\./],
+    ['list_pages', { version: '3.0' }, false],
+    ['list_pages', { version: '0.9' }, false],
+    // By path in the version asked for, or the one the address names, or the default one.
+    ['read_page', { url: 'guides/install' }, /^# Install\n\nURL: https:\/\/example\.com\/docs\/guides\/install\/\n[^]*\nVersion: `2\.0` \(the default\)\. Also in Next/],
+    ['read_page', { url: 'guides/install', version: '1.x' }, /^# Install\n\nURL: https:\/\/example\.com\/docs\/1\.x\/guides\/install\/\n/],
+    ['read_page', { url: 'https://versions.example/docs/1.x/guides/install/' }, /^# Install\n\nURL: https:\/\/example\.com\/docs\/1\.x\/guides\/install\/\n/],
+    ['read_page', { url: '/docs/next/guides/install/', version: '2.0' }, /^# Install\n\nURL: https:\/\/example\.com\/docs\/guides\/install\/\n/],
+    ['read_page', { url: 'guides/install', version: 'next', language: 'vi' }, /^# Cài đặt\n\nURL: https:\/\/example\.com\/docs\/vi\/next\/guides\/install\/\n/],
+    ['read_page', { url: 'vi/1.x/guides/install' }, /isn't translated into Tiếng Việt \(`vi`\) yet\.\nVersion: `1\.x`\./],
+    ['read_page', { url: 'guides/legacy-setup', version: '1.x' }, /\nVersion: `1\.x`\. Only in this version\.\n/],
+    ['read_page', { url: 'guides/legacy-setup' }, false],
+    ['read_page', { url: 'guides/streaming', version: '1.x' }, false],
+    ['read_page', { url: '0.9/guides/install' }, false],
+    ['read_page', { url: 'guides/install', version: '0.9' }, false],
+    ['read_page', { url: 'guides/legacy-setp', version: '1.x' }, false],
+    ['read_page', { url: 'guides/install', version: '3.0' }, false],
+  ];
+  for (const [name, args, expected] of cases) {
+    const answer = await same(versioned, name, args);
+    if (expected === false) assert.ok(answer.isError, `${name} ${JSON.stringify(args)} fails`);
+    else assert.match(answer.text, expected, `${name} ${JSON.stringify(args)}`);
+  }
+  assert.equal(
+    (await same(versioned, 'read_page', { url: 'guides/legacy-setup' })).text,
+    "The page at \"guides/legacy-setup\" isn't in version `2.0` (the default). It is in `1.x`: pass version to read it there.",
+  );
+
+  // Searches, from the endpoint, with the version, and then, once it fails, from each version's own index.
+  const searches: Case[] = [
+    ['search_docs', { query: 'archive' }, /^No results for "archive" in English \(`en`\), version `2\.0` \(the default\)\./],
+    ['search_docs', { query: 'archive', version: '1.x' }, /^Results in English \(`en`\), version `1\.x`:\n\n1\. Install › Get it\n {3}https:\/\/example\.com\/docs\/1\.x\/guides\/install\/#get-it\n/],
+    ['search_docs', { query: 'stream', version: 'next' }, /^Results in English \(`en`\), version Next \(`next`\):\n\n1\. Streaming\n/],
+    ['search_docs', { query: 'cài đặt', version: 'next', language: 'vi' }, /^Results in Tiếng Việt \(`vi`\), version Next \(`next`\):\n\n1\. Cài đặt › Tải về\n/],
+    ['search_docs', { query: 'installer', version: '2.0' }, /^Results in English \(`en`\), version `2\.0` \(the default\):\n\n1\. Install › Get it\n {3}https:\/\/example\.com\/docs\/guides\/install\/#get-it\n/],
+    ['search_docs', { query: 'orders', section: 'reference', version: '1.x' }, false],
+    ['search_docs', { query: 'install', version: '0.9' }, false],
+  ];
+  const prefix = 'https://versions.example/docs/';
+  const read = (from: number) => fetched.slice(from).filter((url) => url.startsWith(prefix)).map((url) => url.slice(prefix.length));
+  const before = fetched.length;
+  for (const [name, args, expected] of searches) {
+    const answer = await same(versioned, name, args);
+    if (expected === false) assert.ok(answer.isError, `${name} ${JSON.stringify(args)} fails`);
+    else assert.match(answer.text, expected, `${name} ${JSON.stringify(args)}`);
+  }
+  const asked = read(before);
+  assert.ok(asked.includes('_plainnib/search?q=archive&limit=8&version=1.x'), 'the endpoint is asked for 1.x');
+  assert.ok(asked.includes('_plainnib/search?q=c%C3%A0i+%C4%91%E1%BA%B7t&limit=8&lang=vi&version=next'), 'and for next, in Vietnamese');
+  assert.ok(asked.includes('_plainnib/search?q=archive&limit=8'), 'and for the default version, without one');
+  assert.ok(!asked.some((url) => url.endsWith('.json') && url.includes('search')), 'and no index is downloaded');
+
+  const endpoint = served.find((site) => site.folder === versioned.folder) as ServedSite;
+  endpoint.searchFails = true;
+  try {
+    const failing = fetched.length;
+    for (const [name, args, expected] of searches) {
+      const answer = await same(versioned, name, args);
+      if (expected === false) assert.ok(answer.isError, `${name} ${JSON.stringify(args)} fails`);
+      else assert.match(answer.text, expected, `${name} ${JSON.stringify(args)}`);
+    }
+    assert.deepEqual(
+      read(failing).filter((url) => url.endsWith('.json')),
+      ['_plainnib/search.json', '_plainnib/versions/1.x/search.json', '_plainnib/versions/next/search.json', '_plainnib/versions/next/search.vi.json'],
+    );
+  } finally {
+    endpoint.searchFails = false;
+  }
+
+  // open_page opens a page in the version asked for.
+  show(versioned.page);
+  const went = opened.length;
+  assert.match(await webAnswer(versioned.context, 'open_page', { url: 'guides/install', version: 'next' }), /^Opened Install in this tab: https:\/\/versions\.example\/docs\/next\/guides\/install\/$/);
+  assert.equal(await webAnswer(versioned.context, 'open_page', { url: 'guides/install', version: '0.9' }), (await mcpAnswer(versioned.mcp, 'read_page', { url: 'guides/install', version: '0.9' })).text);
+  assert.deepEqual(opened.slice(went), ['https://versions.example/docs/next/guides/install/']);
+  show(field.page);
 });
 
 // ---- open_page ------------------------------------------------------------------------------------------

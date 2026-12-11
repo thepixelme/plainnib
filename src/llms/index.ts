@@ -46,32 +46,68 @@ export interface LlmsLanguage {
   home: string;
 }
 
-/** Where a language's files go: `''` at the top, or `vi/`. */
-const prefixOf = (language?: LlmsLanguage) => (language?.home ? `${language.home}/` : '');
+/** One of the docs' versions, as the llms files of a version name it. */
+export interface LlmsVersion {
+  name: string;
+  /** What the version menu calls it, in the language of the file. */
+  label: string;
+  /** Set on the version whose pages the file lists. */
+  current?: true;
+  /** Set on the default version. */
+  default?: true;
+  /** Its `llms.txt` in the language of the file, as a full address; for a version on a site of its own, that site's address. */
+  href: string;
+  /** Set on a version on a site of its own. */
+  elsewhere?: true;
+}
+
+/** With versions, where the files of a version go in a language, and what they say of every version. */
+export interface LlmsVersions {
+  /** The version's home page in the language: `''` for the default version in the default language, `1.x`, `vi/1.x`. */
+  home: string;
+  /** Every version, newest first. */
+  all: LlmsVersion[];
+}
+
+/** Where the files of a home page go: `''` at the top, or `vi/`. */
+const prefixOf = (home: string) => (home ? `${home}/` : '');
 
 /**
  * Every llms file of a site, by path. With translations, each language has its own files, holding
  * only its pages: the default language's at the top, as without translations, and the others'
  * under their prefix, such as `vi/llms.txt`. Each `llms.txt` names the other languages' own.
+ *
+ * With versions, this is called once for each version, with its pages, and `versions` says, for
+ * each language's files (`undefined` without translations), where the version's go and what they
+ * say of the others: `1.x/llms.txt`, `vi/1.x/llms.txt`. Each language's `home` is then the
+ * version's home page in that language.
  */
-export function llmsFiles(config: SiteConfig, urls: SiteUrls, pages: LlmsPage[], languages?: LlmsLanguage[]): Map<string, string> {
+export function llmsFiles(
+  config: SiteConfig,
+  urls: SiteUrls,
+  pages: LlmsPage[],
+  languages?: LlmsLanguage[],
+  versions?: (language: string | undefined) => LlmsVersions,
+): Map<string, string> {
   const files = new Map<string, string>();
   for (const language of languages ?? [undefined]) {
     const own = language ? pages.filter((page) => page.language === language.code) : pages;
-    const prefix = prefixOf(language);
-    files.set(`${prefix}llms.txt`, buildLlmsTxt(config, urls, own, language && { language, languages: languages ?? [] }));
-    files.set(`${prefix}llms-full.txt`, buildLlmsFull(config, urls, own, undefined, language));
-    for (const section of llmsSections(own, language)) files.set(section.file, buildLlmsFull(config, urls, own, section, language));
+    const placed = versions?.(language?.code);
+    const home = placed?.home ?? language?.home ?? '';
+    const prefix = prefixOf(home);
+    files.set(`${prefix}llms.txt`, buildLlmsTxt(config, urls, own, home, language && { language, languages: languages ?? [] }, placed?.all));
+    files.set(`${prefix}llms-full.txt`, buildLlmsFull(config, urls, own, undefined, home));
+    for (const section of llmsSections(own, home)) files.set(section.file, buildLlmsFull(config, urls, own, section, home));
   }
   return files;
 }
 
-/** The sections of a site, in the order their pages come, each with the path of its own `llms-full.txt`. */
-export function llmsSections(pages: LlmsPage[], language?: LlmsLanguage): LlmsSection[] {
+/** The sections of a site, in the order their pages come, each with the path of its own `llms-full.txt`, under `home`. */
+export function llmsSections(pages: LlmsPage[], home = ''): LlmsSection[] {
   const sections = new Map<string, LlmsSection>();
   for (const page of pages) {
     if (page.sectionName && !sections.has(page.sectionName)) {
-      sections.set(page.sectionName, { name: page.sectionName, title: page.section, file: `${prefixOf(language)}${page.sectionName}/llms-full.txt` });
+      sections.set(page.sectionName, { name: page.sectionName, title: page.section, file: `${prefixOf(home)}${page.sectionName}/llms-full.txt` });
     }
   }
   return [...sections.values()];
@@ -80,13 +116,18 @@ export function llmsSections(pages: LlmsPage[], language?: LlmsLanguage): LlmsSe
 /**
  * `/llms.txt` as described on llmstxt.org: title, summary, then a list of pages per section.
  * Each section starts with a link to its own `llms-full.txt`. With translations, a line after the
- * summary names the pages' language and links to the other languages' own `llms.txt`.
+ * summary names the pages' language and links to the other languages' own `llms.txt`. With
+ * versions, another names the pages' version, and links to the other versions' own `llms.txt`, in
+ * the same language, and to the versions on sites of their own. `home` is where the files are:
+ * the home page of the pages' language, in their version.
  */
 export function buildLlmsTxt(
   config: SiteConfig,
   urls: SiteUrls,
   pages: LlmsPage[],
+  home: string,
   i18n?: { language: LlmsLanguage; languages: LlmsLanguage[] },
+  versions?: LlmsVersion[],
 ): string {
   const lines = [heading(1, config.title), ''];
   if (config.description) lines.push(quote(config.description), '');
@@ -95,14 +136,32 @@ export function buildLlmsTxt(
     const parts: MdNode[] = [plain(`These are the pages in ${i18n.language.name.replace(/\s+/g, ' ')}.`)];
     if (others.length > 0) {
       parts.push(plain(' Other languages have their own list: '));
-      others.forEach((other, i) => parts.push(...(i > 0 ? [plain(', ')] : []), link(urls.absolute(`${prefixOf(other)}llms.txt`), other.name)));
+      others.forEach((other, i) => parts.push(...(i > 0 ? [plain(', ')] : []), link(urls.absolute(`${prefixOf(other.home)}llms.txt`), other.name)));
+      parts.push(plain('.'));
+    }
+    lines.push(line(...parts), '');
+  }
+  const current = versions?.find((version) => version.current);
+  if (versions && current) {
+    const named = (version: LlmsVersion) => `${version.label}${version.default ? ' (the default)' : ''}`;
+    const parts: MdNode[] = [plain(`These are the pages of version ${named(current).replace(/\s+/g, ' ')}.`)];
+    const others = versions.filter((version) => !version.current && !version.elsewhere);
+    if (others.length > 0) {
+      parts.push(plain(' Other versions have their own list: '));
+      others.forEach((other, i) => parts.push(...(i > 0 ? [plain(', ')] : []), link(other.href, named(other).replace(/\s+/g, ' '))));
+      parts.push(plain('.'));
+    }
+    const away = versions.filter((version) => version.elsewhere);
+    if (away.length > 0) {
+      parts.push(plain(' On sites of their own: '));
+      away.forEach((other, i) => parts.push(...(i > 0 ? [plain(', ')] : []), link(other.href, named(other).replace(/\s+/g, ' '))));
       parts.push(plain('.'));
     }
     lines.push(line(...parts), '');
   }
   const groups = new Map<string, LlmsPage[]>();
   for (const page of pages) groups.set(page.sectionName, [...(groups.get(page.sectionName) ?? []), page]);
-  const files = new Map(llmsSections(pages, i18n?.language).map((section) => [section.name, section]));
+  const files = new Map(llmsSections(pages, home).map((section) => [section.name, section]));
   // Top-level pages come first, under "Docs".
   const order = [...groups.keys()].sort((a, b) => Number(a !== '') - Number(b !== ''));
   for (const name of order) {
@@ -122,17 +181,17 @@ export function buildLlmsTxt(
 
 /**
  * `/llms-full.txt`: every page's Markdown in one file, in sidebar order. With `section`, only that
- * section's pages. With `language`, the pages are that language's, under its home page.
+ * section's pages. `home` is the path of the pages' home page: their language's, in their version.
  */
-export function buildLlmsFull(config: SiteConfig, urls: SiteUrls, pages: LlmsPage[], section?: LlmsSection, language?: LlmsLanguage): string {
+export function buildLlmsFull(config: SiteConfig, urls: SiteUrls, pages: LlmsPage[], section?: LlmsSection, home = ''): string {
   const chosen = section ? pages.filter((page) => page.sectionName === section.name) : pages;
   const intro = [heading(1, section ? `${config.title}: ${section.title}` : config.title), ''];
   if (config.description) intro.push(quote(config.description), '');
-  const home = urls.absolutePage(language?.home ?? '');
+  const address = urls.absolutePage(home);
   intro.push(
     section
-      ? `Every page of the "${line(words(section.title))}" section of ${home}, one after another.`
-      : `Every page of ${home}, one after another.`,
+      ? `Every page of the "${line(words(section.title))}" section of ${address}, one after another.`
+      : `Every page of ${address}, one after another.`,
     '',
   );
   const parts = chosen.map((page) => {

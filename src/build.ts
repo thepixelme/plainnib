@@ -14,7 +14,7 @@ import { inFolder, Versions, type VersionPlace } from './content/versions.ts';
 import { accentWarnings } from './theme/colour.ts';
 import { buildFeed, feedPath } from './feed/rss.ts';
 import { GRAPH_CSS, GRAPH_SCRIPT, graphHtml, graphMarkdown, graphOf, MOST_PAGES, tooLargeHtml, tooLargeMarkdown, type Graph, type GraphPage } from './graph/view.ts';
-import { llmsFiles, type LlmsPage } from './llms/index.ts';
+import { llmsFiles, type LlmsPage, type LlmsVersion, type LlmsVersions } from './llms/index.ts';
 import { TypeFiles } from './markdown/auto-type-table.ts';
 import { changelogEntries } from './markdown/changelog.ts';
 import { followLead } from './markdown/include.ts';
@@ -504,7 +504,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
       },
     };
   };
-  const pictureOf = previewPictures(config, urls, targets.assets, (message) => warnings.push(message), assetPaths);
+  // In a version, a page's `image` starting with `/` is read from the version's top, as its links are.
+  const pictureOf = previewPictures(config, urls, targets.assets, (message) => warnings.push(message), assetPaths, versions ? (page) => targetsOfVersion(page).top : undefined);
   // Preview pictures are drawn by `build`, not `dev`, which keeps its rebuilds fast, nor `check` or the MCP server, which write no site.
   const pictures = options.dev ? 'skip' : (options.pictures ?? 'draw');
   const social =
@@ -860,10 +861,16 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     for (const [path, file] of social.files()) generated(path, file);
   }
   // Each language has its own search index, of its real translations: `search.json` for the default language, `search.vi.json` for Vietnamese.
+  // With versions, those are the default version's, and each other version has its own: `versions/1.x/search.json`, `versions/1.x/search.vi.json`.
   const languageOfPage = new Map(pages.map((page) => [page.path, page.language]));
-  for (const code of codes) {
-    const docs = languages ? searchDocs.filter((doc) => languageOfPage.get(doc.path) === code) : searchDocs;
-    generated(searchFilePath(code === codes[0] ? undefined : code), { data: JSON.stringify(buildSearchFile(docs)) });
+  const versionOfPage = new Map(pages.map((page) => [page.path, page.version]));
+  for (const part of versions ? parts : [main]) {
+    const place = part.version;
+    const inVersion = place ? searchDocs.filter((doc) => versionOfPage.get(doc.path) === place.name) : searchDocs;
+    for (const code of codes) {
+      const docs = languages ? inVersion.filter((doc) => languageOfPage.get(doc.path) === code) : inVersion;
+      generated(searchFilePath(code === codes[0] ? undefined : code, place?.prefix || undefined), { data: JSON.stringify(buildSearchFile(docs)) });
+    }
   }
   const pagesFile: PagesFile = {
     version: 1,
@@ -896,11 +903,35 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     generated(WEBMCP_FILE, { data: await webMcpFile(pagesFile) });
   }
   // With translations, each language has its own llms files: `llms.txt` for the default language, `vi/llms.txt` for Vietnamese.
-  const llmsLanguages = languages?.all.map((code) => ({ code, name: languages.name(code), home: languages.address(code, '') }));
-  // With versions, the llms files list the default version's pages, for now.
-  // The two lists have an entry for each page, in the same order.
-  const llmsShown = versions ? llmsPages.filter((_, i) => pages[i]?.version === versions.default.name) : llmsPages;
-  for (const [path, data] of llmsFiles(config, urls, llmsShown, llmsLanguages)) generated(path, { data });
+  // With versions, each version has its own in each language, at its home page: `1.x/llms.txt`, `vi/1.x/llms.txt`.
+  /** A version's home page in a language: `''` for the default version in the default language. */
+  const homeIn = (prefix: string, code: string) => languages?.address(code, prefix) ?? prefix;
+  for (const part of versions ? parts : [main]) {
+    const place = part.version;
+    const llmsLanguages = languages?.all.map((code) => ({ code, name: languages.name(code), home: homeIn(place?.prefix ?? '', code) }));
+    // The two lists have an entry for each page, in the same order.
+    const own = place ? llmsPages.filter((_, i) => pages[i]?.version === place.name) : llmsPages;
+    // Each version's files name the others', in the same language, and the address of each version on a site of its own.
+    const llmsVersions =
+      versions &&
+      place &&
+      ((code: string | undefined): LlmsVersions => ({
+        home: homeIn(place.prefix, code ?? codes[0] ?? DEFAULT_LANGUAGE),
+        all: versions.all.map((version): LlmsVersion => {
+          const label = (code !== undefined ? version.labels?.[code] : undefined) ?? version.label;
+          const home = homeIn(versions.place(version.name).prefix, code ?? codes[0] ?? DEFAULT_LANGUAGE);
+          return {
+            name: version.name,
+            label,
+            ...(version.name === place.name ? { current: true as const } : {}),
+            ...(version === versions.default ? { default: true as const } : {}),
+            href: version.url ?? urls.absolute(`${home ? `${home}/` : ''}llms.txt`),
+            ...(version.url !== undefined ? { elsewhere: true as const } : {}),
+          };
+        }),
+      }));
+    for (const [path, data] of llmsFiles(config, urls, own, llmsLanguages, llmsVersions)) generated(path, { data });
+  }
 
   // Header, banner and folder-file links are site paths such as `/status/`; check them against every file made.
   for (const link of navLinks) {

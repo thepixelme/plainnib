@@ -22,6 +22,10 @@ The [MCP server](ai-agents.md) reads the same index, so agents and people get th
 
 On a site with [translations](translations.md#search-in-each-language), each language has its own index, such as `/_plainnib/search.vi.json`, and readers search only their language's pages. Accents are ignored, so `duong` finds `đường`, and Chinese, Japanese and Thai are matched by pairs of characters, since they don't put spaces between words.
 
+## Versions
+
+On a site with [versions](versions.md#search-and-agents), readers search only the version they are reading. Each version has its own index for each language, beside the default version's: `/_plainnib/versions/1.x/search.json`, and with translations `/_plainnib/versions/1.x/search.vi.json`. The default version's are `/_plainnib/search.json` and the rest, as on a site without versions.
+
 ## A search endpoint
 
 On a large site, the index is large too, and a reader downloads all of it before their first result. With a search endpoint, each search asks a server instead, and the index isn't downloaded:
@@ -75,6 +79,7 @@ export default createDocsSearchHandler({ site: 'dist' });
 | `limit` | How many results to give, from 1 to 20. The default is 10, as many as the search dialog shows |
 | `section` | A top-level folder's name, such as `guides`, to search only that folder |
 | `lang` | On a site with [translations](translations.md), the language to search, such as `vi` |
+| `version` | On a site with [versions](versions.md), the version to search, such as `1.x`. Without it, the default version. A version on a site of its own, with `url`, gets status 400, with its address |
 
 - Each parameter can be given once. A bad parameter gets status 400, and an index that can't be read status 500, each with an `error` in plain words.
 - It answers `GET` and `HEAD` requests only.

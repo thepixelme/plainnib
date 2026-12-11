@@ -18,7 +18,9 @@ export interface SearchDoc {
 
 /**
  * A search index file, read by both the browser and the MCP server: `/_plainnib/search.json` for the
- * default language, and `/_plainnib/search.vi.json` for each other language, such as `vi`.
+ * default language, and `/_plainnib/search.vi.json` for each other language, such as `vi`. With
+ * versions, those are the default version's, and each other version has its own in a folder named
+ * after it: `/_plainnib/versions/1.x/search.json`, `/_plainnib/versions/1.x/search.vi.json`.
  */
 export interface SearchFile {
   /**
@@ -61,9 +63,15 @@ const OPTIONS: SearchFile['options'] = {
 
 const SEARCH_OPTIONS: SearchFile['searchOptions'] = { boost: { title: 3, heading: 2 }, prefix: true, fuzzy: 0.2 };
 
-/** A language's index file: `_plainnib/search.json` for the default language, `_plainnib/search.vi.json` for `vi`. */
-export function searchFilePath(language?: string): string {
-  return language ? `_plainnib/search.${language}.json` : '_plainnib/search.json';
+/**
+ * A language's index file: `_plainnib/search.json` for the default language, `_plainnib/search.vi.json`
+ * for `vi`. With `version`, the name of a version other than the default, that version's:
+ * `_plainnib/versions/1.x/search.json`. A version's name may hold dots, so it names a folder rather
+ * than joining the language's code in the file's name, where `1.x` and `vi` could be read two ways.
+ */
+export function searchFilePath(language?: string, version?: string): string {
+  const folder = version ? `_plainnib/versions/${version}` : '_plainnib';
+  return language ? `${folder}/search.${language}.json` : `${folder}/search.json`;
 }
 
 export function buildSearchFile(docs: SearchDoc[]): SearchFile {
