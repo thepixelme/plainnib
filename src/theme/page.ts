@@ -143,6 +143,8 @@ export function renderPage(view: PageView): string {
   const head = [
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    // With `webmcp`, the origin trial tokens, so readers on Chrome and Edge get the tools without a flag.
+    ...(config.webmcp?.trialTokens ?? []).map((token) => `<meta http-equiv="origin-trial" content="${esc(token)}">`),
     `<title>${esc(docTitle)}</title>`,
     description && `<meta name="description" content="${esc(description)}">`,
     config.credit && '<meta name="generator" content="plainnib">',
@@ -221,7 +223,8 @@ export function renderPage(view: PageView): string {
   return [
     '<!doctype html>',
     // `data-search-server` has the browser ask the search endpoint, and tells `serve` to answer it.
-    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${config.search.server ? ' data-search-server' : ''}${frameAttributes(frame, headerTabs)}>`,
+    // `data-webmcp` has app.js load the tools for the agent in the browser, where the browser has WebMCP.
+    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${config.search.server ? ' data-search-server' : ''}${config.webmcp ? ' data-webmcp' : ''}${frameAttributes(frame, headerTabs)}>`,
     `<head>\n${head.filter(Boolean).join('\n')}\n</head>`,
     `<body>\n${body.filter(Boolean).join('\n')}\n</body>`,
     '</html>',

@@ -112,6 +112,20 @@ export interface SiteConfig {
    * of plainnib's own docs.
    */
   frame: FrameSetting;
+  /**
+   * Offer the MCP server's tools, and one that opens a page, to the agent in the reader's browser,
+   * through WebMCP, which no browser ships to everyone yet. Default: off.
+   */
+  webmcp?: WebMcpSetting;
+}
+
+/** The `webmcp` setting: `true`, or `{"trialTokens": […]}`. */
+export interface WebMcpSetting {
+  /**
+   * Origin trial tokens from Chrome's and Edge's trial pages, written into each page's head, so
+   * readers on those browsers get the tools without turning on a flag.
+   */
+  trialTokens: string[];
 }
 
 /** The layouts `frame` can name. `docs` is the default, and adds nothing to the pages. */
@@ -267,6 +281,8 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
   if (i18n) config.i18n = i18n;
   const socialImages = readSocialImages(input.socialImages);
   if (socialImages) config.socialImages = socialImages;
+  const webmcp = readWebMcp(input.webmcp);
+  if (webmcp) config.webmcp = webmcp;
   if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');
   if (input.banner !== undefined) config.banner = readBanner(input.banner);
   const github = readGitHub(input.github);
@@ -563,6 +579,40 @@ function readSocialImages(value: unknown): SocialImagesSetting | undefined {
     );
   }
   return { fonts: (fonts as string[]).map((path) => path.trim()) };
+}
+
+const WEBMCP_EXAMPLE = 'true, or {"trialTokens": ["…"]} with the tokens from Chrome\'s and Edge\'s origin trial pages';
+/** An origin trial token as Chrome and Edge give it: base64, in either alphabet. */
+const TRIAL_TOKEN = /^[A-Za-z\d+/_-]+={0,2}$/;
+
+/**
+ * Reads `webmcp`: `true` or `false`, or `{"trialTokens": […]}`. Each token is written into every
+ * page's head, so it must be one token as the trial page gives it, not the whole `<meta>` tag.
+ */
+function readWebMcp(value: unknown): WebMcpSetting | undefined {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) return { trialTokens: [] };
+  if (!isObject(value)) throw new Error(`${CONFIG_FILE}: "webmcp" must be ${WEBMCP_EXAMPLE}.`);
+  for (const key of Object.keys(value)) {
+    if (key !== 'trialTokens') throw new Error(`${CONFIG_FILE}: "webmcp" has "${key}", which isn't one of its settings: "trialTokens".`);
+  }
+  const tokens = value.trialTokens ?? [];
+  if (!Array.isArray(tokens) || !tokens.every((token) => typeof token === 'string' && token.trim() !== '')) {
+    throw new Error(`${CONFIG_FILE}: "webmcp.trialTokens" must be a list of origin trial tokens, each as Chrome's or Edge's trial page gives it, such as ["A1b2…"].`);
+  }
+  const trialTokens: string[] = [];
+  for (const raw of tokens as string[]) {
+    const token = raw.trim();
+    if (!TRIAL_TOKEN.test(token)) {
+      const shown = token.length > 40 ? `${token.slice(0, 40)}…` : token;
+      throw new Error(
+        `${CONFIG_FILE}: "webmcp.trialTokens" has ${JSON.stringify(shown)}, which isn't an origin trial token. ` +
+          'Write only the token the trial page gives, a long run of letters, digits, "+", "/" and "=", not the whole <meta> tag.',
+      );
+    }
+    if (!trialTokens.includes(token)) trialTokens.push(token);
+  }
+  return { trialTokens };
 }
 
 const I18N_KEYS = ['defaultLanguage', 'languages', 'parser', 'names', 'text'];

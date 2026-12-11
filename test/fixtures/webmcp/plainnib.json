@@ -1,0 +1,12 @@
+{
+  "title": "Field Guide",
+  "description": "A small site for the WebMCP tests: two languages, two sections, fields and variants.",
+  "url": "https://example.com/docs/",
+  "i18n": {
+    "defaultLanguage": "en",
+    "languages": ["en", "vi"],
+    "names": { "en": "English", "vi": "Tiếng Việt" }
+  },
+  "frontmatter": { "type": "object", "properties": { "audience": { "type": "string" } } },
+  "webmcp": { "trialTokens": ["AkZpZWxkIEd1aWRlIHRyaWFsIHRva2VuIGZvciB0ZXN0cyBvbmx5", "Qm90aCBDaHJvbWUgYW5kIEVkZ2U+PQ=="] }
+}

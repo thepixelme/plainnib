@@ -576,6 +576,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     pages,
   };
   generated('_plainnib/pages.json', { data: JSON.stringify(pagesFile, null, 2) });
+  if (config.webmcp) generated('_plainnib/webmcp.js', { source: join(ASSETS_DIR, 'webmcp.js') });
   // With translations, each language has its own llms files: `llms.txt` for the default language, `vi/llms.txt` for Vietnamese.
   const llmsLanguages = languages?.all.map((code) => ({ code, name: languages.name(code), home: languages.address(code, '') }));
   for (const [path, data] of llmsFiles(config, urls, llmsPages, llmsLanguages)) generated(path, { data });
