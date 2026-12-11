@@ -235,12 +235,31 @@ export const LANGUAGE_CODE = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|\d{3
 /** The `search` setting. */
 export interface SearchSetting {
   /**
-   * Pages ask `<base>_plainnib/search`, which `serve`, `dev` and `createDocsSearchHandler` answer,
-   * instead of downloading the whole index; if it doesn't answer, they download the index as
-   * before. Default: false.
+   * `true`: pages ask `<base>_plainnib/search`, which `serve`, `dev` and `createDocsSearchHandler`
+   * answer, instead of downloading the whole index. An address, such as
+   * `https://search.example.com/docs`: pages ask it instead, with the same query, and expect the
+   * same answer. Either way, if it doesn't answer, they download the index as before. Default: false.
    */
-  server: boolean;
+  server: boolean | string;
+  /**
+   * A hosted search service that pages ask instead, with the records `plainnib search upload`
+   * sends it. Default: none.
+   */
+  service?: SearchService;
 }
+
+/**
+ * A hosted search service, as the `search.service` setting names it. Every page carries it, so it
+ * holds only what browsers need: where the index is, and the key that can only search it. The key
+ * that can write is read from the environment by `plainnib search upload`, never from the settings.
+ */
+export type SearchService =
+  | { name: 'algolia'; app: string; index: string; searchKey: string }
+  | { name: 'meilisearch'; host: string; index: string; searchKey: string }
+  | { name: 'typesense'; host: string; collection: string; searchKey: string };
+
+/** The services `search.service` can name. */
+export const SEARCH_SERVICES = ['algolia', 'meilisearch', 'typesense'] as const;
 
 /**
  * The `feedback` setting, read. `{"url": …}` has the browser post each answer there as JSON.
@@ -873,17 +892,156 @@ export function isPictureForm(value: string): boolean {
   return !value.startsWith('//') && !/^[a-z][a-z\d+.-]*:/i.test(value);
 }
 
-/** Reads `search`: `{"server": true}` or `{"server": false}`. */
+/** Hosts that a search address or a service's `host` may name with plain `http://`, for testing on this computer. */
+const SEARCH_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
+
+/**
+ * Reads `search`: `{"server": true}`, `{"server": false}` or `{"server": "<address>"}`, and
+ * `{"service": {…}}`. An address and a service together are refused, since pages ask one of them.
+ */
 function readSearch(value: unknown): SearchSetting {
   if (value === undefined) return { server: false };
   if (!isObject(value)) throw new Error(`${CONFIG_FILE}: "search" must be an object, such as {"server": true}.`);
   for (const key of Object.keys(value)) {
-    if (key !== 'server') throw new Error(`${CONFIG_FILE}: "search" has "${key}", which isn't one of its settings: "server".`);
+    if (key !== 'server' && key !== 'service') throw new Error(`${CONFIG_FILE}: "search" has "${key}", which isn't one of its settings: "server", "service".`);
   }
-  if (value.server !== undefined && typeof value.server !== 'boolean') {
-    throw new Error(`${CONFIG_FILE}: "search.server" must be true or false.`);
+  const server = readSearchServer(value.server);
+  if (value.service === undefined) return { server };
+  const service = readSearchService(value.service);
+  if (typeof server === 'string') {
+    throw new Error(
+      `${CONFIG_FILE}: "search" has both "server": ${JSON.stringify(server)} and "service": ${SEARCH_SERVICE_LABELS[service.name]}, but pages ask only one of them. ` +
+        'Keep the address for a search of your own, or the service.',
+    );
   }
-  return { server: value.server === true };
+  return { server, service };
+}
+
+/** Reads `search.server`: true, false, or the address of an endpoint that answers as plainnib's own does. */
+function readSearchServer(value: unknown): boolean | string {
+  if (value === undefined || typeof value === 'boolean') return value === true;
+  const wanted =
+    `${CONFIG_FILE}: "search.server" must be true, false, or the full https:// address of a search endpoint that answers as plainnib's own does, ` +
+    'such as "https://search.example.com/docs", or http://localhost for testing';
+  const url = typeof value === 'string' ? searchAddress(value) : undefined;
+  if (!url) throw new Error(`${wanted}, not ${JSON.stringify(value)}.`);
+  // The address is in every page, and browsers refuse to send to one that holds a password.
+  if (url.username || url.password) {
+    throw new Error(`${CONFIG_FILE}: "search.server" has a user name or password in it, which would be in every page, and browsers won't send to it.`);
+  }
+  if (/[?#]/.test(value as string)) {
+    throw new Error(`${CONFIG_FILE}: "search.server" must be the address alone, without "?" or "#": the browser adds the query, such as ?q=install, itself.`);
+  }
+  return url.href;
+}
+
+/** An `https://` address, or `http://` to this computer, as written; nothing for anything else. */
+function searchAddress(written: string): URL | undefined {
+  let url: URL;
+  try {
+    url = new URL(written.trim());
+  } catch {
+    return undefined;
+  }
+  const local = url.protocol === 'http:' && SEARCH_LOCAL_HOSTS.has(url.hostname);
+  return url.protocol === 'https:' || local ? url : undefined;
+}
+
+/** How messages name each service. */
+export const SEARCH_SERVICE_LABELS: Record<SearchService['name'], string> = { algolia: 'Algolia', meilisearch: 'Meilisearch', typesense: 'Typesense' };
+
+/** Each service's settings, besides `name`, in the order pages carry them, with what each is. */
+const SERVICE_KEYS: Record<SearchService['name'], [string, string][]> = {
+  algolia: [
+    ['app', 'the application ID from Algolia\'s dashboard, such as "LATIN1"'],
+    ['index', 'the name of the index, such as "docs"'],
+    ['searchKey', 'the search-only API key'],
+  ],
+  meilisearch: [
+    ['host', 'the address of the Meilisearch server, such as "https://search.example.com"'],
+    ['index', 'the uid of the index, such as "docs"'],
+    ['searchKey', 'a key that can only search the index'],
+  ],
+  typesense: [
+    ['host', 'the address of the Typesense server, such as "https://search.example.com"'],
+    ['collection', 'the name of the alias the upload points at each new collection, such as "docs"'],
+    ['searchKey', 'a key that can only search the collection'],
+  ],
+};
+
+const SERVICE_EXAMPLE = '{"name": "meilisearch", "host": "https://search.example.com", "index": "docs", "searchKey": "…"}';
+
+/**
+ * Index and alias names: letters, digits, `-` and `_`, as all three services take them, and `.`
+ * for Algolia and Typesense. They are short enough to leave room for the upload's temporary names.
+ */
+const INDEX_NAME = { dotted: /^[A-Za-z\d_.-]{1,100}$/, plain: /^[A-Za-z\d_-]{1,100}$/ };
+
+/** Reads `search.service`: which service, where its index is, and the key that can only search it. */
+function readSearchService(value: unknown): SearchService {
+  if (!isObject(value)) throw new Error(`${CONFIG_FILE}: "search.service" must be an object, such as ${SERVICE_EXAMPLE}.`);
+  const name = value.name;
+  if (typeof name !== 'string' || !(SEARCH_SERVICES as readonly string[]).includes(name)) {
+    const given = name === undefined ? 'it has none' : `not ${JSON.stringify(name)}`;
+    throw new Error(`${CONFIG_FILE}: "search.service.name" must be "algolia", "meilisearch" or "typesense"; ${given}.`);
+  }
+  const service = name as SearchService['name'];
+  const label = SEARCH_SERVICE_LABELS[service];
+  const keys = SERVICE_KEYS[service];
+  const allowed = ['name', ...keys.map(([key]) => key)];
+  for (const key of Object.keys(value)) {
+    if (allowed.includes(key)) continue;
+    // A key that can write would be in every page, so it gets a message of its own.
+    if (/key|secret|token|password/i.test(key)) {
+      throw new Error(
+        `${CONFIG_FILE}: "search.service" has "${key}". The key that can write never goes in ${CONFIG_FILE}, since every page carries "search.service": ` +
+          'plainnib search upload reads it from an environment variable named with --key-env. The settings hold only "searchKey", a key that can only search.',
+      );
+    }
+    throw new Error(`${CONFIG_FILE}: "search.service" for ${label} has "${key}", which isn't one of its settings: ${allowed.map((k) => `"${k}"`).join(', ')}.`);
+  }
+  const read: Record<string, string> = { name: service };
+  for (const [key, what] of keys) {
+    const written = value[key];
+    if (typeof written !== 'string' || written.trim() === '') {
+      throw new Error(`${CONFIG_FILE}: "search.service" for ${label} needs "${key}": ${what}.`);
+    }
+    read[key] = written.trim();
+  }
+  const at = (key: string) => `${CONFIG_FILE}: "search.service.${key}"`;
+  if (service === 'algolia' && !/^[A-Za-z\d]{1,40}$/.test(read.app ?? '')) {
+    throw new Error(`${at('app')} must be Algolia's application ID, letters and digits such as "LATIN1", not ${JSON.stringify(read.app)}.`);
+  }
+  if (read.host !== undefined) read.host = readServiceHost(read.host, label);
+  const indexKey = service === 'typesense' ? 'collection' : 'index';
+  const pattern = service === 'meilisearch' ? INDEX_NAME.plain : INDEX_NAME.dotted;
+  if (!pattern.test(read[indexKey] ?? '')) {
+    const chars = service === 'meilisearch' ? 'letters, digits, "-" and "_"' : 'letters, digits, "-", "_" and "."';
+    throw new Error(`${at(indexKey)} must be made of ${chars}, at most 100 of them, such as "docs", not ${JSON.stringify(read[indexKey])}.`);
+  }
+  if (!/^[\x21-\x7e]{1,500}$/.test(read.searchKey ?? '')) {
+    throw new Error(`${at('searchKey')} has a space, a line break or another character a key can't hold. Copy the search-only key again.`);
+  }
+  return read as unknown as SearchService;
+}
+
+/**
+ * A service's `host`: an `https://` address, or `http://` to this computer for testing, without a
+ * user name, a password, `?` or `#`. Written without the `/` at its end, so paths join it as `${host}/indexes`.
+ */
+function readServiceHost(written: string, label: string): string {
+  const url = searchAddress(written);
+  if (!url) {
+    throw new Error(
+      `${CONFIG_FILE}: "search.service.host" must be the full https:// address of the ${label} server, such as "https://search.example.com", ` +
+        `or http://localhost for testing, not ${JSON.stringify(written)}.`,
+    );
+  }
+  if (url.username || url.password) {
+    throw new Error(`${CONFIG_FILE}: "search.service.host" has a user name or password in it, which would be in every page. Give the address alone; pages send the search key.`);
+  }
+  if (/[?#]/.test(written)) throw new Error(`${CONFIG_FILE}: "search.service.host" must be the server's address alone, without "?" or "#".`);
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
 
 const SOCIAL_IMAGES_EXAMPLE = 'true, or {"font": "fonts/NotoSansJP.ttf"}';
