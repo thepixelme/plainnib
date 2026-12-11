@@ -140,6 +140,12 @@ export async function makeVersion(folder: string, name: string, options: MakeVer
     }
     if (added.length > 0) (settings[name] as Settings[]).push(...added);
   }
+  // Each folder of HTML pages whose files were copied makes its pages in the new version too, from the copy.
+  const html = config.html.filter((folder) => files.some((file) => file.startsWith(`${folder}/`))).map((folder) => `${place}/${folder}`);
+  if (html.length > 0) {
+    (settings.html as string[]).push(...html);
+    for (const folder of html) changes.push(`Added ${folder} to "html", so its HTML files are pages in the new version too.`);
+  }
 
   const target = join(holder, name);
   const temp = join(holder, `.${name}-${randomUUID().slice(0, 8)}`);

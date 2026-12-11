@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<head><title>Frames and embeds</title></head>
+<body>
+<article>
+<h1>Frames and embeds</h1>
+<p>Before the frames.</p>
+<iframe src="https://evil.example/" srcdoc="&lt;script&gt;alert('SRCDOC-MARKER')&lt;/script&gt;">IFRAME-MARKER</iframe>
+<object data="https://evil.example/x.swf"><param name="movie" value="x.swf"><p>OBJECT-MARKER</p></object>
+<embed src="https://evil.example/x.swf">
+<video src="https://evil.example/x.mp4" controls><p>VIDEO-MARKER</p></video>
+<audio src="https://evil.example/x.mp3">AUDIO-MARKER</audio>
+<canvas>CANVAS-MARKER</canvas>
+<dialog open><p>DIALOG-MARKER</p></dialog>
+<p>After the frames.</p>
+</article>
+</body>
+</html>

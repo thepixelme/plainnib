@@ -152,7 +152,12 @@ export class PageSources {
   }
 
   #place(node: MdNode, source: Source): string {
-    if (source === this.root && this.#context.page.generated) return sourceOf(this.#context.page);
+    const { generated } = this.#context.page;
+    if (source === this.root && generated) {
+      // A page made from an HTML file knows the lines of the file its blocks came from.
+      const line = generated.lines ? node.position?.start.line : undefined;
+      return line === undefined ? sourceOf(this.#context.page) : `${generated.from}:${line}`;
+    }
     const at = `${source.file}:${(node.position?.start.line ?? 1) + source.bodyLine - 1}`;
     return source.component ? `${at} (${source.component.trail})` : at;
   }
