@@ -17,7 +17,7 @@ import { expandMcpTools } from './mcp-tools.ts';
 import { HIGHEST, LOWEST } from '../graph/view.ts';
 import type { CalloutType, DataValue, EsNode, MdNode, MdxAttribute, Position, PropValue, Props, TocHeading } from './nodes.ts';
 import { el, mdText, paragraph, strong, text, walk } from './nodes.ts';
-import type { ComponentUse, ComponentValues, OwnComponent } from './own-components.ts';
+import type { ComponentUse, ComponentValues, LanguageComponents, OwnComponent } from './own-components.ts';
 import { listed, missingValue, NotAllowed, propName, readWhen, WHEN_PARTS } from './show.ts';
 import { readTypeTable, typeTableHtml, typeTableMarkdown } from './type-table.ts';
 import { isScriptUrl } from '../util.ts';
@@ -163,7 +163,7 @@ export interface MdxCheck {
    */
   ids?: Map<string, string>;
   /** The site's own components, in the language of the page's words, by name. */
-  components?: Map<string, OwnComponent>;
+  components?: LanguageComponents;
 }
 
 /**
@@ -383,12 +383,15 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
       const spec = COMPONENTS[name];
       if (!spec) {
         const names = [...(check.components?.keys() ?? [])];
+        // Such as `_components/badge.mdx`, left for pages to include, which isn't `<Badge>`, or a link, which isn't followed.
+        const why = check.components?.whyNot(name);
+        const own = names.length > 0 ? `This site's own are: ${names.join(', ')}.` : `A site's own components are .mdx files in ${COMPONENTS_FOLDER}/, named after them.`;
         fail(
           page,
           node,
           `<${name}> isn't one of plainnib's components. They are: ${Object.keys(COMPONENTS).join(', ')}. ` +
             'Lowercase tags such as <kbd> are kept as HTML. ' +
-            (names.length > 0 ? `This site's own are: ${names.join(', ')}.` : `A site's own components are .mdx files in ${COMPONENTS_FOLDER}/, named after them.`),
+            (why ? `${why}${names.length > 0 ? ` ${own}` : ''}` : own),
         );
       }
       if (node.type === 'mdxJsxTextElement') {
@@ -413,7 +416,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
         }
         props[key] = asKind(value, kind) ?? fail(page, node, `"${key}" on <${name}> must be ${KIND_NAMES[kind]}.`);
         // A file a component's tag names is read from the file that names it, as an address is.
-        if (FILE_ATTRIBUTES.has(key) && typeof props[key] === 'string') props[key] = rebase(props[key], origins[key] ?? page.file, page.file);
+        if (FILE_ATTRIBUTES[name] === key && typeof props[key] === 'string') props[key] = rebase(props[key], origins[key] ?? page.file, page.file);
       }
       for (const key of spec.required ?? []) {
         if (props[key] === undefined) fail(page, node, `<${name}> needs a "${key}".`);
@@ -608,8 +611,14 @@ const givenValues = new WeakMap<MdxAttribute, PropValue>();
 /** The file each placed value is written in, so an address in it is read from there. */
 const valueOrigins = new WeakMap<MdxAttribute, string>();
 
-/** The attributes of built-in components that name a file, read from the file that names it. */
-const FILE_ATTRIBUTES = new Set(['src', 'file', 'path']);
+/**
+ * The attribute of each built-in component that names a file read from the file the tag is
+ * written in. A path that a component's tag gives is rewritten to be read from the component's
+ * file, so it points where it did in the file that gave it. Not `file` on `<APIOperation>`, which
+ * is read from the top of the content folder wherever it is written, as the `openapi` setting's
+ * files are, so it is kept as written.
+ */
+const FILE_ATTRIBUTES: Record<string, string> = { Schema: 'src', McpTools: 'src', AutoTypeTable: 'path' };
 
 /**
  * A relative path written in `from`, rewritten to be read from `to` instead, such as a schema's

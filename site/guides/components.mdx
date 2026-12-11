@@ -342,7 +342,11 @@ This site's pages:
 
 ## Your own components
 
-A site can have components of its own. Each `.mdx` file in `_components/`, at the top of the content folder, is a component named after its file: `_components/Badge.mdx` is `<Badge>`. A name starts with a capital letter, then has letters and digits, and can't be one of the components on this page.
+A site can have components of its own. Each `.mdx` file in `_components/`, at the top of the content folder, is a component named after its file: `_components/Badge.mdx` is `<Badge>`. A name starts with a capital letter, then has letters and digits.
+
+- A file whose name starts with a small letter, such as `_components/note.mdx`, isn't a component. It is left as it is, with no warning, so a page can still [include](including-files.md) it.
+- A file can't take the name of one of the components on this page, such as `_components/Steps.mdx`, so that a name means the same in every site: the build stops, naming the file. Rename it, such as `MySteps.mdx`, or if it is a file for `<include>`, move it out of `_components/`.
+- A link (symlink), to the folder or to a file in it, isn't followed, as anywhere in the content folder: the build warns, and doesn't read the components behind it.
 
 ```mdx title="_components/Note.mdx"
 ---
@@ -391,7 +395,9 @@ A page's attributes are checked as the built-in components' are: one the compone
 - `{props.children}`, on a line of its own, places what the tag holds. In a component with `inline: true`, it can sit inside the words.
 - `<show when={props.tone === 'warn'}>` works as in pages. A value the page leaves out, and `false`, count as false.
 - It can use the built-in components and the site's other components, up to 10 deep. A component that uses itself, directly or through others, stops the build.
+- A page holds at most 5 MB from components and included files, as for [includes](including-files.md), counting a component's file, and each value it places, every time it is used. A value written several times inside backticks and passed on to another component grows with each one, so a few lines can reach that.
 - Values are escaped where they are placed, so `<` and `&` stay text. An address a page gives is read from the page; one written in the component is read from the component's file. A `javascript:` address is left out, as in pages.
+- A file a built-in component shows is read the same way: `src` on `<Schema>` and `<McpTools>`, and `path` on `<AutoTypeTable>`, from the file that writes it. `file` on `<APIOperation>` is read from the top of the content folder, wherever it is written.
 - A page variant's values reach a component only through its attributes, as in `<Badge label={props.framework} />`.
 
 A mistake inside a component names its file and line, then where the page uses it: `_components/Note.mdx:12:1 (in <Note> at guides/install.mdx:8:1)`.

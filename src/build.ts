@@ -507,7 +507,10 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         .render(page, pageTargets, (message) => fromPage.push(message), renderOptions)
         .catch((error: unknown) => {
           // Quotes or lists inside each other thousands deep are more than the Markdown tools can follow.
-          if (error instanceof RangeError) throw new Error(`${sourceOf(page)} is nested too deeply to build. Keep quotes and lists within a few dozen levels.`);
+          // Only that is a stack overflow; any other RangeError, such as a string too long, keeps its own message.
+          if (error instanceof RangeError && /call stack/i.test(error.message)) {
+            throw new Error(`${sourceOf(page)} is nested too deeply to build. Keep quotes and lists within a few dozen levels.`);
+          }
           throw error;
         });
       if (!copy) {
