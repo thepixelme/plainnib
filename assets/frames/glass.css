@@ -1,0 +1,82 @@
+/* plainnib's glass layout, for "frame": "glass". Loaded after style.css, and changes only the frame
+   around the page: the header and the sidebar float over it as rounded, see-through panels that
+   blur what is behind them. On phones the header's buttons sit at the bottom of the screen, in
+   reach of a thumb, and the site's name stays at the top. */
+
+:root {
+  --glass: color-mix(in srgb, var(--bg) 68%, transparent);
+  --glass-border: color-mix(in srgb, var(--border) 80%, transparent);
+  --glass-blur: blur(14px) saturate(1.6);
+  --glass-shadow: 0 8px 28px -12px var(--shadow);
+  /* The gap between a floating panel and the window's edge. */
+  --float: 12px;
+}
+/* Where the browser can't blur, the panels are solid, so text behind them never shows through. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --glass: var(--bg); }
+}
+
+/* A soft wash of the accent colour behind everything, which the panels blur as the page moves under them. */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(42rem 30rem at 8% -6%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 70%),
+    radial-gradient(38rem 32rem at 100% 55%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%);
+}
+
+/* The header: a panel held a little away from the top and the sides. Its glass is drawn behind it,
+   so the header itself doesn't become the box its fixed buttons are placed in on phones. */
+.topbar { top: var(--float); margin: var(--float) var(--float) 0; border: 0; background: none; backdrop-filter: none; }
+.topbar::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  border: 1px solid var(--glass-border); border-radius: 14px;
+  background: var(--glass); box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+}
+html { scroll-padding-top: calc(var(--header-h) + var(--float) * 2 + 16px); }
+
+@media (min-width: 768px) {
+  /* The sidebar: a panel of its own, under the header, held away from the window's edges. */
+  .sidebar {
+    top: calc(var(--header-h) + var(--float) * 2); height: calc(100dvh - var(--header-h) - var(--float) * 3);
+    margin: var(--float) 0 var(--float) var(--float);
+    border: 1px solid var(--glass-border); border-radius: 14px;
+    background: var(--glass); box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  }
+  .sidebar nav { padding: 14px 10px 28px; }
+  .toc { top: calc(var(--header-h) + var(--float) * 2); height: calc(100dvh - var(--header-h) - var(--float) * 2); }
+}
+
+@media (max-width: 767.98px) {
+  .topbar { --float: 8px; }
+  /* The menu button on the left and the other buttons on the right, as floating panels at the bottom. */
+  .menu-btn, .topbar-end {
+    position: fixed; bottom: 12px; z-index: 20; height: 48px;
+    border: 1px solid var(--glass-border); border-radius: 999px;
+    background: var(--glass); box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  }
+  .menu-btn { left: 12px; width: 48px; margin: 0; color: var(--fg); }
+  .topbar-end { right: 12px; max-width: calc(100vw - 84px); padding: 0 7px; }
+  /* Without JavaScript these buttons are hidden, so their panel is too. */
+  :root:not(.js) .topbar-end { display: none; }
+  /* Room under the page for the buttons. */
+  .content { padding-bottom: 88px; }
+  :root:not(.js) .content { padding-bottom: 40px; }
+  /* The menu: a floating panel too, between the header and the buttons. */
+  .js .sidebar {
+    top: calc(var(--drawer-top, var(--header-h)) + 8px); bottom: 72px; left: 8px; width: min(85vw, 320px);
+    border: 1px solid var(--glass-border); border-radius: 14px;
+    background: color-mix(in srgb, var(--bg) 94%, transparent); box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    transform: translateX(calc(-100% - 16px));
+  }
+  .js.drawer-open .sidebar { transform: none; }
+  .js.drawer-open .backdrop { background: rgb(0 0 0 / 0.25); }
+}
+
+/* On paper the buttons at the bottom would be printed on every page, and there is nothing to press. */
+@media print {
+  .menu-btn, .topbar-end { display: none !important; }
+}

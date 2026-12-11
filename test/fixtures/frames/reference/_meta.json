@@ -1,0 +1,6 @@
+{
+  "title": "Reference",
+  "description": "Every setting and command",
+  "root": true,
+  "pages": ["index", "settings", "api"]
+}

@@ -1,0 +1,42 @@
+/* plainnib's spacious layout, for "frame": "spacious". Loaded after style.css, and changes only the
+   frame around the page: the background is tinted, the page sits on a raised panel with rounded
+   corners, about 760px wide, and the table of contents is a box at the top of the page, at every
+   width, instead of a column on the right. */
+
+:root {
+  --content-max: 760px;
+  /* Around the panel. In dark mode it is darker than the panel, so the panel still stands out. */
+  --frame-bg: light-dark(#eef0f4, #08090c);
+}
+
+body { background: var(--frame-bg); }
+.topbar { border-bottom-color: transparent; background: color-mix(in srgb, var(--frame-bg) 88%, transparent); }
+
+/* The page's panel: the article, with the pager and footer under it on the tinted background. */
+.content { padding: 16px 10px 40px; }
+.content > article { padding: 24px 18px 28px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px -18px var(--shadow); }
+.pager { margin-top: 28px; }
+.pager a { background: var(--bg); }
+.footer { margin-top: 32px; border-top: 0; text-align: center; }
+
+/* The table of contents: a box at the top of the page, open to start with, at every width. */
+.toc { display: none; }
+.toc-inline { display: block; margin: 0 0 32px; padding: 12px 16px; border-radius: 10px; background: var(--bg-soft); }
+.toc-inline .toc-list { columns: 2 14rem; column-gap: 24px; border-left: 0; }
+.toc-inline .toc-list li { break-inside: avoid; }
+.toc-inline .toc-list a { margin-left: 0; padding: 3px 0 3px 10px; border-left: 2px solid var(--border); }
+.toc-inline .toc-list .depth-3 a { padding-left: 22px; }
+.toc-inline .toc-list a.active { border-left-color: var(--accent); }
+
+@media (min-width: 768px) {
+  .sidebar { border-right: 0; }
+  .content { padding: 32px 32px 56px; }
+  .content > article { padding: 44px 48px 48px; border-radius: 18px; }
+}
+@media (min-width: 1280px) {
+  .layout { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+}
+@media (max-width: 767.98px) {
+  /* Without JavaScript, the sidebar follows the page on the tinted background. */
+  .sidebar { border-top: 0; }
+}
