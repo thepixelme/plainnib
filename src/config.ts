@@ -70,6 +70,10 @@ export interface SiteConfig {
   feedback?: FeedbackSetting;
   /** API reference pages made from OpenAPI files. Default: none. */
   openapi: OpenApiSetting[];
+  /** API reference pages made from AsyncAPI files. Read and checked, but not made yet: an entry stops the build. Default: none. */
+  asyncapi: AsyncApiSetting[];
+  /** API reference pages made from GraphQL schemas. Read and checked, but not made yet: an entry stops the build. Default: none. */
+  graphql: GraphQlSetting[];
   /**
    * A JSON Schema for the keys pages add to their frontmatter: the path of a JSON or YAML file in
    * the content folder, written relative to it, or the schema itself. Default: none.
@@ -255,16 +259,39 @@ export interface GitHubSetting {
   stars: boolean;
 }
 
-/** One entry of `openapi`: an OpenAPI file, and the folder its pages are made in. */
-export interface OpenApiSetting {
-  /** The OpenAPI file, relative to the content folder and inside it, such as `api/openapi.yaml`. */
+/**
+ * What every entry of an API setting has: the API file, and the folder its pages are made in.
+ * Each setting adds keys of its own (see `API_SETTINGS`).
+ */
+export interface ApiEntry {
+  /** The API file, relative to the content folder and inside it, such as `api/openapi.yaml`. */
   file: string;
   /** The folder the pages go in, relative to the content folder, such as `reference/api`. No slashes at either end. */
   folder: string;
+}
+
+/** One entry of `openapi`: an OpenAPI file, and the folder its pages are made in. */
+export interface OpenApiSetting extends ApiEntry {
   /** One page per tag (the default), or one per operation. */
   per: 'tag' | 'operation';
   /** Show the "Try it" panel under each operation. Default: true. */
   tryIt: boolean;
+}
+
+/** One entry of `asyncapi`: an AsyncAPI file, and the folder its pages are made in. */
+export interface AsyncApiSetting extends ApiEntry {
+  /** One page per operation (the default), or one per tag. */
+  per: 'operation' | 'tag';
+}
+
+/** One entry of `graphql`: a GraphQL schema, and the folder its pages are made in. */
+export interface GraphQlSetting extends ApiEntry {
+  /** A file of named operations, relative to the content folder and inside it, each the example on the pages of the fields it uses. */
+  examples?: string;
+  /** Make a page for each named type. Default: false. */
+  types: boolean;
+  /** The address the "Try it" panel sends queries to: a full https:// address, or http:// to this computer for testing. Default: no panel. */
+  tryIt?: string;
 }
 
 const STRING_FIELDS = ['title', 'description', 'url', 'image'] as const;
@@ -316,7 +343,9 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     math: input.math === true,
     mermaid: input.mermaid === true,
     search: readSearch(input.search),
-    openapi: readOpenApi(input.openapi),
+    openapi: readApiSetting(input.openapi, 'openapi'),
+    asyncapi: readApiSetting(input.asyncapi, 'asyncapi'),
+    graphql: readApiSetting(input.graphql, 'graphql'),
     ...readFrontmatter(input.frontmatter),
     typeSources: readTypeSources(input.typeSources, folder),
     styles: readSiteFiles(input.styles, 'styles', /\.css$/i, 'CSS files', 'theme/site.css'),
@@ -388,25 +417,135 @@ export function readLinks(value: unknown, key: string, file = CONFIG_FILE): NavL
   return (value as Record<string, string>[]).map((item) => ({ text: item.text ?? '', href: item.href ?? '' }));
 }
 
-const OPENAPI_KEYS = ['file', 'folder', 'per', 'tryIt'];
-const OPENAPI_EXAMPLE = '{"file": "api/openapi.yaml", "folder": "reference/api"}';
+/** Each API setting's entries, by the setting's name. */
+export interface ApiSettings {
+  openapi: OpenApiSetting[];
+  asyncapi: AsyncApiSetting[];
+  graphql: GraphQlSetting[];
+}
+
+/** The name of a setting that makes pages from API files, such as `openapi`. */
+export type ApiSettingName = keyof ApiSettings;
+
+/** How one API setting is written, and how its own keys are read. */
+export interface ApiSettingRules<Entry extends ApiEntry = ApiEntry> {
+  /** What its files are called in messages, such as `OpenAPI`. */
+  kind: string;
+  /** "a" or "an", before the setting's name and before `kind`: "an OpenAPI file", "a GraphQL file". */
+  article: 'a' | 'an';
+  /** A file and a folder to show in messages, such as `api/openapi.yaml` and `reference/api`. */
+  file: string;
+  folder: string;
+  /** The keys of its own, besides "file" and "folder". */
+  keys: string[];
+  /** Those of its own keys that name a file in the content folder, which `plainnib version` points at the copy. */
+  paths: string[];
+  /**
+   * Reads and checks the keys of its own. `at` names the entry in messages, such as `"openapi[0]"`,
+   * and `path` reads a key that names a file or folder inside the content folder.
+   */
+  read: (item: Record<string, unknown>, at: string, path: (key: string, example: string) => string) => Omit<Entry, keyof ApiEntry>;
+}
 
 /**
- * Reads `openapi`: a list of `{"file": …, "folder": …}`, each with an optional `"per"` and
- * `"tryIt"`. Paths are written relative to the content folder and must stay inside it.
+ * The settings that make pages from API files, in the order the build reads them, each with its
+ * rules. A reader of a new kind of file joins by adding its name here, to `ApiSettings`, and to the
+ * readers in src/api/readers.ts: the settings file, the build and `plainnib version` all go by this list.
  */
-function readOpenApi(value: unknown): OpenApiSetting[] {
+export const API_SETTINGS: { [Name in ApiSettingName]: ApiSettingRules<ApiSettings[Name][number]> } = {
+  openapi: {
+    kind: 'OpenAPI',
+    article: 'an',
+    file: 'api/openapi.yaml',
+    folder: 'reference/api',
+    keys: ['per', 'tryIt'],
+    paths: [],
+    read: (item, at) => {
+      if (item.per !== undefined && item.per !== 'tag' && item.per !== 'operation') {
+        throw new Error(`${CONFIG_FILE}: ${at}."per" must be "tag" (one page per tag) or "operation" (one page per operation), not ${JSON.stringify(item.per)}.`);
+      }
+      if (item.tryIt !== undefined && typeof item.tryIt !== 'boolean') {
+        throw new Error(`${CONFIG_FILE}: ${at}."tryIt" must be true or false.`);
+      }
+      return { per: item.per === 'operation' ? 'operation' : 'tag', tryIt: item.tryIt !== false };
+    },
+  },
+  asyncapi: {
+    kind: 'AsyncAPI',
+    article: 'an',
+    file: 'api/events.yaml',
+    folder: 'reference/events',
+    keys: ['per'],
+    paths: [],
+    read: (item, at) => {
+      if (item.per !== undefined && item.per !== 'operation' && item.per !== 'tag') {
+        throw new Error(`${CONFIG_FILE}: ${at}."per" must be "operation" (one page per operation) or "tag" (one page per tag), not ${JSON.stringify(item.per)}.`);
+      }
+      return { per: item.per === 'tag' ? 'tag' : 'operation' };
+    },
+  },
+  graphql: {
+    kind: 'GraphQL',
+    article: 'a',
+    file: 'api/schema.graphql',
+    folder: 'reference/graphql',
+    keys: ['examples', 'types', 'tryIt'],
+    paths: ['examples'],
+    read: (item, at, path) => {
+      if (item.types !== undefined && typeof item.types !== 'boolean') {
+        throw new Error(`${CONFIG_FILE}: ${at}."types" must be true or false.`);
+      }
+      const read: Omit<GraphQlSetting, keyof ApiEntry> = { types: item.types === true };
+      if (item.examples !== undefined) read.examples = path('examples', 'api/examples.graphql');
+      if (item.tryIt !== undefined) read.tryIt = readTryItAddress(item.tryIt, at);
+      return read;
+    },
+  },
+};
+
+/** The API settings' names, in the order the build reads them. */
+export const API_SETTING_NAMES = Object.keys(API_SETTINGS) as ApiSettingName[];
+
+/** Hosts a GraphQL "tryIt" address may name with plain `http://`, for testing on this computer, as the panel allows. */
+const TRY_IT_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Reads a GraphQL entry's `tryIt`: a full `https://` address, or `http://` to this computer for testing. */
+function readTryItAddress(value: unknown, at: string): string {
+  const wanted = `${CONFIG_FILE}: ${at}."tryIt" must be the full https:// address the "Try it" panel sends queries to, such as "https://api.example.com/graphql", or http://localhost for testing`;
+  let url: URL | undefined;
+  try {
+    url = typeof value === 'string' ? new URL(value.trim()) : undefined;
+  } catch {
+    // Said below.
+  }
+  const local = url?.protocol === 'http:' && TRY_IT_LOCAL_HOSTS.has(url.hostname);
+  if (!url || (url.protocol !== 'https:' && !local)) throw new Error(`${wanted}, not ${JSON.stringify(value)}.`);
+  // The address is written into the pages, and browsers refuse to send to one that holds a password.
+  if (url.username || url.password) {
+    throw new Error(`${CONFIG_FILE}: ${at}."tryIt" has a user name or password in it, which would be in the pages, and browsers won't send to it.`);
+  }
+  return url.href;
+}
+
+/**
+ * Reads an API setting, such as `openapi`: a list of `{"file": …, "folder": …}`, each with the
+ * setting's own keys. Paths are written relative to the content folder and must stay inside it.
+ */
+function readApiSetting<Name extends ApiSettingName>(value: unknown, name: Name): ApiSettings[Name] {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error(`${CONFIG_FILE}: "openapi" must be a list, such as [${OPENAPI_EXAMPLE}].`);
-  return value.map((item, i): OpenApiSetting => {
-    const at = `"openapi[${i}]"`;
-    if (!isObject(item)) throw new Error(`${CONFIG_FILE}: ${at} must be an object, such as ${OPENAPI_EXAMPLE}.`);
+  const rules: ApiSettingRules = API_SETTINGS[name];
+  const shape = `{"file": "${rules.file}", "folder": "${rules.folder}"}`;
+  const keys = ['file', 'folder', ...rules.keys];
+  if (!Array.isArray(value)) throw new Error(`${CONFIG_FILE}: "${name}" must be a list, such as [${shape}].`);
+  return value.map((item, i) => {
+    const at = `"${name}[${i}]"`;
+    if (!isObject(item)) throw new Error(`${CONFIG_FILE}: ${at} must be an object, such as ${shape}.`);
     for (const key of Object.keys(item)) {
-      if (!OPENAPI_KEYS.includes(key)) {
-        throw new Error(`${CONFIG_FILE}: ${at} has "${key}", which isn't one of its settings: ${OPENAPI_KEYS.map((k) => `"${k}"`).join(', ')}.`);
+      if (!keys.includes(key)) {
+        throw new Error(`${CONFIG_FILE}: ${at} has "${key}", which isn't one of its settings: ${keys.map((k) => `"${k}"`).join(', ')}.`);
       }
     }
-    const path = (key: 'file' | 'folder', example: string): string => {
+    const path = (key: string, example: string): string => {
       const raw = item[key];
       if (typeof raw !== 'string' || raw.trim() === '') {
         throw new Error(`${CONFIG_FILE}: ${at} needs "${key}", such as "${example}".`);
@@ -419,16 +558,10 @@ function readOpenApi(value: unknown): OpenApiSetting[] {
       }
       return normal;
     };
-    const file = path('file', 'api/openapi.yaml');
-    const folder = path('folder', 'reference/api');
-    if (item.per !== undefined && item.per !== 'tag' && item.per !== 'operation') {
-      throw new Error(`${CONFIG_FILE}: ${at}."per" must be "tag" (one page per tag) or "operation" (one page per operation), not ${JSON.stringify(item.per)}.`);
-    }
-    if (item.tryIt !== undefined && typeof item.tryIt !== 'boolean') {
-      throw new Error(`${CONFIG_FILE}: ${at}."tryIt" must be true or false.`);
-    }
-    return { file, folder, per: item.per === 'operation' ? 'operation' : 'tag', tryIt: item.tryIt !== false };
-  });
+    const file = path('file', rules.file);
+    const folder = path('folder', rules.folder);
+    return { file, folder, ...rules.read(item, at, path) };
+  }) as ApiSettings[Name];
 }
 
 /**

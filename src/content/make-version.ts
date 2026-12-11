@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { constants, rmdirSync, rmSync } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { CONFIG_FILE, loadConfig, versionNameProblem, VERSIONS_FOLDER, type SiteConfig, type VersionSetting } from '../config.ts';
-import { addApiPages, OpenApiFiles } from '../openapi/site.ts';
+import { addApiPages } from '../api/pages.ts';
+import { fontsLeftOut } from '../build.ts';
+import { API_SETTING_NAMES, API_SETTINGS, CONFIG_FILE, loadConfig, versionNameProblem, VERSIONS_FOLDER, type ApiEntry, type SiteConfig, type VersionSetting } from '../config.ts';
+import { OpenApiFiles } from '../openapi/site.ts';
 import { DataFiles } from '../schema/files.ts';
-import { socialFontFiles } from '../theme/social-images.ts';
 import { Languages } from './i18n.ts';
 import { addressKey, loadContent, servedPath, walkLeavesOut } from './load.ts';
 import { addVariantPages } from './variants.ts';
@@ -41,12 +42,13 @@ type Settings = Record<string, unknown>;
  * Copies the current docs into `versions/<name>/`: the files the build reads from the content
  * folder, by the content walk's own rules (see `walkLeavesOut`), so what the build leaves out stays
  * out, and no folder that holds an earlier build of the site. Then adds the version to `versions`
- * after the first entry, copies the `openapi` entries whose files it copied, and writes the settings
- * file back. It refuses, changing nothing, when the name can't be a version's, when the folder is
- * already there, when the settings can't be read, when `versions/` holds pages of docs without
- * versions, or when the build would stop on the name (see `checkDefaultVersion`). The files go into
- * a hidden folder beside the version's, which takes its place once they are all copied, so a copy
- * that fails or is stopped leaves nothing behind.
+ * after the first entry, copies the entries of every API setting (`openapi` and the rest) whose
+ * files it copied, and writes the settings file back. It refuses, changing nothing, when the name
+ * can't be a version's, when the folder is already there, when the settings can't be read, when
+ * `versions/` holds pages of docs without versions, or when the build would stop on the name or on
+ * the API entries of the docs it reads (see `checkDefaultVersion`). The files go into a hidden
+ * folder beside the version's, which takes its place once they are all copied, so a copy that
+ * fails or is stopped leaves nothing behind.
  */
 export async function makeVersion(folder: string, name: string, options: MakeVersionOptions = {}): Promise<MadeVersion> {
   const root = resolve(folder);
@@ -121,16 +123,23 @@ export async function makeVersion(folder: string, name: string, options: MakeVer
   versions.splice(1, 0, entry);
   if (!config.versions) settings.versions = versions;
 
-  // Each `openapi` entry whose file was copied makes its pages in the new version too, from the copy.
-  const added: Settings[] = [];
-  for (const [i, api] of config.openapi.entries()) {
-    if (!copied.has(api.file)) continue;
-    const raw = (settings.openapi as Settings[])[i] as Settings;
-    const copy = { ...raw, file: `${place}/${api.file}`, folder: `${place}/${api.folder}` };
-    added.push(copy);
-    changes.push(`Added an "openapi" entry for ${copy.file}, with its pages in ${copy.folder}.`);
+  // Each API entry whose file was copied makes its pages in the new version too, from the copy, as do the files it names besides.
+  for (const name of API_SETTING_NAMES) {
+    const rules = API_SETTINGS[name];
+    const added: Settings[] = [];
+    for (const [i, api] of (config[name] as ApiEntry[]).entries()) {
+      if (!copied.has(api.file)) continue;
+      const raw = (settings[name] as Settings[])[i] as Settings;
+      const copy: Settings = { ...raw, file: `${place}/${api.file}`, folder: `${place}/${api.folder}` };
+      for (const key of rules.paths) {
+        const path = (api as unknown as Record<string, unknown>)[key];
+        if (typeof path === 'string' && copied.has(path)) copy[key] = `${place}/${path}`;
+      }
+      added.push(copy);
+      changes.push(`Added ${rules.article} "${name}" entry for ${copy.file}, with its pages in ${copy.folder}.`);
+    }
+    if (added.length > 0) (settings[name] as Settings[]).push(...added);
   }
-  if (added.length > 0) (settings.openapi as Settings[]).push(...added);
 
   const target = join(holder, name);
   const temp = join(holder, `.${name}-${randomUUID().slice(0, 8)}`);
@@ -186,8 +195,8 @@ export async function makeVersion(folder: string, name: string, options: MakeVer
  * the new version added, would have an address that starts with another version's name, where that
  * version's pages are: a folder `guides/` at the top of the docs, for the version "guides" (see
  * `Versions.checkPage`). The default version is read as the build reads it, with the pages of
- * `[name]` folders and of `openapi` entries. With `--default`, the new version is the default, and
- * the current docs, which it will copy, are read in its place.
+ * `[name]` folders and of API entries. With `--default`, the new version is the default, and the
+ * current docs, which it will copy, are read in its place.
  */
 async function checkDefaultVersion(root: string, config: SiteConfig, name: string, makeDefault: boolean, ignore: string[]): Promise<void> {
   const first = firstEntry(makeDefault);
@@ -201,17 +210,10 @@ async function checkDefaultVersion(root: string, config: SiteConfig, name: strin
 
   const content = await loadContent(root, { ignore, i18n: languages, version: place });
   const dataFiles = new DataFiles(root);
-  if (config.socialImages) {
-    // The fonts for preview pictures aren't part of the site.
-    const fonts = new Set(socialFontFiles(config.socialImages, dataFiles));
-    content.assets = content.assets.filter((file) => !fonts.has(file));
-  }
+  // As the build reads the version: without the fonts for preview pictures, with the pages of `[name]` folders, then those of its API entries.
+  fontsLeftOut(config, dataFiles)(content);
   addVariantPages(content);
-  // The `openapi` entries whose pages are in the version: those whose file and folder are in its folder, as the build picks them.
-  const folders = versions.local.map((version) => versions.place(version.name).folder).filter((folder) => folder !== '');
-  const folderOf = (path: string) => folders.find((folder) => path === folder || path.startsWith(`${folder}/`)) ?? '';
-  const apis = config.openapi.filter((api) => folderOf(api.file) === place.folder && folderOf(api.folder) === place.folder);
-  if (apis.length > 0) addApiPages(content, apis, new OpenApiFiles(dataFiles, config.openapi, () => {}));
+  addApiPages(content, config, versions, new OpenApiFiles(dataFiles, config.openapi, () => {}));
 
   for (const page of content.pages) versions.checkPage(page);
   for (const file of content.assets) versions.checkAsset(file, servedPath(content, file));

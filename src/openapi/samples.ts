@@ -1,8 +1,8 @@
+import { exampleValue, objectFields, schemaFacts, type Direction } from '../api/values.ts';
 import { cutShort, type Cut } from '../limits.ts';
 import { isObject } from '../schema/resolve.ts';
 import { withoutControls } from '../util.ts';
 import type { ApiMediaType, ApiModel, ApiOperation, ApiParameter, ApiServer } from './model.ts';
-import { exampleValue, objectFields, schemaFacts, type Direction } from './values.ts';
 
 /*
  * Sample requests for an operation, in curl, JavaScript (fetch) and Python (requests). Each is
