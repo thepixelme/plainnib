@@ -40,7 +40,8 @@ Ideas we borrowed:
 - the notebook, spacious, glass and flux layouts, with tabs in the header;
 - a graph of the pages and the links between them;
 - docs versions: a command that copies the docs into a version, a menu that keeps the reader on the same page, notices on unreleased and unmaintained versions, versions hosted elsewhere, and search limited to the version being read;
-- offering the docs' tools to the agent in the reader's browser through WebMCP.
+- offering the docs' tools to the agent in the reader's browser through WebMCP;
+- search through Algolia, Meilisearch or Typesense, with the records uploaded after the build, and a search box that can ask a site's own search address.
 
 Some syntax comes from other projects, so pages move between tools as they are: GitHub's alerts (`> [!NOTE]`), Shiki's `[!code …]` marks, remark-math's `$` and `$$`, and Twoslash's `^?` and `@errors` marks.
 
