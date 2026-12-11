@@ -288,7 +288,7 @@ The release is done when:
 # Questions
 
 1. **The version.** Publish as 0.1.0, with the promises above? Needed before Part 1's docs and the release notes.
-2. **The npm account.** Your own npm account, with an email address you're happy to have public and two-factor sign-in by security key or passkey; and a free npm organisation `plainnib` to hold the `@plainnib` scope? Making both is yours, any time before publishing.
+2. **The npm account.** Your own npm account, with an email address you're happy to have public and two-factor sign-in by security key or passkey; and a free npm organisation `plainnib` to hold the `@plainnib` scope? Making both is yours, any time before publishing. **Answered in part, 2026-12-11: yes to the free `plainnib` organisation.**
 3. **How it's published.** 0.1.0 by your hand, from the checked package file; from the next release, GitHub Actions with trusted publishing, each version staged for you to check and approve? Needed before Part 4.
 4. **The test workflow and its two actions.** May the test workflow come in this release, running `actions/checkout` 7.0.1 and `actions/setup-node` 7.2.0 pinned to their commits? Needed before Part 2.
 5. **`npm create plainnib`.** An earlier plan ([PLAN-2A.md](PLAN-2A.md)) said a second package, `create-plainnib`, would come with the first release. Leave it for later, since `npx plainnib init` does the same? Both names are still free.
