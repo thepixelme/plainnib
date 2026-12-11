@@ -18,6 +18,7 @@ import { createDocsMcpHandler, type DocsMcpHandler } from '../src/mcp/http.ts';
 import { createDocsSearchHandler, type DocsSearchHandler } from '../src/search/server.ts';
 import { renderPage } from '../src/theme/page.ts';
 import { functionText } from './browser-search.ts';
+import { within } from './time.ts';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/webmcp', import.meta.url));
 const SAMPLE = fileURLToPath(new URL('./fixtures/sample', import.meta.url));
@@ -196,9 +197,9 @@ function show(page: StandInPage): void {
   globals.location = { href: url.href, origin: url.origin, pathname: url.pathname, hash: url.hash, search: url.search, assign: (to: string) => opened.push(String(to)) };
 }
 
-/** Waits until `ready` says so, or fails after five seconds. */
+/** Waits until `ready` says so, or fails after five seconds (more on slower machines). */
 async function until(ready: () => boolean, what: string): Promise<void> {
-  const end = Date.now() + 5000;
+  const end = Date.now() + within(5000);
   while (!ready()) {
     if (Date.now() > end) assert.fail(`timed out waiting until ${what}`);
     await new Promise((done) => setTimeout(done, 10));

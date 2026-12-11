@@ -117,13 +117,13 @@ The packages go on npm before the pull request is merged, since merging deploys 
 
 1. With the maintainer's yes, push the branch and open the pull request. The test workflow runs on it; fix anything it finds.
 2. Run Part 3 on the pull request's last commit, once the workflow has passed on it.
-3. Check that merging will change nothing: the pull request's last commit is the one Part 3 checked, and it holds all of `main` (`git merge-base --is-ancestor origin/main <commit>`), so the merge commit will hold the same files. Check the names once more: `npm view plainnib` and `npm view create-plainnib` still answer 404. Steps 3 to 6 happen in one sitting.
+3. Check that merging will change nothing: the pull request's last commit is the one Part 3 checked, and it holds all of `main` (`git fetch`, then `git merge-base --is-ancestor origin/main <commit>`), so the merge commit will hold the same files. If `main` has moved, bring it into the branch and go back to step 2. Don't use GitHub's "Update branch" after this check: it adds a commit. Check the names once more: `npm view plainnib` and `npm view create-plainnib` still answer 404. Steps 3 to 6 happen in one sitting.
 4. **(maintainer)** With Node 26 on the path (npm 11.21.3): `npm login`, which opens the browser; `npm publish /full/path/to/plainnib-0.1.0.tgz`, then `npm publish /full/path/to/create-plainnib-0.1.0.tgz`, the files Part 3 checked, in that order, since the second needs the first; then `npm logout`, so no npm sign-in stays on a computer where agents run. Publishing a package file runs none of its scripts, so what goes up is exactly what was checked. A new unscoped package is public by default.
 
-   If npm refuses the name, or someone has taken it, stop, and don't merge. The fallback, `@plainnib/cli`, changes `name` in `package.json`, so it means a new commit on the pull request, new package files and Part 3 again, and the docs change `npx plainnib` to `npx @plainnib/cli` and `import … from 'plainnib'` to `'@plainnib/cli'`. A first scoped publish needs `--access public`. The command stays `plainnib` once installed. If only `create-plainnib` is refused or taken, plainnib still goes out; the pull request then renames the second package `@plainnib/create`, which `npm create @plainnib` runs, changes the docs to match, and is checked again before that package is published and the pull request merged.
+   If npm refuses the name, or someone has taken it, stop, and don't merge. The fallback, `@plainnib/cli`, changes `name` in `package.json`, so it means a new commit on the pull request, new package files and Part 3 again, and the docs change `npx plainnib` to `npx @plainnib/cli` and `import … from 'plainnib'` to `'@plainnib/cli'`. A first scoped publish needs `--access public`. The command stays `plainnib` once installed. If only `create-plainnib` is refused or taken, plainnib 0.1.0 is already out, and its README names `npm create plainnib`. Then don't merge: the pull request renames the second package `@plainnib/create`, which `npm create @plainnib` runs, changes the docs to match, and sets both packages to 0.1.1. After Part 3 again, the maintainer publishes plainnib 0.1.1 and `@plainnib/create` 0.1.1 (`--access public`), deprecates plainnib 0.1.0 with "Use 0.1.1", and merges; the release is then 0.1.1.
 5. **(maintainer)** On npmjs.com, in each package's settings, under Publishing access, choose "Require two-factor authentication and disallow tokens".
 6. **(maintainer)** Merge the pull request on github.com, with no new commits. The `gh` command here may not be able to merge a pull request that adds a workflow file, because its sign-in lacks the `workflow` permission, and adding that permission is the maintainer's choice. Vercel then deploys the site with the install steps.
-7. Check that the merge commit holds exactly the published commit's files: `git diff <checked commit> <merge commit>` shows nothing.
+7. Check that the merge commit holds exactly the published commit's files: `git diff <checked commit> <merge commit>` shows nothing. If it shows changes, pack the merge commit and compare its contents with the published files (`tar -xzf`, then `diff -r`); if they differ, the next patch release publishes what `main` holds.
 
 ## After publishing
 
@@ -140,10 +140,10 @@ Decided on 2026-12-11: every release is published by the maintainer, as 0.1.0 is
 **The next release,** step by step, in the same order as 0.1.0, publishing before merging:
 1. Work on a branch in a pull request, as now; the test workflow runs on it. Set the new version in both packages: `npm version <patch|minor> --no-git-tag-version` in the repo and in `create-plainnib/`, then `npm pkg set dependencies.plainnib=<version>` in `create-plainnib/`; the test catches a mismatch. Write the notes, and run the extras tests.
 2. Run Part 3 on the pull request's last commit, once the workflow has passed on it, and note the checksums.
-3. Check that the commit holds all of `main`, as for 0.1.0.
+3. Check that the commit holds all of `main`, as for 0.1.0. Steps 3 to 6 happen in one sitting.
 4. **(maintainer)** `npm login`, publish the checked plainnib file, then the `create-plainnib` file, then `npm logout`.
 5. **(maintainer)** Merge the pull request on github.com, with no new commits.
-6. Check both on the registry and install from it. With the maintainer's yes, tag the merge commit and publish the GitHub release, then update the changelog page with `plainnib releases` in a small pull request.
+6. Check that the merge commit holds the published commit's files, as for 0.1.0. Check both on the registry and install from it. With the maintainer's yes, tag the merge commit and publish the GitHub release, then update the changelog page with `plainnib releases` in a small pull request.
 
 # Dependencies
 

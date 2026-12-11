@@ -39,8 +39,8 @@ Steps marked **(maintainer)** are the maintainer's alone: signing in to npm, two
 
 The packages go on npm before the merge, since merging deploys the site's install steps. If npm refuses a name, stop: nothing has gone live. Do this whole step in one sitting.
 
-- [ ] The pull request's last commit is the one step 2 checked, and it holds all of `main` (`git merge-base --is-ancestor origin/main <commit>`), so merging changes no file in it.
-- [ ] First release only: `npm view plainnib` and `npm view create-plainnib` still answer 404. If a name is refused or taken, stop and don't merge; [Steps](PLAN-RELEASE.md#steps) gives the fallbacks.
+- [ ] The pull request's last commit is the one step 2 checked, and it holds all of `main` (`git fetch`, then `git merge-base --is-ancestor origin/main <commit>`), so merging changes no file in it. If `main` has moved, bring it into the branch and go back to step 2. Don't use GitHub's "Update branch" after this: it adds a commit.
+- [ ] First release only: `npm view plainnib` and `npm view create-plainnib` still answer 404. If a name is refused or taken, stop and don't merge; [Steps](PLAN-RELEASE.md#steps) gives the fallbacks, including what to do if plainnib is out and only `create-plainnib` is refused.
 - [ ] **(maintainer)** With Node 26 on the path, publish the package files step 2 checked, plainnib first, since `create-plainnib` needs it, then sign out:
   ```bash
   npm login
@@ -51,7 +51,7 @@ The packages go on npm before the merge, since merging deploys the site's instal
   Publishing a package file runs none of its scripts, so what goes up is what was checked.
 - [ ] **(maintainer)** First release only: in each package's settings on npmjs.com, under Publishing access, choose "Require two-factor authentication and disallow tokens".
 - [ ] **(maintainer)** Merge the pull request on github.com, with no new commits. Merging deploys the site.
-- [ ] `git diff <checked commit> <merge commit>` shows nothing.
+- [ ] `git diff <checked commit> <merge commit>` shows nothing. If it shows changes, pack the merge commit and compare its contents with the published files (`tar -xzf`, then `diff -r`); if they differ, the next patch release publishes what `main` holds.
 
 ## 4. After publishing
 
