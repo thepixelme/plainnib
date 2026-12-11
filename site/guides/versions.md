@@ -41,9 +41,9 @@ List the versions newest first. The first entry is always the current docs, the 
 
 A mistake in the setting stops the build, with a message saying what to write.
 
-## Making a version
+## A version's folder
 
-A version's folder holds a whole copy of the docs as they were for that version: its pages, its `_meta.json` files, its [own components](components.mdx#your-own-components) in `_components/`, its images and its OpenAPI files. To make one, copy the content folder into `versions/` and a folder with the version's name, leaving out `versions/` itself and `plainnib.json`, then add the version to the setting after the first entry.
+A version's folder holds a whole copy of the docs as they were for that version: its pages, its `_meta.json` files, its [own components](components.mdx#your-own-components) in `_components/`, its images and its OpenAPI files. `plainnib version` makes one for you: see [Making a version](#making-a-version).
 
 Nothing in `versions/` is ever read as a page of the current docs. A folder in it that the setting doesn't list is left out of the site, with a note saying so.
 
@@ -128,7 +128,7 @@ The tools of the [MCP server](ai-agents.md#versions) and of [WebMCP](ai-agents.m
 
 ## While you write
 
-`plainnib dev` builds every version, and rebuilds when a file in any version's folder changes.
+`plainnib dev` builds every version, and rebuilds when a file in any version's folder changes. On a large site, `plainnib dev --only-version 2.0` builds only one: see the end of [Making a version](#making-a-version).
 
 ## Making a version
 
