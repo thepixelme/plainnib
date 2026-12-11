@@ -7,6 +7,12 @@
  * The records go into a new index; the new index then swaps with the live one, in one task, and the
  * old records, now in the new index's place, are deleted. The first upload, with no live index yet,
  * renames the new index instead. Last, indexes that earlier uploads left are deleted.
+ *
+ * Meilisearch shows a task that swaps indexes only to keys that may reach every index, so a key
+ * limited to the live index and the upload's own, as the search guide makes it, never sees it.
+ * Every other task here belongs to one of those indexes, so the key sees it. The swap is then
+ * checked by the live index itself: Meilisearch swaps an index's creation time along with its
+ * records, and keeps it when it renames one, so the live index has the new one's once it is done.
  */
 import type { SearchService } from '../../config.ts';
 import { listed } from '../../markdown/show.ts';
@@ -23,6 +29,9 @@ interface Enqueued {
 /** A task Meilisearch says failed or was canceled: what it was to do wasn't done. */
 class TaskFailed extends Error {}
 
+/** Why a key may not see a swap's task, as messages say it. */
+const HIDDEN = 'Meilisearch shows tasks that swap indexes only to keys that may reach every index';
+
 export async function uploadToMeilisearch(service: Meilisearch, records: SearchRecord[], context: UploadContext): Promise<string> {
   const api = context.api(service.host, { authorization: `Bearer ${context.key}` });
   const live = service.index;
@@ -36,9 +45,14 @@ export async function uploadToMeilisearch(service: Meilisearch, records: SearchR
     await task(api, (data as Enqueued)?.taskUid, what, context.taskTimeout);
   };
   let exists: boolean;
+  // The new index's creation time, which the live index has once the new one is swapped in.
+  let createdAt = '';
   try {
     context.say(`Making the index "${next}" for the new records…`);
     await run(`make the index "${next}"`, 'POST', '/indexes', { uid: next, primaryKey: 'id' });
+    const when = ((await api.send('GET', `/indexes/${next}`)).data as { createdAt?: unknown } | undefined)?.createdAt;
+    if (typeof when !== 'string' || when === '') throw new Error(`Meilisearch's answer to GET /indexes/${next} has no "createdAt", which the upload checks the swap by.`);
+    createdAt = when;
     await run(`set the searchable and filterable fields of "${next}"`, 'PATCH', `/indexes/${next}/settings`, {
       searchableAttributes: SEARCHABLE_FIELDS,
       filterableAttributes: FILTERABLE_FIELDS,
@@ -53,7 +67,7 @@ export async function uploadToMeilisearch(service: Meilisearch, records: SearchR
   }
   // There is no index to swap with on the first upload, so the new one takes its name.
   context.say(exists ? `Swapping "${next}" with "${live}"…` : `Naming "${next}" "${live}"…`);
-  await swapIn(api, service.host, live, next, exists, context);
+  await swapIn(api, service.host, live, next, exists, createdAt, context);
   if (exists) {
     // After the swap, the new index's name holds the old records.
     try {
@@ -73,9 +87,10 @@ export async function uploadToMeilisearch(service: Meilisearch, records: SearchR
  * as when the connection drops or a proxy gives up waiting, and its task may still be waiting when
  * the wait runs out, so nothing is said about the live index, and nothing deleted, without
  * checking: the task is looked for, and waited for. When that can't be known, the message says
- * what may be left and what to check.
+ * what may be left and what to check. A key that can't see the task waits for the live index to
+ * have `createdAt`, the new index's creation time, instead.
  */
-async function swapIn(api: ServiceApi, host: string, live: string, next: string, exists: boolean, context: UploadContext): Promise<void> {
+async function swapIn(api: ServiceApi, host: string, live: string, next: string, exists: boolean, createdAt: string, context: UploadContext): Promise<void> {
   const what = exists ? `swap "${next}" with "${live}"` : `name "${next}" "${live}"`;
   const asItWas = async (message: string) => new Error(`${message}${await dropped(api, next, context.taskTimeout)} The index "${live}" is as it was.`);
   const pending = (uid: unknown) =>
@@ -105,21 +120,50 @@ async function swapIn(api: ServiceApi, host: string, live: string, next: string,
   let lost = '';
   if (uid === undefined) {
     failed ||= `Meilisearch's answer when asked to ${what} has no task id.`;
+    const then = exists ? `, and "${next}" the old ones: delete "${next}" by hand` : '';
+    let found: { uid: number | undefined; any: boolean };
     try {
-      uid = await findSwap(api, live, next);
+      found = await findSwap(api, live, next);
     } catch (error) {
-      const then = exists ? `, and "${next}" the old ones: delete "${next}" by hand` : '';
       throw new Error(
         `${failed} Looking for its task failed too: ${(error as Error).message} So it may have been queued, and nothing was deleted. ` +
-          `See GET /tasks?types=indexSwap on the server. If a task to ${what} is there and succeeds, "${live}" has the new records${then}. ` +
+          `See GET /tasks?types=indexSwap on the server, with the master key. If a task to ${what} is there and succeeds, "${live}" has the new records${then}. ` +
           `If there is none, or it fails, "${live}" is as it was: delete "${next}" by hand.`,
       );
     }
-    if (uid === undefined) throw await asItWas(failed);
-    lost = `Meilisearch's answer when asked to ${what} was lost (${failed.replace(/(?<!\.)\.+$/, '')}), but its task, task ${uid}, was queued all the same, and succeeded.`;
+    const shortly = failed.replace(/(?<!\.)\.+$/, '');
+    // A key that sees other swaps would see this one, so it wasn't queued.
+    if (found.uid === undefined && found.any) throw await asItWas(failed);
+    if (found.uid === undefined) {
+      // A key that sees no swaps at all may not see this one either: the live index tells instead.
+      const later = `If GET /indexes/${live} shows "createdAt": "${createdAt}" later, the time "${next}" was made, "${live}" has the new records${then}. If it doesn't, "${live}" is as it was: delete "${next}" by hand.`;
+      let done: boolean;
+      try {
+        done = await swappedWithin(api, live, createdAt, context.taskTimeout);
+      } catch (checking) {
+        throw new Error(`${failed} Checking "${live}" failed too: ${(checking as Error).message} So it may have been queued, and nothing was deleted. ${later}`);
+      }
+      if (!done) {
+        throw new Error(
+          `${failed} The key sees no task to ${what}, but ${HIDDEN}, and after ${waited(context.taskTimeout)} "${live}" doesn't have the new records. ` +
+            `So it may not have been queued, or may still be waiting, and nothing was deleted. ${later}`,
+        );
+      }
+      context.notes.push(`Meilisearch's answer when asked to ${what} was lost (${shortly}), but "${live}" has the new records now, as its creation time shows, so it was carried out all the same.`);
+      return;
+    }
+    uid = found.uid;
+    lost = `Meilisearch's answer when asked to ${what} was lost (${shortly}), but its task, task ${uid}, was queued all the same, and succeeded.`;
   }
   try {
-    await task(api, uid, what, context.taskTimeout);
+    // A key that can't see the task waits for the live index to have the new one's creation time.
+    if ((await api.send('GET', `/tasks/${uid}`, undefined, { allow: [404] })).status !== 404) await task(api, uid, what, context.taskTimeout);
+    else if (!(await swappedWithin(api, live, createdAt, context.taskTimeout))) {
+      throw new Error(
+        `Meilisearch hasn't finished its task to ${what} (task ${uid}) after ${waited(context.taskTimeout)}, as "${live}" shows: the key can't see the task itself, since ${HIDDEN}. ` +
+          `It may still finish: see GET /tasks/${uid} on the server with the master key, then run the upload again.`,
+      );
+    }
   } catch (error) {
     if (error instanceof TaskFailed) throw await asItWas(error.message);
     throw new Error(`${(error as Error).message} ${pending(uid)}`);
@@ -128,18 +172,42 @@ async function swapIn(api: ServiceApi, host: string, live: string, next: string,
 }
 
 /**
- * The task that swaps or names `next` with `live`, among the latest swaps Meilisearch has, or
- * nothing when there is none.
+ * The task that swaps or names `next` with `live`, among the latest swaps Meilisearch shows the
+ * key, if it is there, and whether it shows any: a key limited to some indexes is shown none.
  */
-async function findSwap(api: ServiceApi, live: string, next: string): Promise<number | undefined> {
+async function findSwap(api: ServiceApi, live: string, next: string): Promise<{ uid: number | undefined; any: boolean }> {
   const { data } = await api.send('GET', '/tasks?types=indexSwap&limit=100');
   const results = (data as { results?: unknown })?.results;
   if (!Array.isArray(results)) throw new Error("Meilisearch's answer has no list of tasks.");
   for (const found of results as { uid?: unknown; details?: { swaps?: { indexes?: unknown }[] } | null }[]) {
     const swaps = Array.isArray(found?.details?.swaps) ? found.details.swaps : [];
-    if (typeof found.uid === 'number' && swaps.some((swap) => Array.isArray(swap?.indexes) && swap.indexes.includes(live) && swap.indexes.includes(next))) return found.uid;
+    if (typeof found.uid === 'number' && swaps.some((swap) => Array.isArray(swap?.indexes) && swap.indexes.includes(live) && swap.indexes.includes(next))) {
+      return { uid: found.uid, any: true };
+    }
   }
-  return undefined;
+  return { uid: undefined, any: results.length > 0 };
+}
+
+/**
+ * Whether `live` has the creation time `createdAt`, that of the new index, so that the new records
+ * are in it, asked until it has or `timeout` runs out. On the first upload, it has once it exists.
+ */
+async function swappedWithin(api: ServiceApi, live: string, createdAt: string, timeout: number): Promise<boolean> {
+  const still = 'not yet';
+  try {
+    await waitFor(
+      async () => {
+        const { status, data } = await api.send('GET', `/indexes/${live}`, undefined, { allow: [404] });
+        return status !== 404 && (data as { createdAt?: unknown } | undefined)?.createdAt === createdAt;
+      },
+      timeout,
+      still,
+    );
+    return true;
+  } catch (error) {
+    if ((error as Error).message === still) return false;
+    throw error;
+  }
 }
 
 /** Waits for a task to succeed, or says why it failed. */
