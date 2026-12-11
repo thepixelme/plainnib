@@ -2,8 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { constants, rmdirSync, rmSync } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { CONFIG_FILE, loadConfig, versionNameProblem, VERSIONS_FOLDER } from '../config.ts';
-import { addressKey, walkLeavesOut } from './load.ts';
+import { CONFIG_FILE, loadConfig, versionNameProblem, VERSIONS_FOLDER, type SiteConfig, type VersionSetting } from '../config.ts';
+import { addApiPages, OpenApiFiles } from '../openapi/site.ts';
+import { DataFiles } from '../schema/files.ts';
+import { socialFontFiles } from '../theme/social-images.ts';
+import { Languages } from './i18n.ts';
+import { addressKey, loadContent, servedPath, walkLeavesOut } from './load.ts';
+import { addVariantPages } from './variants.ts';
+import { Versions, type VersionPlace } from './versions.ts';
 
 /*
  * `plainnib version <name>`: copies the current docs into `versions/<name>/` and adds the version
@@ -24,6 +30,8 @@ export interface MadeVersion {
   files: number;
   /** What changed in the settings, each in a sentence. */
   changes: string[];
+  /** The folders left out because each holds an earlier build of the site, relative to the content folder: `public`. */
+  builds: string[];
 }
 
 /** A JSON object, as the settings file holds it. */
@@ -32,11 +40,13 @@ type Settings = Record<string, unknown>;
 /**
  * Copies the current docs into `versions/<name>/`: the files the build reads from the content
  * folder, by the content walk's own rules (see `walkLeavesOut`), so what the build leaves out stays
- * out. Then adds the version to `versions` after the first entry, copies the `openapi` entries whose
- * files it copied, and writes the settings file back. It refuses, changing nothing, when the name
- * can't be a version's, when the folder is already there, or when the settings can't be read. The
- * files go into a hidden folder beside the version's, which takes its place once they are all
- * copied, so a copy that fails or is stopped leaves nothing behind.
+ * out, and no folder that holds an earlier build of the site. Then adds the version to `versions`
+ * after the first entry, copies the `openapi` entries whose files it copied, and writes the settings
+ * file back. It refuses, changing nothing, when the name can't be a version's, when the folder is
+ * already there, when the settings can't be read, when `versions/` holds pages of docs without
+ * versions, or when the build would stop on the name (see `checkDefaultVersion`). The files go into
+ * a hidden folder beside the version's, which takes its place once they are all copied, so a copy
+ * that fails or is stopped leaves nothing behind.
  */
 export async function makeVersion(folder: string, name: string, options: MakeVersionOptions = {}): Promise<MadeVersion> {
   const root = resolve(folder);
@@ -62,6 +72,13 @@ export async function makeVersion(folder: string, name: string, options: MakeVer
   if (holderStat?.isSymbolicLink()) throw new Error(`${VERSIONS_FOLDER} is a link, which plainnib doesn't follow. Put the folder itself there, not a link to it.`);
   if (holderStat && !holderStat.isDirectory()) throw new Error(`${VERSIONS_FOLDER} is a file, where the versions' folders go. Rename or move it.`);
   if (holderStat) {
+    // Without the setting, the build reads `versions/` as any other folder, so its pages would become a version's copies.
+    if (!config.versions && (await holdsFiles(holder))) {
+      throw new Error(
+        `${VERSIONS_FOLDER}/ holds pages of the current docs today, at /${VERSIONS_FOLDER}/…, since ${CONFIG_FILE} has no "versions" setting. ` +
+          `With versions, that folder holds only the versions' copies, so rename it first, then make the version.`,
+      );
+    }
     // Compared as a Mac or Windows disk compares folder names.
     const taken = (await readdir(holder)).find((entry) => addressKey(entry) === addressKey(name));
     if (taken !== undefined) throw new Error(`${VERSIONS_FOLDER}/${taken}/ is already there. Choose another name, or remove that folder first.`);
@@ -81,8 +98,9 @@ export async function makeVersion(folder: string, name: string, options: MakeVer
   }
 
   const ignore = new Set((options.ignore ?? []).map((path) => resolve(path)));
-  const files = await docsFiles(root, ignore);
+  const { files, builds } = await docsFiles(root, ignore);
   const copied = new Set(files);
+  await checkDefaultVersion(root, config, name, options.makeDefault === true, [...ignore, ...builds.map((build) => join(root, ...build.split('/')))]);
 
   // The version's place in the setting: after the first entry, the current docs.
   const entry: Settings = { name, ...(options.makeDefault ? { default: true } : {}) };
@@ -160,7 +178,43 @@ export async function makeVersion(folder: string, name: string, options: MakeVer
     if (madeHolder) await rmdir(holder).catch(() => {});
     throw new Error(`Could not write ${CONFIG_FILE}, so the copy in ${place}/ was removed and nothing was changed: ${(error as Error).message}`);
   }
-  return { folder: place, files: files.length, changes };
+  return { folder: place, files: files.length, changes, builds };
+}
+
+/**
+ * Stops, as the build would and with its words, when a page or file of the default version, with
+ * the new version added, would have an address that starts with another version's name, where that
+ * version's pages are: a folder `guides/` at the top of the docs, for the version "guides" (see
+ * `Versions.checkPage`). The default version is read as the build reads it, with the pages of
+ * `[name]` folders and of `openapi` entries. With `--default`, the new version is the default, and
+ * the current docs, which it will copy, are read in its place.
+ */
+async function checkDefaultVersion(root: string, config: SiteConfig, name: string, makeDefault: boolean, ignore: string[]): Promise<void> {
+  const first = firstEntry(makeDefault);
+  const listed: VersionSetting[] = config.versions ?? [{ name: String(first.name), label: String(first.label), default: true, noIndex: false }];
+  const setting = listed.map((version) => (makeDefault ? { ...version, default: false } : version));
+  setting.splice(1, 0, { name, label: name, default: makeDefault, noIndex: false });
+  const languages = config.i18n ? new Languages(config.i18n) : undefined;
+  const versions = new Versions(setting, languages);
+  const main = versions.default;
+  const place: VersionPlace = main.name === name ? { name, folder: '', prefix: '' } : versions.place(main.name);
+
+  const content = await loadContent(root, { ignore, i18n: languages, version: place });
+  const dataFiles = new DataFiles(root);
+  if (config.socialImages) {
+    // The fonts for preview pictures aren't part of the site.
+    const fonts = new Set(socialFontFiles(config.socialImages, dataFiles));
+    content.assets = content.assets.filter((file) => !fonts.has(file));
+  }
+  addVariantPages(content);
+  // The `openapi` entries whose pages are in the version: those whose file and folder are in its folder, as the build picks them.
+  const folders = versions.local.map((version) => versions.place(version.name).folder).filter((folder) => folder !== '');
+  const folderOf = (path: string) => folders.find((folder) => path === folder || path.startsWith(`${folder}/`)) ?? '';
+  const apis = config.openapi.filter((api) => folderOf(api.file) === place.folder && folderOf(api.folder) === place.folder);
+  if (apis.length > 0) addApiPages(content, apis, new OpenApiFiles(dataFiles, config.openapi, () => {}));
+
+  for (const page of content.pages) versions.checkPage(page);
+  for (const file of content.assets) versions.checkAsset(file, servedPath(content, file));
 }
 
 /**
@@ -174,20 +228,40 @@ function firstEntry(makeDefault: boolean): Settings {
 
 /**
  * The files of the current docs, relative to the content folder, as the content walk finds them:
- * pages, `_meta.json` files, components, snippets and every other file the build reads.
+ * pages, `_meta.json` files, components, snippets and every other file the build reads. A folder
+ * that holds an earlier build of the site, at any depth and by any name, isn't part of the docs, and
+ * is left out and listed in `builds`: an output folder other than `dist`, such as `public`, which
+ * the next build would read as pages if it were copied.
  */
-async function docsFiles(root: string, ignore: Set<string>): Promise<string[]> {
+async function docsFiles(root: string, ignore: Set<string>): Promise<{ files: string[]; builds: string[] }> {
   const files: string[] = [];
+  const builds: string[] = [];
   const walk = async (dir: string, rel: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       if (walkLeavesOut(entry, dir === root)) continue;
       const full = join(dir, entry.name);
       if (ignore.has(full)) continue;
       const path = rel ? `${rel}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) await walk(full, path);
-      else files.push(path);
+      if (!entry.isDirectory()) files.push(path);
+      else if (await isBuild(full)) builds.push(path);
+      else await walk(full, path);
     }
   };
   await walk(root, '');
-  return files.sort();
+  return { files: files.sort(), builds: builds.sort() };
+}
+
+/** Whether a folder holds a site plainnib built: it has the list of pages every build writes. */
+async function isBuild(dir: string): Promise<boolean> {
+  const found = await lstat(join(dir, '_plainnib', 'pages.json')).catch(() => undefined);
+  return found?.isFile() === true;
+}
+
+/** Whether a folder holds a file the build would read, by the content walk's rules. */
+async function holdsFiles(dir: string): Promise<boolean> {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (walkLeavesOut(entry, false)) continue;
+    if (!entry.isDirectory() || (await holdsFiles(join(dir, entry.name)))) return true;
+  }
+  return false;
 }

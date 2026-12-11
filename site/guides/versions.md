@@ -138,7 +138,7 @@ npx plainnib version 2.0
 
 `plainnib version` copies the current docs into `versions/2.0/` and adds the version to `plainnib.json`, so the docs of 2.0 stay as they are while the current docs move on. Run it in the content folder, or give the folder after the name: `plainnib version 2.0 docs`.
 
-It copies the files the build reads from the content folder: pages, `_meta.json` files, components, snippets, images and API files. What the build leaves out stays out: files and folders whose names start with `.`, `node_modules` and links, and at the top of the content folder, `versions/` itself, `plainnib.json`, `package.json` and lock files, and the output folder, `dist` or the one `--out` names.
+It copies the files the build reads from the content folder: pages, `_meta.json` files, components, snippets, images and API files. What the build leaves out stays out: files and folders whose names start with `.`, `node_modules` and links, and at the top of the content folder, `versions/` itself, `plainnib.json`, `package.json` and lock files, and the output folder, `dist` or the one `--out` names. It also leaves out every folder, at any depth, that holds an earlier build of the site, such as `public/` after `plainnib build -o public`, and says which folders it left out.
 
 Then it changes the settings, and says what it changed:
 
@@ -148,7 +148,14 @@ Then it changes the settings, and says what it changed:
 
 `--default` makes the new version the default one, whose addresses have no prefix, for sites whose current docs are for a release that isn't out yet. A site without versions then names the current docs `next`, at `/next/`.
 
-It refuses, and changes nothing, when `versions/2.0/` is already there, when `versions` lists the name already or `plainnib.json` can't be read, or when the name breaks the rules in [Addresses](#addresses). The files are copied into a hidden folder first, which takes the version's place once they are all there, so a copy that fails leaves nothing behind.
+It refuses, and changes nothing, when:
+
+- `versions/2.0/` is already there, `versions` lists the name already, or `plainnib.json` can't be read;
+- the name breaks the rules in [Addresses](#addresses);
+- a page or file of the default version would have an address starting with `/2.0/`, such as a folder `2.0/` at its top, which would stop the next build. It says so in the build's words, naming the file or folder to rename. With `--default`, the new version is the default, so the current docs, which it copies, are checked against the other versions' names, such as `next`;
+- the site has no `versions` setting and `versions/` holds pages, which are pages of the current docs until there is one. Rename the folder first.
+
+The files are copied into a hidden folder first, which takes the version's place once they are all there, so a copy that fails leaves nothing behind.
 
 [Edit links](github.md#edit-links) on the new version's pages go to its copy in `versions/`, which is the file to change from then on.
 

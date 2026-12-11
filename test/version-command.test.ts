@@ -234,15 +234,98 @@ test('plainnib version refuses, changing nothing, a name the setting would refus
   assert.deepEqual(await filesIn(bare), ['index.md', 'plainnib.json']);
 });
 
+test('plainnib version refuses, changing nothing, a name the build would stop on, where the default version has pages or files', async () => {
+  const site = await apiSite();
+  await writeFile(join(site, 'start.md'), '---\nslug: begin\n---\n# Start\n');
+  await writeFile(join(site, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>\n');
+  await mkdir(join(site, 'next'));
+  await writeFile(join(site, 'next/plans.md'), '# Plans\n');
+  const versioned = await mkdtemp(join(scratch, 'versions-'));
+  await cp(VERSIONS, versioned, { recursive: true });
+  await mkdir(join(versioned, '1.x'));
+  await writeFile(join(versioned, '1.x/plans.md'), '# Plans\n');
+  const before = await Promise.all([site, versioned].map(async (folder) => [await filesIn(folder), await readFile(join(folder, 'plainnib.json'), 'utf8')]));
+  const refused = async (folder: string, args: string[], message: string) => {
+    const result = await run(args, folder);
+    assert.equal(result.code, 1, `${args.join(' ')} is refused`);
+    assert.equal(result.stderr, `error: ${message}\n`);
+  };
+
+  // The build's own words, for a folder, a page's slug, a file and API pages at the top, compared without capitals.
+  await refused(site, ['version', 'Guides'], 'guides/setup.md: its address /guides/setup/ would start with /guides/, where the pages of the version "Guides" are. Rename the folder "guides", or the version.');
+  await refused(site, ['version', 'begin'], 'start.md: its address /begin/ would start with /begin/, where the pages of the version "begin" are. Change its "slug", or rename the version.');
+  await refused(site, ['version', 'logo.svg'], 'logo.svg: it would be served at /logo.svg, among the pages of the version "logo.svg". Rename the file, or the version.');
+  await refused(
+    site,
+    ['version', 'reference'],
+    'the API overview page (made from api/legacy.json): its address /reference/api/ would start with /reference/, where the pages of the version "reference" are. Rename the folder "reference", or the version.',
+  );
+  // With --default, the current docs become "next", and their copy, at the top, would have next/ in it.
+  await refused(site, ['version', '2.0', '--default'], 'next/plans.md: its address /next/plans/ would start with /next/, where the pages of the version "next" are. Rename the folder "next", or the version.');
+
+  // In a site with versions, the default version is read where it is: here 2.0, in its folder, with its API pages.
+  await refused(
+    versioned,
+    ['version', 'reference'],
+    'the API overview page (made from versions/2.0/api/shop.yaml): its address /reference/api/ would start with /reference/, where the pages of the version "reference" are. Rename the folder "reference", or the version.',
+  );
+  await refused(versioned, ['version', 'img'], 'versions/2.0/img/parts.svg: it would be served at /img/parts.svg, among the pages of the version "img". Rename the folder "img", or the version.');
+  // The current docs' 1.x/ is at /next/1.x/ today, but with --default, their copy would be at the top, where 1.x's pages are.
+  await refused(versioned, ['version', '3.0', '--default'], '1.x/plans.md: its address /1.x/plans/ would start with /1.x/, where the pages of the version "1.x" are. Rename the folder "1.x", or the version.');
+
+  const after = await Promise.all([site, versioned].map(async (folder) => [await filesIn(folder), await readFile(join(folder, 'plainnib.json'), 'utf8')]));
+  assert.deepEqual(after, before);
+});
+
+test('plainnib version leaves out every folder that holds an earlier build, whatever its name and depth, and says so', async () => {
+  const site = await writeSite({ 'plainnib.json': json({ title: 'Docs' }), 'index.md': '# Home\n', 'guides/install.md': '# Install\n' });
+  const built = await run(['build', '-o', 'public'], site);
+  assert.equal(built.code, 0, built.stderr);
+  // A folder holds an earlier build when it has plainnib's list of pages.
+  await cp(join(site, 'public'), join(site, 'guides/preview'), { recursive: true });
+
+  const made = await run(['version', '2.0'], site);
+  assert.equal(made.code, 0, made.stderr);
+  assert.match(made.stdout, /^Left out guides\/preview\/ and public\/, which hold earlier builds of the site\.\nCopied 2 files into versions\/2\.0\/\.\n/);
+  assert.deepEqual(await filesIn(join(site, 'versions')), ['2.0/guides/install.md', '2.0/index.md']);
+
+  // The next build has the version's own pages, and none made from the earlier build's Markdown copies.
+  await rm(join(site, 'guides/preview'), { recursive: true });
+  const again = await run(['build', '-o', 'public', '--strict'], site);
+  assert.equal(again.code, 0, again.stderr);
+  assert.deepEqual((await filesIn(join(site, 'public/2.0'))).filter((file) => file.endsWith('.html')), ['guides/install/index.html', 'index.html']);
+});
+
+test('without the versions setting, a versions/ folder that holds pages is refused, changing nothing', async () => {
+  const site = await writeSite({ 'plainnib.json': json({ title: 'Docs' }), 'index.md': '# Home\n', 'versions/history.md': '# History\n' });
+  const result = await run(['version', '2.0'], site);
+  assert.equal(result.code, 1);
+  assert.equal(
+    result.stderr,
+    'error: versions/ holds pages of the current docs today, at /versions/…, since plainnib.json has no "versions" setting. ' +
+      "With versions, that folder holds only the versions' copies, so rename it first, then make the version.\n",
+  );
+  assert.deepEqual(await filesIn(site), ['index.md', 'plainnib.json', 'versions/history.md']);
+  assert.equal(await readFile(join(site, 'plainnib.json'), 'utf8'), json({ title: 'Docs' }));
+
+  // A versions/ folder with nothing the build reads in it takes the copy.
+  await rm(join(site, 'versions/history.md'));
+  await writeFile(join(site, 'versions/.DS_Store'), '');
+  const made = await run(['version', '2.0'], site);
+  assert.equal(made.code, 0, made.stderr);
+  assert.deepEqual(await filesIn(join(site, 'versions')), ['.DS_Store', '2.0/index.md']);
+});
+
 test('a copy that fails partway leaves nothing behind', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
-  const site = await writeSite({ 'plainnib.json': json({ title: 'Docs' }), 'index.md': '# Home\n', 'guides/a.md': '# A\n', 'guides/b.md': '# B\n' });
-  await chmod(join(site, 'guides/b.md'), 0o000);
+  // A picture, which the checks before the copy list but don't read, so the copy is the first to fail on it.
+  const site = await writeSite({ 'plainnib.json': json({ title: 'Docs' }), 'index.md': '# Home\n', 'guides/a.md': '# A\n', 'guides/b.svg': '<svg/>\n' });
+  await chmod(join(site, 'guides/b.svg'), 0o000);
   try {
     await assert.rejects(makeVersion(site, '2.0'), /^Error: Could not copy the docs into versions\/2\.0\/, so nothing was changed: /);
   } finally {
-    await chmod(join(site, 'guides/b.md'), 0o644);
+    await chmod(join(site, 'guides/b.svg'), 0o644);
   }
-  assert.deepEqual(await filesIn(site), ['guides/a.md', 'guides/b.md', 'index.md', 'plainnib.json']);
+  assert.deepEqual(await filesIn(site), ['guides/a.md', 'guides/b.svg', 'index.md', 'plainnib.json']);
   assert.deepEqual(await readdir(site), ['guides', 'index.md', 'plainnib.json']);
   assert.equal(await readFile(join(site, 'plainnib.json'), 'utf8'), json({ title: 'Docs' }));
 });

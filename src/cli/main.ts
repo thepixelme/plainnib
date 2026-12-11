@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { buildSite, buildSiteTo, type SiteBuild } from '../build.ts';
@@ -17,6 +16,7 @@ import { docsMcpServerFactory } from '../mcp/server.ts';
 import { openSource } from '../mcp/source.ts';
 import { startDev } from '../server/dev.ts';
 import { startServe } from '../server/serve.ts';
+import { listOf } from '../theme/text.ts';
 import { VERSION, withoutControls } from '../util.ts';
 
 const HELP = `plainnib ${VERSION}: turn a folder of Markdown into a docs website.
@@ -227,10 +227,13 @@ async function main(argv: string[]): Promise<number> {
       if (target === undefined) throw new Error("Give the version's name, as in plainnib version 2.0");
       stopOnSignal();
       const folder = resolve(folderArg ?? '.');
-      // What the build leaves out: the output folder it writes to, and an earlier build left at the top of the content folder.
+      // What the build leaves out: the output folder it writes to. Earlier builds, in folders of any name, are left out too.
       const ignore = [resolve(values.out ?? 'dist')];
-      if (values.out === undefined && existsSync(join(folder, 'dist', '_plainnib', 'pages.json'))) ignore.push(join(folder, 'dist'));
       const made = await makeVersion(folder, target, { ignore, makeDefault: values.default === true });
+      if (made.builds.length > 0) {
+        const one = made.builds.length === 1;
+        console.log(`Left out ${listOf(made.builds.map((build) => `${build}/`), 'en')}, which ${one ? 'holds an earlier build' : 'hold earlier builds'} of the site.`);
+      }
       console.log(`Copied ${count(made.files, 'file')} into ${made.folder}/.`);
       console.log(`Changed ${CONFIG_FILE}:`);
       for (const change of made.changes) console.log(`  ${change}`);
