@@ -46,7 +46,7 @@ Options:
   -h, --help         Show this help
   -v, --version      Show the version
 
-Settings go in plainnib.json next to the content. Docs: https://github.com/thepixelme/plainnib`;
+Settings go in plainnib.json next to the content. Docs: https://www.plainnib.com`;
 
 async function main(argv: string[]): Promise<number> {
   // What follows `--` is a command for `tools` to start, so its options aren't read as ours.

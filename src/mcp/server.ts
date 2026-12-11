@@ -103,7 +103,7 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
   const input = <Shape extends z.ZodRawShape>(shape: Shape) =>
     z.object({ ...shape, ...(language ? { language } : {}) }) as unknown as z.ZodObject<Shape & { language: z.ZodOptional<z.ZodString> }>;
   const server = new McpServer(
-    { name: 'plainnib', version: VERSION, websiteUrl: 'https://github.com/thepixelme/plainnib' },
+    { name: 'plainnib', version: VERSION, websiteUrl: 'https://www.plainnib.com' },
     {
       instructions:
         'Documentation served by plainnib. Use search_docs to find the pages that answer a question, ' +
