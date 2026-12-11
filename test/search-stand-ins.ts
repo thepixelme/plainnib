@@ -5,8 +5,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
  * Stand-ins for Meilisearch, Typesense and Algolia, each answering the requests `plainnib search
  * upload` sends as the service's documentation says it answers them: Meilisearch 1.60's and
  * Algolia's writes as tasks that finish a little after the answer, Typesense 30.2's at once. Each
- * also answers searches on the live index, so a test can search it while an upload runs. They
- * listen on port 0, on this computer only.
+ * also answers searches on the live index, so a test can search it while an upload runs, and lists
+ * its indexes, as an upload does to find those earlier ones left. They listen on port 0, on this
+ * computer only.
  */
 
 export type Doc = Record<string, unknown>;
@@ -21,8 +22,25 @@ export interface Seen {
 /** Lets a test answer a request itself, such as with an error, before the stand-in does. */
 export type Intercept = (seen: Seen, body: unknown) => { status: number; body: unknown } | undefined;
 
+/**
+ * A `fetch` whose answer to the first request `lost` picks is lost on the way back, as when the
+ * connection drops or a proxy gives up waiting: the request is carried out, then it fails as a
+ * request that got no answer does. `after` runs once it is carried out, before it fails.
+ */
+export function losing(lost: (method: string, url: string) => boolean, after: () => unknown = () => {}, through: typeof fetch = fetch): typeof fetch {
+  let done = false;
+  return async (input, init) => {
+    const response = await through(input, init);
+    if (done || !lost(init?.method ?? 'GET', String(input))) return response;
+    done = true;
+    await response.arrayBuffer();
+    await after();
+    throw new TypeError('fetch failed', { cause: new Error('other side closed') });
+  };
+}
+
 export interface StandInOptions {
-  /** The key that can write. */
+  /** The key that can write, and can list the indexes. */
   writeKey: string;
   /** The key that can only search. */
   searchKey: string;
@@ -153,6 +171,8 @@ export interface MeiliTask {
   status: 'enqueued' | 'processing' | 'succeeded' | 'failed' | 'canceled';
   type: string;
   error: { message: string; code: string; type: string; link: string } | null;
+  /** What the task was asked to do, such as the swaps of an index swap. */
+  details: Record<string, unknown> | null;
   enqueuedAt: string;
 }
 
@@ -165,14 +185,14 @@ export interface MeiliStandIn extends StandIn {
 
 const meiliError = (message: string, code: string, type = 'invalid_request') => ({ message, code, type, link: `https://docs.meilisearch.com/errors#${code}` });
 
-export async function meilisearchStandIn(options: StandInOptions): Promise<MeiliStandIn> {
+export async function meilisearchStandIn(options: StandInOptions & { beforeRename?: boolean }): Promise<MeiliStandIn> {
   const indexes = new Map<string, MeiliIndex>();
   const tasks: MeiliTask[] = [];
   const seen: Seen[] = [];
   const queue = new Queue(options.delay ?? 2);
   let held = false;
-  const enqueue = (indexUid: string | null, type: string, work: () => MeiliTask['error']): Reply => {
-    const task: MeiliTask = { uid: tasks.length, indexUid, status: 'enqueued', type, error: null, enqueuedAt: new Date().toISOString() };
+  const enqueue = (indexUid: string | null, type: string, work: () => MeiliTask['error'], details: MeiliTask['details'] = null): Reply => {
+    const task: MeiliTask = { uid: tasks.length, indexUid, status: 'enqueued', type, error: null, details, enqueuedAt: new Date().toISOString() };
     tasks.push(task);
     queue.add(() => {
       if (held) return;
@@ -222,6 +242,10 @@ export async function meilisearchStandIn(options: StandInOptions): Promise<Meili
     }
     if (path === '/swap-indexes' && method === 'POST') {
       const swaps = body as { indexes: [string, string]; rename?: boolean }[];
+      // Before 1.18, as its changelog says, `rename` was refused as a field it didn't know.
+      if (options.beforeRename && swaps.some((swap) => 'rename' in swap)) {
+        return { status: 400, body: meiliError('Unknown field `rename` inside `[0]`: expected one of `indexes`', 'bad_request') };
+      }
       return enqueue(null, 'indexSwap', () => {
         for (const { indexes: [a, b], rename } of swaps) {
           if (!indexes.has(a)) return notFound(a);
@@ -237,7 +261,20 @@ export async function meilisearchStandIn(options: StandInOptions): Promise<Meili
           }
         }
         return null;
-      });
+      }, { swaps });
+    }
+    if (path === '/tasks' && method === 'GET') {
+      // Newest first, as Meilisearch lists them.
+      const types = url.searchParams.get('types')?.split(',');
+      const results = tasks.filter((each) => !types || types.includes(each.type)).reverse().slice(0, Number(url.searchParams.get('limit') ?? 20));
+      return { status: 200, body: { results, total: results.length, limit: results.length, from: results[0]?.uid ?? null, next: null } };
+    }
+    if (path === '/indexes' && method === 'GET') {
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const limit = Number(url.searchParams.get('limit') ?? 20);
+      const all = [...indexes.keys()].sort();
+      const results = all.slice(offset, offset + limit).map((uid) => ({ uid, primaryKey: indexes.get(uid)?.primaryKey ?? null }));
+      return { status: 200, body: { results, offset, limit, total: all.length } };
     }
     const task = /^\/tasks\/(\d+)$/.exec(path);
     if (task && method === 'GET') {
@@ -375,6 +412,10 @@ export async function typesenseStandIn(options: StandInOptions): Promise<Typesen
       });
       return { status: 200, body: undefined, raw: results.map((result) => JSON.stringify(result)).join('\n') };
     }
+    if (path === '/collections' && method === 'GET') {
+      // Newest first, as Typesense lists them.
+      return { status: 200, body: [...collections].reverse().map(([name, collection]) => ({ name, num_documents: collection.docs.size })) };
+    }
     const one = /^\/collections\/([^/]+)$/.exec(path);
     if (one && method === 'GET') {
       const collection = collections.get(one[1] ?? '');
@@ -447,6 +488,13 @@ export async function algoliaStandIn(options: StandInOptions & { app: string }):
     const search = rest === '/query' && method === 'POST';
     if (req.headers['x-algolia-application-id'] !== options.app || (key !== options.writeKey && !(search && key === options.searchKey))) {
       return { status: 403, body: { message: 'Invalid Application-ID or API key', status: 403 } };
+    }
+    if (path === '/1/indexes' && method === 'GET') {
+      const page = Number(url.searchParams.get('page') ?? 0);
+      const size = Number(url.searchParams.get('hitsPerPage') ?? 100);
+      const names = [...indexes.keys()];
+      const items = names.slice(page * size, (page + 1) * size).map((each) => ({ name: each, entries: indexes.get(each)?.objects.size ?? 0, pendingTask: false }));
+      return { status: 200, body: { items, nbPages: Math.ceil(names.length / size) } };
     }
     if (!match) return { status: 404, body: { message: 'Not found', status: 404 } };
     if (search) {

@@ -268,15 +268,25 @@ test("the browser's search and the endpoint give the same results", async () => 
 
   // The browser takes the endpoint's answers, and falls back to the index for anything else.
   const answer = (await (await ask(handler, '?q=widget')).json()) as { results: unknown[] };
-  assert.ok(isHitList(answer.results));
-  assert.ok(isHitList([]));
+  const home = new URL('https://example.com/docs/');
+  assert.ok(isHitList(answer.results, home));
+  assert.ok(isHitList([], home));
   const hit = answer.results[0] as Shown;
   for (const wrong of [undefined, null, {}, 'results', [null], [{ ...hit, title: 1 }], [{ ...hit, terms: 'widget' }]]) {
-    assert.equal(isHitList(wrong), false, JSON.stringify(wrong));
+    assert.equal(isHitList(wrong, home), false, JSON.stringify(wrong));
   }
   for (const url of ['https://elsewhere.example/', '//elsewhere.example/', '/\\elsewhere.example/', 'javascript:alert(1)', 'page/']) {
-    assert.equal(isHitList([{ ...hit, url }]), false, url);
+    assert.equal(isHitList([{ ...hit, url }], home), false, url);
   }
+  // Tabs, line breaks, other control characters and backslashes, which browsers drop or read as
+  // slashes, never pass, wherever they are; nor does a path that leaves the site's base.
+  for (const url of ['/\t/evil.example/x', '/\n/evil.example/x', '/\r/evil.example/x', '/\u0000/evil.example/', '/docs/x\u007f', '/docs/a\\b/', '/other/page/', '/docs/../admin/', '/docs']) {
+    assert.equal(isHitList([{ ...hit, url }], home), false, JSON.stringify(url));
+  }
+  // As a browser reads them, the first of those lead to another site.
+  assert.equal(new URL('/\t/evil.example/x', home).href, 'https://evil.example/x');
+  for (const url of ['/docs/guides/install/#setup', '/docs/a%20b/', '/docs/', '/docs/guides/?q=a/b']) assert.ok(isHitList([{ ...hit, url }], home), url);
+  assert.equal(isHitList([hit], new URL('https://example.com/elsewhere/')), false, 'a site under another base refuses it');
 });
 
 test('serve answers the endpoint with the setting on, and 404 without it', async () => {

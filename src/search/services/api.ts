@@ -23,17 +23,85 @@ export interface UploadContext {
 
 export const count = (n: number, word: string) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
-/** Takes `key` out of a text, as written and in the forms JSON and addresses write it. */
-export function hider(key: string): (text: string) => string {
-  const forms = [...new Set([key, JSON.stringify(key).slice(1, -1), encodeURIComponent(key)])].filter(Boolean);
-  return (text) => forms.reduce((shown, form) => shown.split(form).join('[the key]'), text);
+/** HTML's names for the characters it escapes. */
+const ENTITIES: Record<string, string> = { '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": 'apos' };
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Hex digits that match in small letters or capitals. */
+const anyCase = (hex: string) => [...hex].map((digit) => (/[a-f]/.test(digit) ? `[${digit}${digit.toUpperCase()}]` : digit)).join('');
+
+/**
+ * Each way a service or a proxy in front of it may write back one character of the key: as it
+ * is, after a backslash (as JSON writes `"`, `\` and `/`), percent-encoded with small or capital
+ * hex, as an HTML entity, named or numbered, or as a `\u` or `\x` escape.
+ */
+function charForms(char: string): string {
+  const code = char.codePointAt(0) ?? 0;
+  const hex = code.toString(16).padStart(2, '0');
+  const forms = [`\\\\?${escapeRegExp(char)}`, `&#0*${code};`, `&#[xX]0*${anyCase(hex)};`, `\\\\u${anyCase(hex.padStart(4, '0'))}`];
+  if (code < 0x80) forms.push(`%${anyCase(hex)}`, `\\\\x${anyCase(hex)}`);
+  if (ENTITIES[char]) forms.push(`&${ENTITIES[char]};`);
+  return `(?:${forms.join('|')})`;
 }
+
+/**
+ * The parts of base64 that hold the key and nothing else, wherever it starts in the text encoded:
+ * in a `Basic` header's user name or password, or after `Bearer `. Each of the three ways the key
+ * can line up with base64's groups of three bytes gives its own, in the standard alphabet and the
+ * one addresses use. The characters at either end, which also hold bits of what is around the
+ * key, are left out, so padding doesn't matter either.
+ */
+function base64Forms(key: string): string[] {
+  const bytes = Buffer.from(key);
+  const forms: string[] = [];
+  for (const offset of [0, 1, 2]) {
+    const encoded = Buffer.concat([Buffer.alloc(offset), bytes]).toString('base64');
+    const core = encoded.slice(Math.ceil((8 * offset) / 6), Math.floor((8 * (offset + bytes.length)) / 6));
+    // Too short a part could match unrelated text.
+    if (core.length >= 8) forms.push(core, core.replace(/\+/g, '-').replace(/\//g, '_'));
+  }
+  return forms;
+}
+
+/**
+ * Takes `key` out of a text: as written; with each character escaped as JSON, HTML or an address
+ * writes it, with small or capital hex; in base64, alone or inside a `Basic` or `Bearer` header,
+ * in either alphabet, with or without padding; and in hex. A service or a proxy may echo the key
+ * it was sent in any of these.
+ */
+export function hider(key: string): (text: string) => string {
+  if (!key) return (text) => text;
+  const forms = [[...key].map(charForms).join(''), ...base64Forms(key).map(escapeRegExp)];
+  if (key.length >= 4) forms.push(anyCase(Buffer.from(key).toString('hex')));
+  const pattern = new RegExp(forms.join('|'), 'g');
+  return (text) => text.replace(pattern, '[the key]');
+}
+
+/**
+ * A line that looks like an HTTP header, such as `Authorization: Bearer …` or
+ * `X-Typesense-Api-Key: …`, which a proxy may echo back: it is never shown.
+ */
+const HEADER_LINE = /^\s*(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+|authorization|cookie)\s*:/i;
+/** The longest piece of a service's words that is shown. */
+const SHOWN_LENGTH = 200;
 
 /** What a service answered: its status, and its body, read as JSON when it is JSON. */
 export interface Answer {
   status: number;
   data: unknown;
   text: string;
+}
+
+/**
+ * An answer whose status wasn't one asked for. Unlike a request that got no answer, it reached the
+ * service, or a proxy in front of it. Below 500, the service said no, so it did nothing.
+ */
+export class Refused extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
 }
 
 /**
@@ -85,7 +153,7 @@ export class ServiceApi {
     }
     const answer = { status: response.status, data, text };
     if (response.ok || options.allow?.includes(response.status)) return answer;
-    throw new Error(this.refusal(method, path, answer));
+    throw new Refused(this.refusal(method, path, answer), response.status);
   }
 
   /** Why the service said no, in its own words with the key taken out, and what to check. */
@@ -105,9 +173,15 @@ export class ServiceApi {
     return this.shown(message).replace(/(?<!\.)\.+$/, '');
   }
 
-  /** Words from the service, made safe to print: on one line, without control characters or the key, and cut short. */
-  shown(value: string, max = 300): string {
-    const line = withoutControls(this.#hide(value)).replace(/\s+/g, ' ').trim();
+  /**
+   * Words from the service, made safe to print: without the key, without lines that look like
+   * HTTP headers, on one line, without control characters, and cut short.
+   */
+  shown(value: string, max = SHOWN_LENGTH): string {
+    const lines = this.#hide(value)
+      .split(/\r\n|\r|\n/)
+      .filter((line) => !HEADER_LINE.test(line));
+    const line = withoutControls(lines.join(' ')).replace(/\s+/g, ' ').trim();
     return line.length > max ? `${line.slice(0, max - 1)}…` : line;
   }
 }
@@ -141,3 +215,24 @@ export function batches<T>(items: T[], size = BATCH_SIZE): T[][] {
   return out;
 }
 
+/**
+ * How old a name left by an earlier upload must be before an upload removes it, when nothing else
+ * shows that upload is over: no upload takes this long.
+ */
+export const LEFT_FOR = 60 * 60_000;
+
+/** The time a stamp in an index's name stands for (see `stampOf` in upload.ts), or `NaN` for anything else. */
+export function stampTime(stamp: string): number {
+  const parts = /^(\d{4})(\d{2})(\d{2})t(\d{2})(\d{2})(\d{2})(\d{3})$/.exec(stamp)?.slice(1).map(Number);
+  if (!parts) return NaN;
+  const [year = 0, month = 1, day = 0, hours = 0, minutes = 0, seconds = 0, ms = 0] = parts;
+  return Date.UTC(year, month - 1, day, hours, minutes, seconds, ms);
+}
+
+/**
+ * The names among `names` that earlier uploads made, `<prefix><time stamp>`, with a stamp before
+ * `before`. Names the scheme doesn't mark as plainnib's are never among them.
+ */
+export function leftovers(names: Iterable<string>, prefix: string, before: number): string[] {
+  return [...new Set(names)].filter((name) => name.startsWith(prefix) && stampTime(name.slice(prefix.length)) < before);
+}
