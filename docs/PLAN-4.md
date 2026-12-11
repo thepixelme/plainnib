@@ -183,7 +183,7 @@ Borrowed from Fumadocs' WebMCP: offering the docs' list, read and search tools t
 
 ## Safari and Firefox
 
-Phase 3 was checked in Chrome only, and so is phase 4: the maintainer will check Safari and Firefox by hand later ([question 5](#questions)). What that check should cover: phase 4's layouts, components and graph; and what phase 3 left unchecked, which is hover popups, search in Vietnamese and Japanese, the language menu, math and diagrams. Hover popups use anchor positioning where the browser has it and a fallback elsewhere, so the check notes which way each browser goes. The project's docs keep a short checklist for it.
+Phase 3 was checked in Chrome only, and so is phase 4: the maintainer will check Safari and Firefox by hand later ([question 5](#questions)). What that check should cover: phase 4's layouts, components and graph; and what phase 3 left unchecked, which is hover popups, search in Vietnamese and Japanese, the language menu, math and diagrams. Hover popups use anchor positioning where the browser has it and a fallback elsewhere, so the check notes which way each browser goes. The checklist for it is [BROWSER-CHECKS.md](BROWSER-CHECKS.md).
 
 ## Also fixed
 
