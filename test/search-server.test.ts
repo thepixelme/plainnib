@@ -82,7 +82,7 @@ async function browserIndex(dist: string): Promise<unknown> {
   return loadBrowserIndex(JSON.parse(await readFile(join(dist, '_plainnib', 'search.json'), 'utf8')) as SearchFile);
 }
 
-test('the search setting is off by default, and takes only {"server": true} or false', async () => {
+test('the search setting is off by default, and takes {"server": true} or false', async () => {
   const dir = join(tmp, 'config');
   await mkdir(dir, { recursive: true });
   const read = async (search: unknown) => {
@@ -93,8 +93,8 @@ test('the search setting is off by default, and takes only {"server": true} or f
   assert.deepEqual((await read({})).search, { server: false });
   assert.deepEqual((await read({ server: true })).search, { server: true });
   assert.deepEqual((await read({ server: false })).search, { server: false });
-  await assert.rejects(read({ server: 'yes' }), /"search\.server" must be true or false/);
-  await assert.rejects(read({ server: true, port: 1 }), /"search" has "port", which isn't one of its settings: "server"/);
+  await assert.rejects(read({ server: 'yes' }), /"search\.server" must be true, false, or the full https:\/\/ address of a search endpoint/);
+  await assert.rejects(read({ server: true, port: 1 }), /"search" has "port", which isn't one of its settings: "server", "service"/);
   await assert.rejects(read(true), /"search" must be an object, such as \{"server": true\}/);
   await assert.rejects(read([]), /"search" must be an object/);
 });

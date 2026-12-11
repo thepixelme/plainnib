@@ -1,4 +1,5 @@
 import MiniSearch, { type AsPlainObject, type Options, type Query, type SearchOptions, type SearchResult } from 'minisearch';
+import type { SearchService } from '../config.ts';
 
 /** One search record: the text under one heading of one page. */
 export interface SearchDoc {
@@ -72,6 +73,15 @@ const SEARCH_OPTIONS: SearchFile['searchOptions'] = { boost: { title: 3, heading
 export function searchFilePath(language?: string, version?: string): string {
   const folder = version ? `_plainnib/versions/${version}` : '_plainnib';
   return language ? `${folder}/search.${language}.json` : `${folder}/search.json`;
+}
+
+/**
+ * Where the script that asks a search service is served: `_plainnib/search/meilisearch.js`. The
+ * build copies it from `assets/search/`, for the service `search.service` names, and app.js loads
+ * it from the page's `data-base`.
+ */
+export function serviceScript(name: SearchService['name']): string {
+  return `_plainnib/search/${name}.js`;
 }
 
 export function buildSearchFile(docs: SearchDoc[]): SearchFile {

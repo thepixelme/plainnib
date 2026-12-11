@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { SiteWriter } from './build/writer.ts';
 import { addApiPages, apiEditFile } from './api/pages.ts';
 import { readApiSite, type ApiSite, type ApiSiteFiles } from './api/site.ts';
-import { CONFIG_FILE, loadConfig, siteUrls, TOP_FILES, VERSIONS_FOLDER, type NavLink, type SiteConfig, type SiteUrls, type VersionSetting } from './config.ts';
+import { CONFIG_FILE, loadConfig, siteUrls, TOP_FILES, VERSIONS_FOLDER, type NavLink, type SearchService, type SiteConfig, type SiteUrls, type VersionSetting } from './config.ts';
 import { readFrontmatterSchema } from './content/frontmatter.ts';
 import { addUntranslatedPages, Languages } from './content/i18n.ts';
 import { DEFAULT_LANGUAGE, loadContent, servedPath, slashed, sourceOf, type Content, type Page } from './content/load.ts';
@@ -28,7 +28,7 @@ import { MarkdownRenderer, type AnchorLink, type ExternalLink, type RenderedPage
 import { TypeScriptService } from './markdown/typescript.ts';
 import { OpenApiFiles } from './openapi/site.ts';
 import { DataFiles } from './schema/files.ts';
-import { buildSearchFile, searchFilePath, type SearchDoc } from './search/index.ts';
+import { buildSearchFile, searchFilePath, serviceScript, type SearchDoc } from './search/index.ts';
 import { notFoundHtml, renderPage, type LanguageVersion, type VersionLink, type VersionView } from './theme/page.ts';
 import { previewPictures } from './theme/social.ts';
 import { loadSocialImages, socialFontFiles } from './theme/social-images.ts';
@@ -114,6 +114,11 @@ export interface PagesFile {
   url: string | null;
   /** Set when pages ask the search endpoint (`"search": {"server": true}`), so `serve` answers it. */
   searchServer?: true;
+  /**
+   * With `search.service`, the service pages ask, as the setting names it, so `plainnib search
+   * upload` knows where to send the records. It holds only the key that can search.
+   */
+  searchService?: SearchService;
   /**
    * With the `i18n` setting, every language, the default first. Without it, and in files made
    * before languages were listed, the site has one language: its pages'.
@@ -882,6 +887,9 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     generated(GRAPH_SCRIPT, { source: join(ASSETS_DIR, 'graph.js') });
   }
   generated('_plainnib/minisearch.js', { source: MINISEARCH_FILE });
+  // With `search.service`, the script that asks that service, which app.js loads when a reader first searches. The index is built either way, for the fallback.
+  const service = config.search.service?.name;
+  if (service) generated(serviceScript(service), { source: join(ASSETS_DIR, 'search', `${service}.js`) });
   // Math's stylesheet, once, when a page has math.
   if (math && (hasMath || (titleMath?.size ?? 0) > 0)) generated(MATH_CSS, { data: math.css });
   // Our diagram script and Mermaid's files, once, when a page has a diagram.
@@ -907,7 +915,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     title: config.title,
     description: config.description,
     url: config.url ?? null,
-    ...(config.search.server ? { searchServer: true as const } : {}),
+    ...(config.search.server === true ? { searchServer: true as const } : {}),
+    ...(config.search.service ? { searchService: config.search.service } : {}),
     ...(languages
       ? { languages: languages.all.map((code): LanguageInfo => ({ code, name: languages.name(code), ...(code === languages.default ? { default: true } : {}) })) }
       : {}),

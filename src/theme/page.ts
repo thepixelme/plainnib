@@ -269,14 +269,25 @@ export function renderPage(view: PageView): string {
 
   return [
     '<!doctype html>',
-    // `data-search-server` has the browser ask the search endpoint, and tells `serve` to answer it.
     // `data-webmcp` has app.js load the tools for the agent in the browser, where the browser has WebMCP.
-    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${config.search.server ? ' data-search-server' : ''}${config.webmcp ? ' data-webmcp' : ''}${frameAttributes(frame, headerTabs)}${view.versions ? ` data-version="${esc(view.versions.name)}"` : ''}>`,
+    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${searchAttributes(config)}${config.webmcp ? ' data-webmcp' : ''}${frameAttributes(frame, headerTabs)}${view.versions ? ` data-version="${esc(view.versions.name)}"` : ''}>`,
     `<head>\n${head.filter(Boolean).join('\n')}\n</head>`,
     `<body>\n${body.filter(Boolean).join('\n')}\n</body>`,
     '</html>',
     '',
   ].join('\n');
+}
+
+/**
+ * The attributes that tell the browser where to search. `data-search-server` with no value has it
+ * ask the site's own search endpoint, and tells `serve` to answer it; with an address, it asks that
+ * address. `data-search-service` holds the `search.service` setting as JSON, for the script that
+ * asks the service: where its index is, and the key that can only search it.
+ */
+function searchAttributes(config: SiteConfig): string {
+  const { server, service } = config.search;
+  const asked = server === true ? ' data-search-server' : typeof server === 'string' ? ` data-search-server="${esc(server)}"` : '';
+  return `${asked}${service ? ` data-search-service="${esc(JSON.stringify(service))}"` : ''}`;
 }
 
 /** Where a layout's stylesheet is served: `_plainnib/frames/notebook.css`. The build copies it from assets/frames/. */

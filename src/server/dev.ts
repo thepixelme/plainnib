@@ -104,7 +104,7 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
       req.on('close', () => clients.delete(res));
       return;
     }
-    if (build?.config.search.server && pathname === `${base()}_plainnib/search`) {
+    if (build?.config.search.server === true && pathname === `${base()}_plainnib/search`) {
       handleNodeRequest(search, req, res).catch((caught: Error) => {
         log(`error: ${caught.message}`);
         if (!res.headersSent) res.writeHead(500);

@@ -41,6 +41,9 @@ Usage:
   plainnib version <name> [folder]
                             Copy the current docs into versions/<name>/ and add the
                             version to plainnib.json
+  plainnib search upload [dist] --key-env <VAR>
+                            Replace the search service's index with a built site's
+                            search records, as search.service in plainnib.json names it
 
 Options:
   -o, --out <path>   Output folder for build (default: dist), which version leaves out
@@ -59,6 +62,10 @@ Options:
       --token-env <VAR>
                      For releases: send GitHub the token in the environment variable VAR,
                      for a private repository or a higher rate limit
+      --key-env <VAR>
+                     For search upload: the environment variable that holds the
+                     service's key that can write
+      --dry-run      For search upload: say what would be uploaded, and upload nothing
   -h, --help         Show this help
   -v, --version      Show the version
 
@@ -79,6 +86,8 @@ async function main(argv: string[]): Promise<number> {
       title: { type: 'string' },
       'header-env': { type: 'string', multiple: true },
       'token-env': { type: 'string' },
+      'key-env': { type: 'string' },
+      'dry-run': { type: 'boolean' },
       'only-version': { type: 'string' },
       default: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
@@ -95,10 +104,13 @@ async function main(argv: string[]): Promise<number> {
     return values.help ? 0 : 1;
   }
   const takesFiles = SITE_COMMANDS.has(command);
-  // `version` takes the version's name, then the folder. The commands that make a site take files too, read below.
-  const [folderArg, ...rest] = command === 'version' ? extra : [undefined, ...(takesFiles ? [] : extra)];
+  // `version` takes the version's name, then the folder, and `search` what to do, then the folder. The commands that make a site take files too, read below.
+  const [folderArg, ...rest] = command === 'version' || command === 'search' ? extra : [undefined, ...(takesFiles ? [] : extra)];
   if (rest.length > 0) throw new Error(`Unexpected arguments: ${rest.join(' ')}`);
   if (values.title !== undefined && !takesFiles) throw new Error('--title is for a site made from API files, with build, dev, check or mcp.');
+  for (const option of ['key-env', 'dry-run'] as const) {
+    if (values[option] !== undefined && command !== 'search') throw new Error(`--${option} is for plainnib search upload.`);
+  }
   const site = takesFiles ? await siteOf(positionals.slice(1), values.title) : { folder: '.' };
   if (after && command !== 'tools') throw new Error(`Only tools takes a command after --.`);
   const port = values.port === undefined ? 4180 : Number(values.port);
@@ -248,6 +260,21 @@ async function main(argv: string[]): Promise<number> {
       console.log(`Copied ${count(made.files, 'file')} into ${made.folder}/.`);
       console.log(`Changed ${CONFIG_FILE}:`);
       for (const change of made.changes) console.log(`  ${change}`);
+      return 0;
+    }
+    case 'search': {
+      if (target !== 'upload') {
+        throw new Error('Give what to do with search, as in plainnib search upload dist --key-env MEILISEARCH_WRITE_KEY');
+      }
+      // Loaded only here, as only this command reaches a search service.
+      const { uploadSearch } = await import('../search/upload.ts');
+      const uploaded = await uploadSearch(folderArg ?? 'dist', {
+        keyEnv: values['key-env'],
+        dryRun: values['dry-run'] === true,
+        log: (line) => console.log(withoutControls(line)),
+      });
+      for (const note of uploaded.notes) console.log(`note: ${withoutControls(note)}`);
+      console.log(withoutControls(uploaded.summary));
       return 0;
     }
     default:

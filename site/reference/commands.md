@@ -20,9 +20,11 @@ plainnib releases <owner/repo>
                           Save a GitHub repository's releases as a changelog page
 plainnib version <name> [folder]
                           Copy the current docs into versions/<name>/, as a version
+plainnib search upload [dist] --key-env <VAR>
+                          Replace a search service's index with a built site's records
 ```
 
-The folder defaults to the current folder, except for `tools`, which needs a server, and `releases`, which needs a repository.
+The folder defaults to the current folder, except for `tools`, which needs a server, `releases`, which needs a repository, and `search upload`, which reads `dist`.
 
 ## API files in place of a folder
 
@@ -140,3 +142,22 @@ npx plainnib version 3.0 docs --default
 | `-o`, `--out <dir>` | The output folder to leave out (default `dist`) |
 
 It refuses, changing nothing, when `versions/<name>/` is already there, when `versions` lists the name already, when the name breaks the rules for a version's name, or when `plainnib.json` is missing or can't be read. A copy that fails partway leaves nothing behind.
+
+## search upload
+
+Reads the search records from a built site, every language and version of it, and replaces the index of the [search service](../guides/search.md#search-services) that `search.service` names. The site must have been built with the setting. Readers keep searching the old index until the new one takes its place, in one step.
+
+```bash
+npx plainnib search upload dist --key-env MEILISEARCH_WRITE_KEY
+npx plainnib search upload dist --dry-run
+```
+
+| Option | Meaning |
+|---|---|
+| `--key-env <VAR>` | The environment variable that holds the service's key that can write. Give the variable's name, not the key |
+| `--dry-run` | Say what it would upload, and where, without a key or asking the service |
+
+- It prints how many records it read, from which languages and versions, each step, and what it replaced.
+- The key is sent only to the service, in a header. It is never printed, and is taken out of the service's answers before they are shown. The key in `search.service.searchKey` is refused, since every page carries it.
+- It waits for each of the service's tasks, up to 5 minutes, and stops with a message saying where the task can be checked if one takes longer.
+- If a step fails before the swap, the new index is deleted and the live one is left as it was. It says so, or which index to delete by hand if that fails too.
