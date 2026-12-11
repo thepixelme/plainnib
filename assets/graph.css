@@ -22,18 +22,19 @@
 .graph-drawing:focus { outline: none; }
 :root.js .graph-moving .graph-drawing { cursor: grabbing; }
 
-.graph-lines line {
+.graph-lines path {
+  fill: none;
   stroke: color-mix(in srgb, var(--muted) 45%, transparent);
   stroke-width: 1px;
   vector-effect: non-scaling-stroke;
 }
-.graph-dot circle {
+.graph-dots circle {
   fill: color-mix(in srgb, var(--accent) 70%, var(--bg-soft));
   stroke: var(--bg-soft);
   stroke-width: 1px;
   vector-effect: non-scaling-stroke;
 }
-.graph-dot text {
+.graph-dots text {
   /* Labels keep their size as the drawing zooms: assets/graph.js sets how much it is zoomed. */
   font-size: calc(var(--graph-label, 11px) / var(--graph-zoom, 1));
   font-family: var(--font);
@@ -47,23 +48,41 @@
   pointer-events: none;
 }
 /* The page the graph is on. */
-.graph-dot[aria-current="page"] circle { fill: var(--accent); stroke: var(--fg); stroke-width: 2px; }
-.graph-dot[aria-current="page"] text { font-weight: 600; }
-.graph-dot:hover circle { fill: var(--accent); }
-.graph-dot:focus { outline: none; }
-.graph-dot:focus-visible circle { fill: var(--accent); stroke: var(--fg); stroke-width: 3px; }
-.graph-dot:focus-visible text { font-weight: 600; text-decoration: underline; }
-/* Labels there isn't room for, at this zoom, until their page is lit up. */
-.graph-quiet:not(.is-lit) text { display: none; }
+.graph-dots a[aria-current="page"] circle { fill: var(--accent); stroke: var(--fg); stroke-width: 2px; }
+.graph-dots a[aria-current="page"] text { font-weight: 600; }
+.graph-dots a:hover circle { fill: var(--accent); }
+.graph-dots a:focus { outline: none; }
+.graph-dots a:focus-visible circle { fill: var(--accent); stroke: var(--fg); stroke-width: 3px; }
+.graph-dots a:focus-visible text { font-weight: 600; text-decoration: underline; }
+/* Labels there isn't room for, at this zoom, until their page is lit up, or has the focus, which
+   lights it up only with the script. */
+.graph-quiet:not(.is-lit):not(:focus) text { display: none; }
 
-/* A page pointed at or focused, its neighbours and the lines between them; the rest fade. */
-.graph-dot, .graph-lines line { transition: opacity 0.15s; }
-.graph-lit .graph-dot:not(.is-lit) { opacity: 0.25; }
-.graph-lit .graph-lines line:not(.is-lit) { opacity: 0.2; }
-.graph-lines line.is-lit { stroke: var(--accent); stroke-width: 1.5px; }
-.graph-dot.is-lit circle { fill: var(--accent); }
+/* A page pointed at or focused, its neighbours and the lines between them, which assets/graph.js
+   draws over the others; the rest fade. */
+.graph-dots a, .graph-lines path { transition: opacity 0.15s; }
+.graph-lit .graph-dots a:not(.is-lit) { opacity: 0.25; }
+.graph-lit .graph-lines path:not(.is-lit) { opacity: 0.2; }
+.graph-lines path.is-lit { stroke: var(--accent); stroke-width: 1.5px; }
+.graph-dots a.is-lit circle { fill: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
-  .graph-dot, .graph-lines line { transition: none; }
+  .graph-dots a, .graph-lines path { transition: none; }
+}
+
+/* The link past the drawing, for the keyboard: out of sight until it has the focus, as the page's
+   own link to its content is. */
+.prose .graph-skip:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.prose .graph-skip:focus {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 1;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 13px;
 }
 
 /* The title and description of the page lit up, over the top left corner of the drawing. */
@@ -99,5 +118,5 @@
 
 @media print {
   .graph-drawing { max-height: none; break-inside: avoid; }
-  .graph-info { display: none; }
+  .graph-info, .graph-skip { display: none; }
 }

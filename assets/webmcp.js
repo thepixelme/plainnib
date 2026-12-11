@@ -5,12 +5,17 @@
 // the site's own files: `_plainnib/pages.json`, the search index or the search endpoint, and the
 // Markdown copies. open_page shows one of the site's pages in this tab. app.js loads this script
 // only where the browser has `document.modelContext`. Nothing is asked of any site but this one.
+//
+// The tools' names, descriptions and inputs are the server's, as the build lists them for the site
+// in `_plainnib/webmcp.json` (see src/mcp/webmcp.ts). That small file is all a page reads to offer
+// them: the page list, the index and the Markdown copies are read once a tool is called.
 
 import { findResults, makeSnippet, searchTerms } from './app.js';
 
 /**
  * The parts of WebMCP this script uses, from the draft of 10 December 2026. A tool's `execute`
- * answers with text, or fails with a message, as the MCP server's tools do.
+ * answers with text: the MCP server's answer, or when it fails, the server's message, as the
+ * browser gives an agent nothing of a tool's own error.
  * @typedef {{ readOnlyHint?: boolean, untrustedContentHint?: boolean }} ToolAnnotations
  * @typedef {(input: unknown, options?: { signal?: AbortSignal }) => Promise<string>} Execute
  * @typedef {{ name: string, title: string, description: string, inputSchema: Schema, annotations?: ToolAnnotations, execute: Execute }} Tool
@@ -19,6 +24,10 @@ import { findResults, makeSnippet, searchTerms } from './app.js';
  * A tool's input, as JSON Schema: the same as the MCP server lists.
  * @typedef {{ type: 'string' | 'integer', description?: string, minLength?: number, maxLength?: number, minimum?: number, maximum?: number, default?: unknown }} Property
  * @typedef {{ type: 'object', properties: Record<string, Property>, required?: string[] }} Schema
+ *
+ * What `_plainnib/webmcp.json` holds, as src/mcp/webmcp.ts writes it: a tool, but for `execute`.
+ * @typedef {Omit<Tool, 'execute'>} Definition
+ * @typedef {{ version: number, tools: Definition[] }} ToolsFile
  *
  * What `_plainnib/pages.json` holds, as src/build.ts writes it.
  * @typedef {{ code: string, name: string, default?: true }} Language
@@ -43,14 +52,14 @@ const ASK_TIMEOUT = 3000;
 const FIRST_LANGUAGE = 'en';
 
 /**
- * Reads the site's page list, then registers the four tools. A tool that can't be registered,
+ * Reads the tools' definitions, then registers the four tools. A tool that can't be registered,
  * such as one whose name the page already uses, is reported here and doesn't stop the others.
  * @param {ModelContext} context
  */
 async function offerTools(context) {
   if (typeof context.registerTool !== 'function') throw new Error("This browser's WebMCP has no registerTool.");
-  const site = await loadSite();
-  for (const tool of toolsOf(site)) {
+  const definitions = await loadTools();
+  for (const tool of toolsOf(definitions)) {
     try {
       await context.registerTool(tool);
     } catch (error) {
@@ -59,11 +68,30 @@ async function offerTools(context) {
   }
 }
 
-/** The site's `_plainnib/pages.json`. */
-async function loadSite() {
-  const site = /** @type {Site} */ (await (await get('_plainnib/pages.json')).json());
-  if (site?.version !== 1 || !Array.isArray(site.pages)) throw new Error('_plainnib/pages.json is not a plainnib page list, or was made by a different version.');
-  return site;
+/** The tools' definitions, from `_plainnib/webmcp.json`. */
+async function loadTools() {
+  const file = /** @type {ToolsFile} */ (await (await get('_plainnib/webmcp.json')).json());
+  if (file?.version !== 1 || !Array.isArray(file.tools)) throw new Error('_plainnib/webmcp.json is not a list of plainnib tools, or was made by a different version.');
+  return file.tools;
+}
+
+/** The site's page list, read the first time a tool needs it. @type {Promise<Site> | undefined} */
+let siteRead;
+
+/** The site's `_plainnib/pages.json`, read once, or again after it couldn't be. */
+function loadSite() {
+  if (!siteRead) {
+    siteRead = get('_plainnib/pages.json')
+      .then((response) => response.json())
+      .then((/** @type {Site} */ site) => {
+        if (site?.version !== 1 || !Array.isArray(site.pages)) throw new Error('_plainnib/pages.json is not a plainnib page list, or was made by a different version.');
+        return site;
+      });
+    siteRead.catch(() => {
+      siteRead = undefined;
+    });
+  }
+  return siteRead;
 }
 
 /**
@@ -88,103 +116,81 @@ const oneLine = (value) => value.replace(/\s+/g, ' ').trim();
 // ---- The tools -----------------------------------------------------------------------------------
 
 /**
- * The four tools, named, described and with inputs as the MCP server's are for this site: with
- * `language` only when the site has languages, and the site's sections named in search_docs'.
- * @param {Site} site
+ * What each of the MCP server's tools does, by its name.
+ * @type {Record<string, (input: Record<string, unknown>, signal: AbortSignal | undefined) => Promise<string>>}
+ */
+const ANSWERS = {
+  list_pages: async (input) => listPages(await loadSite(), /** @type {string | undefined} */ (input.language)),
+  read_page: async (input, signal) =>
+    readPage(await loadSite(), /** @type {string} */ (input.url), /** @type {string | undefined} */ (input.language), signal),
+  search_docs: async (input, signal) =>
+    searchDocs(
+      await loadSite(),
+      /** @type {string} */ (input.query),
+      /** @type {number} */ (input.limit),
+      /** @type {string | undefined} */ (input.section),
+      /** @type {string | undefined} */ (input.language),
+      signal,
+    ),
+};
+
+/**
+ * The four tools: the MCP server's three, as webmcp.json defines them for this site, and
+ * open_page, which takes a page as read_page does, with `language` only when the site has languages.
+ * @param {Definition[]} definitions
  * @returns {Tool[]}
  */
-function toolsOf(site) {
-  const translated = isTranslated(site);
-  const sections = sectionsOf(site);
-  const named = sections.length ? ` To search one part of the docs, pass section, one of: ${sections.map(sectionLabel).join(', ')}.` : '';
-  /** @type {Record<string, Property>} */
-  const language = translated ? { language: { description: languageHelp(languagesOf(site)), type: 'string', minLength: 1, maxLength: 50 } } : {};
-  const address = { url: { type: /** @type {const} */ ('string'), minLength: 1, maxLength: 500, description: 'The page URL or path, e.g. "/guides/setup"' } };
-  const reading = { readOnlyHint: true, untrustedContentHint: true };
-  /** @type {Schema} */
-  const pageSchema = { type: 'object', properties: { ...address, ...language }, required: ['url'] };
-  return [
-    tool(
-      'list_pages',
-      'List pages',
-      "Lists every page of the docs, in the sidebar's order, with its URL, a short description " +
-        'and any fields the site gives its pages (such as an audience or a product), as JSON.' +
-        (translated ? ' Docs in several languages are listed one language at a time.' : ''),
-      { type: 'object', properties: { ...language } },
-      { readOnlyHint: true },
-      async (input) => listPages(site, /** @type {string | undefined} */ (input.language)),
-    ),
-    tool(
-      'read_page',
-      'Read a page',
-      'Returns one page of the docs as Markdown. Pass its URL or path, as list_pages or search_docs give it.' +
-        (translated ? " With language, gives that language's version of the page, and the path may leave out the language." : ''),
-      pageSchema,
-      reading,
-      async (input, signal) => readPage(site, /** @type {string} */ (input.url), /** @type {string | undefined} */ (input.language), signal),
-    ),
-    tool(
-      'search_docs',
-      'Search the docs',
-      'Searches the docs and returns the best-matching parts of pages: page title, heading, URL and a snippet. ' +
-        `Read a whole page with read_page.${named}`,
-      {
-        type: 'object',
-        properties: {
-          query: { type: 'string', minLength: 1, maxLength: MAX_QUERY, description: 'Words to search for' },
-          limit: { default: 8, description: 'How many results to return, 1 to 20', type: 'integer', minimum: 1, maximum: 20 },
-          section: {
-            description: 'Only search this top-level folder of the docs, by its folder name, as list_pages shows it',
-            type: 'string',
-            minLength: 1,
-            maxLength: 200,
-          },
-          ...language,
-        },
-        required: ['query'],
-      },
-      reading,
-      async (input, signal) =>
-        searchDocs(
-          site,
-          /** @type {string} */ (input.query),
-          /** @type {number} */ (input.limit),
-          /** @type {string | undefined} */ (input.section),
-          /** @type {string | undefined} */ (input.language),
-          signal,
-        ),
-    ),
-    tool(
-      'open_page',
-      'Open a page',
-      "Shows one page of the docs in the reader's browser tab, so the reader sees what you found. Pass its URL or path, " +
+function toolsOf(definitions) {
+  /** @type {Tool[]} */
+  const tools = [];
+  for (const definition of definitions) {
+    const answer = ANSWERS[definition.name];
+    if (answer) tools.push(tool(definition, answer));
+  }
+  const reading = definitions.find((definition) => definition.name === 'read_page');
+  if (reading) {
+    const translated = 'language' in reading.inputSchema.properties;
+    const opening = {
+      name: 'open_page',
+      title: 'Open a page',
+      description:
+        "Shows one page of the docs in the reader's browser tab, so the reader sees what you found. Pass its URL or path, " +
         'as list_pages or search_docs give it. Only pages of these docs can be opened.' +
         (translated ? " With language, opens that language's version of the page." : ''),
-      pageSchema,
-      undefined,
-      async (input) => openPage(site, /** @type {string} */ (input.url), /** @type {string | undefined} */ (input.language)),
-    ),
-  ];
+      inputSchema: reading.inputSchema,
+    };
+    tools.push(tool(opening, async (input) => openPage(await loadSite(), /** @type {string} */ (input.url), /** @type {string | undefined} */ (input.language))));
+  }
+  return tools;
 }
 
 /**
  * A tool whose `execute` checks its input as the MCP server does, then answers with `answer`'s text.
- * @param {string} name
- * @param {string} title
- * @param {string} description
- * @param {Schema} inputSchema
- * @param {ToolAnnotations | undefined} annotations
+ * When it fails, it answers with the message the MCP server gives with `isError`, and says so in the
+ * console: the browser would give the agent only that the tool failed. A call the agent stops is
+ * left to fail.
+ * @param {Definition} definition
  * @param {(input: Record<string, unknown>, signal: AbortSignal | undefined) => Promise<string>} answer
  * @returns {Tool}
  */
-function tool(name, title, description, inputSchema, annotations, answer) {
+function tool({ name, title, description, inputSchema, annotations }, answer) {
   return {
     name,
     title,
     description,
     inputSchema,
     ...(annotations ? { annotations } : {}),
-    execute: async (input, options) => answer(checkInput(name, inputSchema, input), options?.signal),
+    execute: async (input, options) => {
+      const signal = options?.signal;
+      try {
+        return await answer(checkInput(name, inputSchema, input), signal);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`plainnib: the WebMCP tool ${name} failed: ${message}`);
+        return message;
+      }
+    },
   };
 }
 
@@ -558,19 +564,6 @@ function sectionsOf(site) {
 
 /** @param {Section} section */
 const sectionLabel = (section) => `${oneLine(section.title)} (\`${section.name}\`)`;
-
-/**
- * What the tools' `language` says: the site's languages.
- * @param {Language[]} languages
- */
-function languageHelp(languages) {
-  /** @param {Language} language */
-  const named = (language) => {
-    const about = [...(language.name !== language.code ? [oneLine(language.name)] : []), ...(language.default ? ['the default'] : [])];
-    return about.length > 0 ? `${language.code} (${about.join(', ')})` : language.code;
-  };
-  return `The language of the docs to use. One of: ${languages.map(named).join(', ')}. Without it, the default language`;
-}
 
 /** @param {Page} page */
 const languageOf = (page) => page.language ?? FIRST_LANGUAGE;

@@ -589,7 +589,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
           markdown = tooLargeMarkdown(words);
         } else {
           drawn = true;
-          html = graphHtml(graph, { here: page.path, height: request.height, text: words });
+          html = graphHtml(graph, { here: page.path, height: request.height, text: words, number: rendered.graphs.indexOf(request) + 1 });
           markdown = graphMarkdown(graph, words);
         }
         rendered.html = rendered.html.replace(request.marker, () => html);
@@ -678,7 +678,12 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     pages,
   };
   generated('_plainnib/pages.json', { data: JSON.stringify(pagesFile, null, 2) });
-  if (config.webmcp) generated('_plainnib/webmcp.js', { source: join(ASSETS_DIR, 'webmcp.js') });
+  if (config.webmcp) {
+    generated('_plainnib/webmcp.js', { source: join(ASSETS_DIR, 'webmcp.js') });
+    // The tools as the MCP server lists them for this site, so webmcp.js offers them without reading pages.json.
+    const { WEBMCP_FILE, webMcpFile } = await import('./mcp/webmcp.ts');
+    generated(WEBMCP_FILE, { data: await webMcpFile(pagesFile) });
+  }
   // With translations, each language has its own llms files: `llms.txt` for the default language, `vi/llms.txt` for Vietnamese.
   const llmsLanguages = languages?.all.map((code) => ({ code, name: languages.name(code), home: languages.address(code, '') }));
   for (const [path, data] of llmsFiles(config, urls, llmsPages, llmsLanguages)) generated(path, { data });

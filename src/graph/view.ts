@@ -78,6 +78,8 @@ const LETTER_WIDTH = 0.56;
 const LINE_HEIGHT = 1.3;
 /** The most pixels one unit of the layout is drawn as, so a graph of a few pages isn't spread over the whole width. */
 const MOST_SCALE = 2;
+/** How far assets/graph.js zooms in, from the drawing's whole size. As there. */
+const NEAREST = 12;
 
 /** Lays out a graph of `pages`, with a line between two pages when either links to the other. */
 export function graphOf(pages: GraphPage[]): Graph {
@@ -160,44 +162,65 @@ function frame(graph: Graph, height: number, unit: number, radius: number[], lab
 }
 
 /**
- * The graph as HTML: the drawing, then the closed list. The page showing it, `here`, is marked,
- * and labelled even in a large graph. Dots and labels are sized in pixels of the drawing at the
- * width it is made for, whatever the size of the layout, and dots are smaller when many share it.
+ * The graph as HTML: a link past the drawing, the drawing, then the closed list. The page showing
+ * it, `here`, is marked, and labelled even in a large graph. Dots and labels are sized in pixels of
+ * the drawing at the width it is made for, whatever the size of the layout, and dots are smaller
+ * when many share it. `number` says which of the page's graphs it is, from 1, so each has an id of
+ * its own.
+ *
+ * A graph of 2,000 pages can have tens of thousands of lines, so the drawing is written small: each
+ * line is a short path that says nothing of the pages it joins, the dots' links have no class, and
+ * places are written no finer than the drawing needs. assets/graph.js finds each page's neighbours
+ * in the list. The lines aren't one path, as the see-through lines of one path don't darken where
+ * they cross, and so look fainter than separate lines.
  */
-export function graphHtml(laid: Graph, options: { here?: string; height?: number; text?: Text } = {}): string {
+export function graphHtml(laid: Graph, options: { here?: string; height?: number; text?: Text; number?: number } = {}): string {
   const t = options.text ?? ENGLISH;
   const height = options.height ?? GRAPH_HEIGHT;
-  const graph = { ...laid, x: widened(laid, WIDTH / height) };
-  const { pages, x, y } = graph;
+  const wide = { ...laid, x: widened(laid, WIDTH / height) };
+  const { pages } = wide;
   const here = pages.findIndex((page) => page.path === options.here);
-  const labelled = (i: number) => graph.labelled[i] === true || i === here;
+  const labelled = (i: number) => wide.labelled[i] === true || i === here;
   // More links, a bigger dot, in pixels; and the more dots share the drawing, the smaller they all are.
   const room = Math.sqrt((WIDTH * height) / Math.max(pages.length, 1));
   const shrink = Math.min(1, Math.max(room / 80, 0.25));
-  const size = graph.degree.map((count) => Math.min(5 + 1.8 * Math.sqrt(count), 16) * shrink);
+  const size = wide.degree.map((count) => Math.min(5 + 1.8 * Math.sqrt(count), 16) * shrink);
   // How many of the layout's units make a pixel: first for the dots alone, then with their labels.
-  let unit = frame(graph, height, 0, size.map(() => 0), () => false)[2] / WIDTH;
-  unit = frame(graph, height, unit, size.map((px) => px * unit), labelled)[2] / WIDTH;
-  const radius = size.map((px) => tenth(px * unit));
+  let unit = frame(wide, height, 0, size.map(() => 0), () => false)[2] / WIDTH;
+  unit = frame(wide, height, unit, size.map((px) => px * unit), labelled)[2] / WIDTH;
+  // Places are written to tenths of the layout's units, or to whole units where half of one is at
+  // most a pixel at the nearest zoom. Rounding moves a dot with its lines and its label, so they
+  // still meet, by less than can be seen.
+  const round = unit >= NEAREST / 2 ? Math.round : tenth;
+  const graph = { ...wide, x: wide.x.map(round), y: wide.y.map(round) };
+  const { x, y } = graph;
+  const radius = size.map((px) => round(px * unit));
   const viewBox = frame(graph, height, unit, radius, labelled);
   const quiet = crowded(graph, here, LABEL_SIZE * unit, radius, labelled);
-  const lines = graph.lines.map(([a, b]) => `<line x1="${x[a]}" y1="${y[a]}" x2="${x[b]}" y2="${y[b]}" data-a="${a}" data-b="${b}"/>`);
+  // Each line as a move to one end and a step to the other, with no space before a minus sign.
+  const pair = (a: number, b: number) => `${a}${b < 0 ? '' : ' '}${b}`;
+  const lines = graph.lines
+    .map(([a, b]) => `<path d="M${pair(x[a] as number, y[a] as number)}l${pair(round((x[b] as number) - (x[a] as number)), round((y[b] as number) - (y[a] as number)))}"/>`)
+    .join('');
   const dots = pages.map((page, i) => {
     const tip = page.description ? `${page.title}\n${page.description}` : page.title;
-    const words = labelled(i) ? `<text x="${x[i]}" y="${tenth((y[i] as number) + (radius[i] as number))}" dy="1.1em">${esc(label(page.title))}</text>` : '';
+    const words = labelled(i) ? `<text x="${x[i]}" y="${round((y[i] as number) + (radius[i] as number))}" dy="1.1em">${esc(label(page.title))}</text>` : '';
     return (
-      `<a class="graph-dot${quiet.has(i) ? ' graph-quiet' : ''}" href="${esc(page.href)}" aria-label="${esc(page.title)}"${i === here ? ' aria-current="page"' : ''}>` +
+      `<a${quiet.has(i) ? ' class="graph-quiet"' : ''} href="${esc(page.href)}" aria-label="${esc(page.title)}"${i === here ? ' aria-current="page"' : ''}>` +
       `<title>${esc(tip)}</title><circle cx="${x[i]}" cy="${y[i]}" r="${radius[i]}"/>${words}</a>`
     );
   });
+  const list = `plainnib-graph-${options.number ?? 1}`;
   return [
     '<div class="graph" data-graph>',
+    // A graph of many pages is as many stops for the keyboard: this link goes past them, to the list.
+    `<a class="graph-skip" href="#${list}">${esc(t['graph.skip'])}</a>`,
     `<svg class="graph-drawing" viewBox="${viewBox.join(' ')}" width="100%" height="${height}" role="group" aria-label="${esc(t['graph.label'])}" style="--graph-label:${tenth(LABEL_SIZE * unit)}px">`,
     '<g class="graph-view">',
-    `<g class="graph-lines" aria-hidden="true">${lines.join('')}</g>`,
+    `<g class="graph-lines" aria-hidden="true">${lines}</g>`,
     `<g class="graph-dots">${dots.join('')}</g>`,
     '</g></svg>',
-    listHtml(graph, t),
+    listHtml(graph, t, list),
     '</div>',
   ].join('');
 }
@@ -247,14 +270,14 @@ function widened(graph: Graph, shape: number): number[] {
 }
 
 /** "Pages and their links": each page, with a list of the pages it links to. Closed until opened. */
-function listHtml(graph: Graph, t: Text): string {
+function listHtml(graph: Graph, t: Text, id: string): string {
   const link = (page: GraphPage) => `<a href="${esc(page.href)}">${esc(page.title)}</a>`;
   const items = graph.pages.map((page, i) => {
     const to = graph.links[i] ?? [];
     const under = to.length > 0 ? `<ul>${to.map((j) => `<li>${link(graph.pages[j] as GraphPage)}</li>`).join('')}</ul>` : '';
     return `<li>${link(page)}${under}</li>`;
   });
-  return `<details class="graph-list"><summary>${esc(t['graph.list'])}</summary><ul>${items.join('')}</ul></details>`;
+  return `<details class="graph-list" id="${id}"><summary>${esc(t['graph.list'])}</summary><ul>${items.join('')}</ul></details>`;
 }
 
 /** Text on one line, as a node: titles are written as text, with any markup in them escaped. */

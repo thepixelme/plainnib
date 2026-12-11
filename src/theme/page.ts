@@ -439,7 +439,8 @@ function renderHeaderTabs(view: PageView): string {
   const tabs = tabsOf(tree);
   if (tabs.length === 0) return '';
   const current = page ? tabOf(tree, page) : undefined;
-  return `<nav class="header-tabs"><ul>${tabs.map((tab) => `<li>${tabLink(tab, urls, 'header-tab', tab === current)}</li>`).join('')}</ul></nav>`;
+  const t = view.text ?? ENGLISH;
+  return `<nav class="header-tabs" aria-label="${esc(t['sections.label'])}"><ul>${tabs.map((tab) => `<li>${tabLink(tab, urls, 'header-tab', tab === current)}</li>`).join('')}</ul></nav>`;
 }
 
 /** With `"stars": true` in `github`, the GitHub links name the repository, and the browser script adds its star count to them. */
