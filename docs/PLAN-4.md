@@ -1,6 +1,6 @@
 # plainnib: plan for phase 4
 
-Status: draft for review, 2026-12-10. Nothing in it is built. One independent review was made, and its findings are fixed.
+Status: approved 2026-12-11, after one independent review whose findings were fixed. Answered the same day: five parts in the order 4a, 4b, 4c, 4d, 4e; yes to `graphql` and `parse5` as optional packages; yes to griffe in a throwaway environment for the Python test files; yes to running Meilisearch and Typesense here for 4e; and Safari and Firefox are left to the maintainer, who will check them by hand later. The whole phase is built on one local branch and reaches `main` in one pull request at the end. Nothing is built yet.
 
 Phase 4 is the rest of the features marked 4 in [PLAN.md](PLAN.md): a site's own components, a graph of the pages, four more layouts, docs versions, WebMCP, more kinds of reference pages, hosted search services, and other ways of reading content. Phases 1, 2a, 2b and 3 are done. The rules don't change: no framework, MDX is read and never run, the output is plain static files, and every line is our own. Fumadocs and Docusaurus are the references for what a feature does, never for code. Each section says which ideas are borrowed, from which project, and which are ours; each borrowed idea joins the list on the [credits page](../site/credits.md) when it's built. Fumadocs' behaviour was read from fumadocs.dev, and Docusaurus' from docusaurus.io, on 2026-12-10.
 
@@ -40,7 +40,7 @@ Phase 4 is about 13,000 lines, a little more than phase 3 as built, so it comes 
 
 | Part | What | New packages | Size |
 |---|---|---|---|
-| 4a, a site's own look | Own components, site styles and scripts, layouts, the graph, WebMCP, and the Safari and Firefox check phase 3 still owes | none | about 3,100 lines |
+| 4a, a site's own look | Own components, site styles and scripts, layouts, the graph and WebMCP | none | about 3,100 lines |
 | 4b, versions | Lighter builds for large sites, then docs versions | none | about 2,600 lines |
 | 4c, event and GraphQL APIs | AsyncAPI and GraphQL pages | `graphql`, optional, needing a yes | about 3,500 lines |
 | 4d, API sites, Python and HTML | Sites built from API files alone, Python pages, HTML pages | `parse5`, optional, needing a yes | about 2,400 lines |
@@ -182,7 +182,7 @@ Borrowed from Fumadocs' WebMCP: offering the docs' list, read and search tools t
 
 ## Safari and Firefox
 
-Phase 3 was checked in Chrome only. 4a's browser check covers Safari 27 and Firefox (Developer Edition) as well, for 4a's features and for what phase 3 left unchecked: hover popups; search in Vietnamese and Japanese; the language menu; math and diagrams. Hover popups use anchor positioning where the browser has it and a fallback elsewhere, so the check records which way each browser goes; if every browser here takes the same way, the other is checked by turning it off in one of them. How to drive the browsers is [question 5](#questions).
+Phase 3 was checked in Chrome only, and so is phase 4: the maintainer will check Safari and Firefox by hand later ([question 5](#questions)). What that check should cover: phase 4's layouts, components and graph; and what phase 3 left unchecked, which is hover popups, search in Vietnamese and Japanese, the language menu, math and diagrams. Hover popups use anchor positioning where the browser has it and a fallback elsewhere, so the check notes which way each browser goes. The project's docs keep a short checklist for it.
 
 ## Also fixed
 
@@ -190,13 +190,13 @@ Phase 3 was checked in Chrome only. 4a's browser check covers Safari 27 and Fire
 
 ## Size, order of work, and when phase 4a is done
 
-Size: about 3,100 lines: components and the site's styles and scripts about 1,100, layouts about 700 (mostly CSS), the graph about 750, WebMCP about 450, and fixes from the Safari and Firefox check about 100. Order of work:
+Size: about 3,100 lines: components and the site's styles and scripts about 1,100, layouts about 700 (mostly CSS), the graph about 750, WebMCP about 450, and fixes from the browser check about 100. Order of work:
 1. The site's styles and scripts, and the two addresses above.
 2. Own components.
 3. Layouts.
 4. The graph.
 5. WebMCP, starting with a fresh read of the spec.
-6. Docs pages, tests, and the browser check in Chrome, Safari and Firefox.
+6. Docs pages, tests, the browser check in Chrome, and the checklist for Safari and Firefox.
 
 Steps 3, 4 and 5 touch different files and can go two at a time, as in phase 3.
 
@@ -210,7 +210,7 @@ Phase 4a is done when:
 - the graph of a generated 1,000-page site lays out in under 1 s, two builds give the same SVG, and every dot is reachable by keyboard; a graph of more than 2,000 pages stops with the warning;
 - a test calls each WebMCP tool through the stand-in and gets the same answer as the MCP server gives for the same input; `open_page` refuses an address that isn't in `pages.json`; a browser without WebMCP downloads none of its script; in Chrome with the testing flag, the page registers four tools and each answers;
 - `plainnib --help` and the MCP server name www.plainnib.com;
-- the browser check, in Chrome, Safari and Firefox, covers 4a and the phase 3 items above, and records which way hover popups go in each;
+- the browser check in Chrome covers 4a, and the checklist for Safari and Firefox is written;
 - the project's own docs cover each feature, and call WebMCP experimental.
 
 # Phase 4b: versions
@@ -550,11 +550,11 @@ griffe, which the site runs to make Python pages, is a Python tool and not a pla
 
 ## Questions
 
-1. **The split and order.** Five parts, in the order 4a, 4b, 4c, 4d, 4e? 4e can move earlier once question 4 is answered. Needed before 4a starts.
-2. **Two optional packages.** May 4c use `graphql` (GraphQL's own language and examples) and 4d use `parse5` (HTML pages)? Sites install each only if they use its feature, and plainnib uses them only in its extras tests. If you say no to `graphql`, GraphQL pages read introspection JSON only, with no examples file. If you say no to `parse5`, HTML pages get a reader of our own instead, about 600 lines more. Needed before 4c's step 4 and 4d's step 3.
-3. **Python test files.** The Python step needs real griffe output to test against. May I install griffe 2.4.1 into a throwaway Python environment in a temporary folder outside the repo (Python 3.15 is on this computer), make the test files, and delete the environment? Needed before 4d's step 2.
-4. **Testing the search services.** Either test accounts from you, with keys passed only as environment variables; or, with your yes, Meilisearch and Typesense run here from their official downloads on ports 4183 and 4184 and removed afterwards, with Algolia tested only against recorded answers unless you have a test account. The plan assumes the second, plus your Algolia test account if there is one. Needed before 4e.
-5. **Driving Safari and Firefox.** Safari can be driven through its built-in `safaridriver` once you turn on "Allow Remote Automation" in Safari's Develop menu; Firefox Developer Edition has its own remote control built in. Neither needs a package. The other way is a checklist you go through by hand. Needed before 4a's browser check, which also closes phase 3's Safari and Firefox items.
+1. **The split and order.** Five parts, in the order 4a, 4b, 4c, 4d, 4e? 4e can move earlier once question 4 is answered. Needed before 4a starts. **Answered: yes, as planned.**
+2. **Two optional packages.** May 4c use `graphql` (GraphQL's own language and examples) and 4d use `parse5` (HTML pages)? Sites install each only if they use its feature, and plainnib uses them only in its extras tests. If you say no to `graphql`, GraphQL pages read introspection JSON only, with no examples file. If you say no to `parse5`, HTML pages get a reader of our own instead, about 600 lines more. Needed before 4c's step 4 and 4d's step 3. **Answered: yes to both.**
+3. **Python test files.** The Python step needs real griffe output to test against. May I install griffe 2.4.1 into a throwaway Python environment in a temporary folder outside the repo (Python 3.15 is on this computer), make the test files, and delete the environment? Needed before 4d's step 2. **Answered: yes.**
+4. **Testing the search services.** Either test accounts from you, with keys passed only as environment variables; or, with your yes, Meilisearch and Typesense run here from their official downloads on ports 4183 and 4184 and removed afterwards, with Algolia tested only against recorded answers unless you have a test account. The plan assumes the second, plus your Algolia test account if there is one. Needed before 4e. **Answered: yes, run Meilisearch and Typesense here.** Each download is named, with where it comes from and its size, before it's fetched.
+5. **Driving Safari and Firefox.** Safari can be driven through its built-in `safaridriver` once you turn on "Allow Remote Automation" in Safari's Develop menu; Firefox Developer Edition has its own remote control built in. Neither needs a package. The other way is a checklist you go through by hand. Needed before 4a's browser check, which also closes phase 3's Safari and Firefox items. **Answered: neither for now; the maintainer will check Safari and Firefox by hand when there's time.**
 
 ## Still open
 
