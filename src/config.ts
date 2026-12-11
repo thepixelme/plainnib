@@ -276,6 +276,11 @@ export interface OpenApiSetting extends ApiEntry {
   per: 'tag' | 'operation';
   /** Show the "Try it" panel under each operation. Default: true. */
   tryIt: boolean;
+  /**
+   * Put an overview page at the top of the entry's folder: the API's version, description and
+   * servers, and a link to each of its pages. Set only when the entry says `true`.
+   */
+  overview?: true;
 }
 
 /** One entry of `asyncapi`: an AsyncAPI file, and the folder its pages are made in. */
@@ -458,16 +463,17 @@ export const API_SETTINGS: { [Name in ApiSettingName]: ApiSettingRules<ApiSettin
     article: 'an',
     file: 'api/openapi.yaml',
     folder: 'reference/api',
-    keys: ['per', 'tryIt'],
+    keys: ['per', 'tryIt', 'overview'],
     paths: [],
     read: (item, at) => {
       if (item.per !== undefined && item.per !== 'tag' && item.per !== 'operation') {
         throw new Error(`${CONFIG_FILE}: ${at}."per" must be "tag" (one page per tag) or "operation" (one page per operation), not ${JSON.stringify(item.per)}.`);
       }
-      if (item.tryIt !== undefined && typeof item.tryIt !== 'boolean') {
-        throw new Error(`${CONFIG_FILE}: ${at}."tryIt" must be true or false.`);
+      for (const key of ['tryIt', 'overview']) {
+        if (item[key] !== undefined && typeof item[key] !== 'boolean') throw new Error(`${CONFIG_FILE}: ${at}."${key}" must be true or false.`);
       }
-      return { per: item.per === 'operation' ? 'operation' : 'tag', tryIt: item.tryIt !== false };
+      // Without "overview", an entry reads as it did before the key was added, so its pages are as they were.
+      return { per: item.per === 'operation' ? 'operation' : 'tag', tryIt: item.tryIt !== false, ...(item.overview === true ? { overview: true as const } : {}) };
     },
   },
   asyncapi: {

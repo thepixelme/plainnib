@@ -96,7 +96,9 @@ function addEntryPages(
   }
   const made = reader.pages(entry, apis);
   const folder = tidyFolder(entry.folder);
-  const fileOf = (slug: string) => `${folder}/${slug === '' ? 'index' : slug}.md`;
+  // A site made from one API file has its pages at the top, in the folder `''` (see site.ts).
+  const within = (path: string) => (folder ? `${folder}/${path}` : path);
+  const fileOf = (slug: string) => within(`${slug === '' ? 'index' : slug}.md`);
 
   const indexFile = fileOf('');
   const indexPath = withPrefix(version?.prefix, pathOfFile(baseFileOf(languages, version, indexFile)));
@@ -124,7 +126,7 @@ function addEntryPages(
     });
   }
   for (const [at, names] of orders) {
-    const metaFolder = baseFileOf(languages, version, at ? `${folder}/${at}` : folder);
+    const metaFolder = baseFileOf(languages, version, at ? within(at) : folder);
     const meta = content.metas.get(metaFolder);
     if (!meta) {
       const title = at ? made.folders?.[at] : undefined;

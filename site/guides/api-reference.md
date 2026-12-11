@@ -25,6 +25,7 @@ Put the OpenAPI file in your content folder, and add an `openapi` entry to `plai
 | `folder` | none, required | The folder the pages go in, relative to the content folder |
 | `per` | `"tag"` | `"tag"` makes one page per tag; `"operation"` makes one page per operation |
 | `tryIt` | `true` | `false` leaves out the [Try it](#trying-a-request) panel |
+| `overview` | `false` | `true` adds an [overview page](#an-overview-page) at the top of the folder |
 
 Add an entry for each API, each with its own folder.
 
@@ -41,6 +42,10 @@ The pages are made in memory each time the site is built, so they never fall beh
 An operation with several tags is shown in full on each of their pages. Links to it from the folder's page go to its first tag's page.
 
 With `"per": "operation"`, each operation gets a page of its own, named after its `operationId`, or after its method and path when it has none: `reference/api/getorder/`, `reference/api/delete-orders-orderid/`.
+
+### An overview page
+
+With `"overview": true`, the folder also gets a page called "Overview", at `reference/api/overview/`, first among the API's pages in the sidebar. It shows the API's version, description and servers, and a link to each of its pages with the operations on it, as the [AsyncAPI](asyncapi.md) and [GraphQL](graphql.md) folders' own pages do. The folder's own page stays as it is. If a tag is called "Overview", its page would be at the same address, so the build stops and says to rename the tag or take `overview` out.
 
 The pages are like pages written by hand: they are in the sidebar, search, `llms.txt`, the Markdown copies and the [MCP server](ai-agents.md), and links to them are checked.
 

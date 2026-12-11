@@ -1,5 +1,5 @@
 import { joined, list, oneLine } from '../api/blocks.ts';
-import { pageListBlocks, serverBlocks, versionLine, type OverviewGroup, type OverviewItem } from '../api/overview.ts';
+import { overviewBlocks, pageListBlocks, serverBlocks, versionLine, type OverviewGroup, type OverviewItem } from '../api/overview.ts';
 import type { ReaderLinks } from '../api/reader.ts';
 import { namedPointer, schemaContextOf } from '../api/schema.ts';
 import { flatSchema, type Direction } from '../api/values.ts';
@@ -484,16 +484,54 @@ export function apiIndexBlocks(
     blocks.push(list(model.securitySchemes.map((scheme) => schemeItem(scheme, model, context))));
   }
 
+  blocks.push(...pageListBlocks('Operations', operationGroups(plan, options.per), links, context));
+  return blocks;
+}
+
+/**
+ * The overview page that `"overview": true` puts at the top of an entry's folder, made as the
+ * other readers' overviews are (see src/api/overview.ts): the API's version, its summary when it
+ * isn't the page's lead, its description and servers, and a link to each page, with its operations.
+ */
+export function apiOverviewBlocks(
+  model: ApiModel,
+  plan: ApiPagePlan,
+  links: ReaderLinks,
+  options: { lead: boolean; per: 'tag' | 'operation' },
+  context: ExpandContext,
+): MdNode[] {
+  const { info } = model;
+  const blocks = overviewBlocks(
+    {
+      file: model.file,
+      version: info.version,
+      format: `OpenAPI ${model.openapi}`,
+      ...(info.description === undefined ? {} : { description: info.description }),
+      servers: model.servers,
+      groups: operationGroups(plan, options.per),
+    },
+    links,
+    context,
+  );
+  // After the version line, as on the folder's own page.
+  if (info.summary?.trim() && !options.lead) blocks.splice(1, 0, paragraph([text(oneLine(info.summary))]));
+  return blocks;
+}
+
+/**
+ * Links to every operation, in groups: with a page per tag, under each page's title, linked to
+ * the page; with a page per operation, under each operation's first tag, in the file's order.
+ */
+function operationGroups(plan: ApiPagePlan, per: 'tag' | 'operation'): OverviewGroup[] {
   const item = (page: ApiPage, placed: ApiPage['operations'][number]): OverviewItem => {
     const { operation } = placed;
     const marks = [operation.isWebhook ? 'webhook' : '', operation.deprecated ? 'deprecated' : ''].filter(Boolean);
     return { title: oneLine(operation.summary ?? '') || operation.key, slug: page.slug, anchor: placed.anchor, code: `${operation.method} ${operation.path}`, marks };
   };
   const groups: OverviewGroup[] = [];
-  if (options.per === 'tag') {
+  if (per === 'tag') {
     for (const page of plan.pages) groups.push({ title: page.title, slug: page.slug, items: page.operations.map((placed) => item(page, placed)) });
   } else {
-    // One page per operation: grouped by each operation's first tag, in the file's order.
     const byTag = new Map<string, OverviewItem[]>();
     for (const page of plan.pages) {
       const name = page.tag?.name ?? 'Other';
@@ -501,8 +539,7 @@ export function apiIndexBlocks(
     }
     for (const [name, items] of byTag) groups.push({ title: name, items });
   }
-  blocks.push(...pageListBlocks('Operations', groups, links, context));
-  return blocks;
+  return groups;
 }
 
 function schemeItem(scheme: ApiSecurityScheme, model: ApiModel, context: ExpandContext): MdNode[] {

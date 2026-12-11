@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SiteWriter } from './build/writer.ts';
 import { addApiPages } from './api/pages.ts';
+import { readApiSite, type ApiSiteFiles } from './api/site.ts';
 import { CONFIG_FILE, loadConfig, siteUrls, TOP_FILES, VERSIONS_FOLDER, type NavLink, type SiteConfig, type SiteUrls, type VersionSetting } from './config.ts';
 import { readFrontmatterSchema } from './content/frontmatter.ts';
 import { addUntranslatedPages, Languages } from './content/i18n.ts';
@@ -164,6 +165,11 @@ export interface BuildOptions {
    * versions built here stops the build.
    */
   onlyVersion?: string;
+  /**
+   * Make the site from API files alone, read from `folder`, which must be their `root`: their
+   * pages, and nothing else from the folder (see src/api/site.ts).
+   */
+  api?: ApiSiteFiles;
 }
 
 const MINISEARCH_FILE = fileURLToPath(import.meta.resolve('minisearch'));
@@ -182,13 +188,15 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
  */
 export async function buildSiteTo(folder: string, sink: OutputSink, options: BuildOptions = {}): Promise<Omit<SiteBuild, 'files'>> {
   const root = resolve(folder);
-  const config = await loadConfig(root);
+  // A site made from API files reads them, and the settings file beside the first, and nothing else.
+  const apiSite = options.api ? await readApiSite({ ...options.api, root }) : undefined;
+  const config = apiSite?.config ?? (await loadConfig(root));
   const urls = siteUrls(config);
   // A package a feature needs is looked for only when the feature is on, before anything else is read.
   const math = config.math ? await loadMath(root) : undefined;
   const mermaid = config.mermaid ? await loadMermaid(root) : undefined;
   // Read afresh on every build, so the dev server shows a schema or API file's changes.
-  const dataFiles = new DataFiles(root);
+  const dataFiles = apiSite?.files ?? new DataFiles(root);
   const notes: string[] = [];
   const frontmatter = config.frontmatter === undefined ? undefined : readFrontmatterSchema(config.frontmatter, dataFiles);
   if (frontmatter && frontmatter.unchecked.length > 0) {
@@ -208,7 +216,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   const parts: Content[] = [];
   const built = options.onlyVersion === undefined ? versions?.local : [onlyVersionOf(config.versions, options.onlyVersion)];
   for (const version of built ?? [undefined]) {
-    const part = await loadContent(root, { ignore: options.ignore, frontmatter, i18n: languages, ...(version ? { version: versions?.place(version.name) } : {}) });
+    const part = apiSite?.content ?? (await loadContent(root, { ignore: options.ignore, frontmatter, i18n: languages, ...(version ? { version: versions?.place(version.name) } : {}) }));
     leaveOutFonts(part);
     // A page in `[name]` folders becomes a page for each value, before API pages and copies of untranslated pages take their addresses.
     addVariantPages(part);
@@ -227,6 +235,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   for (const part of parts) {
     // API pages are made before the sidebar, so they take their place in it like written pages.
     addApiPages(part, config, versions, apis);
+    apiSite?.finish(part);
     // Then each page not yet translated into a language is shown there as it is, so every language has every page.
     addUntranslatedPages(part);
   }
@@ -332,7 +341,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   // The site's own components, from `_components/`, and the stylesheets and scripts of those a page uses, which come first, so the site's own can change them.
   // Each version has its own, in its folder.
   const componentsIn = new Map<string | undefined, Awaited<ReturnType<typeof loadOwnComponents>>>();
-  for (const part of parts) {
+  // A site made from API files has no components of its own, and its folder's `_components/` isn't read.
+  for (const part of apiSite ? [] : parts) {
     const folder = part.version?.folder;
     componentsIn.set(
       part.version?.name,

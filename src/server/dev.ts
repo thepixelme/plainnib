@@ -2,6 +2,7 @@ import { watch, type FSWatcher } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
+import { API_FILE_NAME, type ApiSiteFiles } from '../api/site.ts';
 import { buildSite, onlyVersionOf, type SiteBuild } from '../build.ts';
 import { loadConfig } from '../config.ts';
 import { MarkdownRenderer } from '../markdown/render.ts';
@@ -22,6 +23,11 @@ export interface DevOptions {
    * the server before it starts.
    */
   onlyVersion?: string;
+  /**
+   * Make the site from API files alone, read from the folder given, which must be their `root`
+   * (see src/api/site.ts). It is rebuilt when a JSON, YAML or GraphQL file in that folder changes.
+   */
+  api?: ApiSiteFiles;
 }
 
 export interface DevServer {
@@ -30,7 +36,10 @@ export interface DevServer {
   close(): Promise<void>;
 }
 
-/** Builds a content folder in memory, serves it, and rebuilds and reloads the browser on every save. */
+/**
+ * Builds a content folder, or a site made from API files, in memory, serves it, and rebuilds and
+ * reloads the browser on every save.
+ */
 export async function startDev(folder: string, options: DevOptions): Promise<DevServer> {
   const root = resolve(folder);
   const log = options.log ?? console.log;
@@ -54,7 +63,7 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
   const rebuild = async () => {
     const started = performance.now();
     try {
-      build = await buildSite(root, { dev: true, renderer, typescript, onlyVersion: options.onlyVersion });
+      build = await buildSite(root, { dev: true, renderer, typescript, onlyVersion: options.onlyVersion, ...(options.api ? { api: options.api } : {}) });
       error = undefined;
       for (const warning of build.warnings) log(`warning: ${withoutControls(warning)}`);
       log(`Built ${build.pages.length} pages in ${Math.round(performance.now() - started)} ms`);
@@ -132,7 +141,9 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
       });
     }, 80);
   };
-  const watchers: FSWatcher[] = [watch(root, { recursive: true }, onChange), watch(ASSETS_DIR, { recursive: true }, onChange)];
+  // A site made from API files reads only them, the files their $refs reach and its settings file, all JSON, YAML or GraphQL.
+  const onRootChange = (event: string, name: string | Buffer | null) => (options.api && !API_FILE_NAME.test(String(name ?? '')) ? undefined : onChange(event, name));
+  const watchers: FSWatcher[] = [watch(root, { recursive: true }, onRootChange), watch(ASSETS_DIR, { recursive: true }, onChange)];
 
   const host = options.host === '127.0.0.1' || options.host === '::1' ? 'localhost' : options.host;
   return {
