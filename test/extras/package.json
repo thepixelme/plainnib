@@ -4,6 +4,7 @@
   "description": "The packages that plainnib's optional features use, installed only to test those features. Sites install the ones they turn on themselves.",
   "type": "module",
   "dependencies": {
+    "graphql": "17.1.0",
     "mermaid": "12.4.1",
     "takumi-js": "2.22.1",
     "temml": "0.14.1",
