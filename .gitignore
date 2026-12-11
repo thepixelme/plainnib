@@ -8,5 +8,6 @@ dist/
 
 # Local tool settings
 .claude/
+.vercel/
 .DS_Store
 *.log

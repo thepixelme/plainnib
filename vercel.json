@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "node src/cli/main.ts build site --out dist",
+  "outputDirectory": "dist"
+}
