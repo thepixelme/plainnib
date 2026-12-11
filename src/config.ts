@@ -74,6 +74,8 @@ export interface SiteConfig {
   asyncapi: AsyncApiSetting[];
   /** Pages made from GraphQL schemas. Default: none. */
   graphql: GraphQlSetting[];
+  /** Pages made from griffe's JSON for Python packages. Default: none. */
+  python: PythonSetting[];
   /**
    * A JSON Schema for the keys pages add to their frontmatter: the path of a JSON or YAML file in
    * the content folder, written relative to it, or the schema itself. Default: none.
@@ -294,6 +296,17 @@ export interface GraphQlSetting extends ApiEntry {
   tryIt?: string;
 }
 
+/** One entry of `python`: griffe's JSON for a Python package, and the folder its pages are made in. */
+export interface PythonSetting extends ApiEntry {
+  /**
+   * The folder in the repository that holds the package, such as `src`, for links to the source
+   * on GitHub, without slashes at either end; `''` is the repository's top. Default: `''`.
+   */
+  source: string;
+  /** Show names that start with `_`, which are left out by default. Default: false. */
+  private: boolean;
+}
+
 const STRING_FIELDS = ['title', 'description', 'url', 'image'] as const;
 const HEX_COLOUR = /^#(?:[\da-f]{3}|[\da-f]{6})$/i;
 
@@ -346,6 +359,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     openapi: readApiSetting(input.openapi, 'openapi'),
     asyncapi: readApiSetting(input.asyncapi, 'asyncapi'),
     graphql: readApiSetting(input.graphql, 'graphql'),
+    python: readApiSetting(input.python, 'python'),
     ...readFrontmatter(input.frontmatter),
     typeSources: readTypeSources(input.typeSources, folder),
     styles: readSiteFiles(input.styles, 'styles', /\.css$/i, 'CSS files', 'theme/site.css'),
@@ -422,6 +436,7 @@ export interface ApiSettings {
   openapi: OpenApiSetting[];
   asyncapi: AsyncApiSetting[];
   graphql: GraphQlSetting[];
+  python: PythonSetting[];
 }
 
 /** The name of a setting that makes pages from API files, such as `openapi`. */
@@ -499,6 +514,30 @@ export const API_SETTINGS: { [Name in ApiSettingName]: ApiSettingRules<ApiSettin
       if (item.examples !== undefined) read.examples = path('examples', 'api/examples.graphql');
       if (item.tryIt !== undefined) read.tryIt = readTryItAddress(item.tryIt, at);
       return read;
+    },
+  },
+  python: {
+    kind: 'griffe',
+    article: 'a',
+    file: 'api/mypackage.json',
+    folder: 'reference/python',
+    keys: ['source', 'private'],
+    // `source` is a folder of the repository, not of the content folder, so a version's copy keeps it.
+    paths: [],
+    read: (item, at) => {
+      let source = '';
+      if (item.source !== undefined) {
+        const folder = typeof item.source === 'string' ? repoFolder(item.source) : undefined;
+        if (folder === undefined) {
+          const not = typeof item.source === 'string' ? `, not ${JSON.stringify(item.source)}` : '';
+          throw new Error(`${CONFIG_FILE}: ${at}."source" must be the folder in the repository that holds the package, such as "src", or "" for its top${not}.`);
+        }
+        source = folder;
+      }
+      if (item.private !== undefined && typeof item.private !== 'boolean') {
+        throw new Error(`${CONFIG_FILE}: ${at}."private" must be true or false.`);
+      }
+      return { source, private: item.private === true };
     },
   },
 };

@@ -60,6 +60,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `openapi` | none | Makes API reference pages from OpenAPI files: a list of entries, described [below](#openapi) |
 | `asyncapi` | none | Makes pages from AsyncAPI files: a list of entries, described [below](#asyncapi) |
 | `graphql` | none | Makes pages from GraphQL schemas: a list of entries, described [below](#graphql) |
+| `python` | none | Makes pages from Python packages, from griffe's JSON: a list of entries, described [below](#python) |
 | `typeSources` | none | Folders besides the content folder whose TypeScript files [`<AutoTypeTable>`](../guides/typescript.md#generated-type-tables) may read, such as a package's own source: `["../src"]`. Each is written relative to `plainnib.json`, and must be there. See [Where types are read from](../guides/typescript.md#where-types-are-read-from) |
 | `i18n` | none | Makes the site in several languages, or in one that isn't English: described [below](#i18n). See [Translations](../guides/translations.md) |
 | `versions` | none | Keeps the docs of several versions of your project in one site, each in a folder of `versions/`, with a menu to move between them: a list of entries, newest first, such as `[{"name": "2.0"}, {"name": "1.x"}]`. See [Versions](../guides/versions.md) |
@@ -189,6 +190,28 @@ Each entry of `graphql` makes the pages for one GraphQL schema. [GraphQL pages](
 | `tryIt` | none | The address the "Try it" panel sends queries to: a full `https://` address, or `http://localhost` for testing. Without it, there is no panel |
 
 `file`, `folder` and `examples` must be inside the content folder. An entry with another key, or a path that leaves the content folder, stops the build. `plainnib version` copies the schema and its examples file into the version.
+
+## python
+
+Each entry of `python` makes the pages for one Python package, from the JSON that [griffe](https://mkdocstrings.github.io/griffe/) writes about it. [Python pages](../guides/python.md) shows how to make the file and what the pages hold.
+
+```json
+{
+  "github": { "repo": "owner/name" },
+  "python": [
+    { "file": "api/mypackage.json", "folder": "reference/python", "source": "src" }
+  ]
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `file` | none, required | griffe's JSON for the package, made with `griffe dump mypackage --full`, written relative to the content folder. The site never serves it |
+| `folder` | none, required | The folder the pages go in, relative to the content folder |
+| `source` | `""` | The folder in the repository that holds the package, such as `"src"`, for links to the source on GitHub. `""` is the repository's top |
+| `private` | `false` | `true` shows names that start with `_`, which are left out by default |
+
+`file` and `folder` must be inside the content folder, and `source` inside the repository. An entry with another key, or a path that leaves those, stops the build. Links to the source need [`github`](../guides/github.md) to name a repository. `plainnib version` copies the file into the version.
 
 ## i18n
 

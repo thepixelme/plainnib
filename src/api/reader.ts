@@ -1,4 +1,4 @@
-import type { ApiEntry } from '../config.ts';
+import type { ApiEntry, GitHubSetting } from '../config.ts';
 import type { ExpandContext } from '../markdown/expand.ts';
 import type { MdNode } from '../markdown/nodes.ts';
 import type { ApiFiles } from './files.ts';
@@ -22,13 +22,25 @@ export interface ApiReader<Entry extends ApiEntry = ApiEntry> {
    * Reads an entry's file and says which pages it makes. Read the file through `apis` (see
    * `ApiFiles.once` and `readApiFile`), so it is read once per build however many entries name it.
    */
-  pages(entry: Entry, apis: ApiFiles): ReaderPages;
+  pages(entry: Entry, apis: ApiFiles, site: ReaderSite): ReaderPages;
+}
+
+/** What a reader may need of the site's own settings. */
+export interface ReaderSite {
+  /** The `github` setting, for links to the source on GitHub. */
+  github?: GitHubSetting;
 }
 
 /** The pages an entry makes. */
 export interface ReaderPages {
   /** The file they are made from, relative to the content folder, as messages, edit links and history name it. */
   from: string;
+  /**
+   * Leave that file out of the site, which otherwise serves it like any other file of the content
+   * folder: for a file that holds what readers aren't meant to see, such as griffe's JSON, which
+   * names the folder on the computer it was made on.
+   */
+  hideFile?: boolean;
   /** The pages, in the sidebar's order, unless a `_meta.json` in their folder orders them. */
   pages: ReaderPage[];
   /**
