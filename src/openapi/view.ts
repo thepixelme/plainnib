@@ -1,14 +1,18 @@
-import type { Page } from '../content/load.ts';
+import { joined, list, oneLine } from '../api/blocks.ts';
+import { pageListBlocks, serverBlocks, versionLine, type OverviewGroup, type OverviewItem } from '../api/overview.ts';
+import type { ReaderLinks } from '../api/reader.ts';
+import { namedPointer, schemaContextOf } from '../api/schema.ts';
+import { flatSchema, type Direction } from '../api/values.ts';
 import { codeNode, tabSet } from '../markdown/code.ts';
 import { fileMarkdown, madeHeading, placeholder, withCopy, type ExpandContext } from '../markdown/expand.ts';
-import { el, inlineCode, mdText, paragraph, strong, text, type MdNode, type Props, type TypeField } from '../markdown/nodes.ts';
-import { isSafeUrl, markdownBlocks } from '../markdown/snippet.ts';
+import { el, inlineCode, paragraph, strong, text, type MdNode, type Props, type TypeField } from '../markdown/nodes.ts';
+import { isSafeUrl } from '../markdown/snippet.ts';
 import { typeTableNode } from '../markdown/type-table.ts';
 import { cutNote, cutShort, MAX_NESTING, plain, printed, type Cut } from '../limits.ts';
 import { isObject } from '../schema/resolve.ts';
 import { schemaTypeLabel, schemaView, type SchemaContext } from '../schema/view.ts';
 import { icons } from '../theme/icons.ts';
-import { createSlugger, encodePath } from '../util.ts';
+import { createSlugger } from '../util.ts';
 import type {
   ApiExample,
   ApiExternalDocs,
@@ -26,7 +30,6 @@ import { PARAMETER_LOCATIONS } from './model.ts';
 import { findOperation, operationAnchorText, type ApiPage, type ApiPagePlan } from './pages.ts';
 import { samples } from './samples.ts';
 import { tryItData, tryItJson } from './try-it.ts';
-import { flatSchema, type Direction } from './values.ts';
 
 /*
  * What API pages show: each operation as a heading with its method and path, description,
@@ -217,11 +220,6 @@ function describeScheme(scheme: ApiSecurityScheme): MdNode[] {
     case 'mutualTLS':
       return [text('a client certificate (mutual TLS)')];
   }
-}
-
-/** `a`, `b` and `c`, as inline nodes. */
-function joined(nodes: MdNode[], last = ' and '): MdNode[] {
-  return nodes.flatMap((node, i) => (i === 0 ? [node] : [text(i === nodes.length - 1 ? last : ', '), node]));
 }
 
 const LOCATION_LABELS: Record<ParameterLocation, string> = {
@@ -425,17 +423,8 @@ function textLanguage(mediaType: string): string {
   return 'text';
 }
 
-/**
- * A schema's pointer when it names the schema, such as `/components/schemas/Order`, so the view
- * calls it by that name and links back to it. A pointer such as `…/content/application~1json/schema`
- * names nothing, and the view names the schema from its `$ref` instead.
- */
-function namedPointer(schema: ApiSchema): string | undefined {
-  return schema.pointer && /^\/(?:components\/schemas|\$defs|definitions)\/[^/]+$/.test(schema.pointer) ? schema.pointer : undefined;
-}
-
 function schemaContext(schema: ApiSchema, model: ApiModel, context: ExpandContext): SchemaContext {
-  return { source: schema.source, files: model.files, warn: context.apis?.warn ?? context.warn, shownAt: context.at, position: context.position };
+  return schemaContextOf(schema, model.files, context);
 }
 
 /** A value from the file in one line: text as it is, anything else as JSON, cut short when long. */
@@ -445,22 +434,7 @@ function shown(value: unknown): string {
   return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
-const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim();
-
 // ---- Pages ---------------------------------------------------------------------------------------
-
-/**
- * Text that can be a page's lead under its title, and its description in `llms.txt`: one plain
- * paragraph with no links, code, emphasis or HTML. Anything richer is shown in the page instead.
- */
-export function plainLine(markdown: string | undefined): string | undefined {
-  if (!markdown?.trim() || /[<>&\\`*_[\]|]/.test(markdown)) return undefined;
-  const blocks = markdownBlocks(markdown);
-  const [only] = blocks;
-  if (blocks.length !== 1 || only?.type !== 'paragraph') return undefined;
-  if (!(only.children ?? []).every((child) => child.type === 'text' || child.type === 'break')) return undefined;
-  return mdText(only) || undefined;
-}
 
 /** A tag's page, or an operation's page: its description, unless it is the lead, then each operation. */
 export function apiPageBlocks(model: ApiModel, page: ApiPage, options: { lead: boolean; tryIt: boolean }, context: ExpandContext): MdNode[] {
@@ -480,12 +454,12 @@ export function apiPageBlocks(model: ApiModel, page: ApiPage, options: { lead: b
 export function apiIndexBlocks(
   model: ApiModel,
   plan: ApiPagePlan,
-  pageOf: (page: ApiPage) => Page,
+  links: ReaderLinks,
   options: { lead: boolean; per: 'tag' | 'operation' },
   context: ExpandContext,
 ): MdNode[] {
   const { info } = model;
-  const blocks: MdNode[] = [paragraph([text('Version '), inlineCode(oneLine(info.version)), text(` · OpenAPI ${oneLine(model.openapi)}`)])];
+  const blocks: MdNode[] = [versionLine(info.version, `OpenAPI ${model.openapi}`) as MdNode];
   if (info.summary?.trim() && !options.lead) blocks.push(paragraph([text(oneLine(info.summary))]));
   if (info.description?.trim()) blocks.push(...fileMarkdown(info.description, context, model.file));
   const about: MdNode[][] = [];
@@ -502,22 +476,7 @@ export function apiIndexBlocks(
   if (about.length > 0) blocks.push(paragraph(about.flatMap((part, i) => (i === 0 ? part : [text(' '), ...part]))));
   if (info.externalDocs) blocks.push(...externalDocs(info.externalDocs, context));
 
-  if (model.servers.length > 0) {
-    blocks.push(madeHeading(2, [text('Servers')], context));
-    blocks.push(list(model.servers.map((server) => {
-      const item: MdNode[] = [paragraph([inlineCode(server.url)])];
-      if (server.description?.trim()) item.push(...fileMarkdown(server.description, context, model.file));
-      if (server.variables.length > 0) {
-        item.push(list(server.variables.map((variable) => {
-          const words: MdNode[] = [inlineCode(variable.name), text(': '), text('default '), inlineCode(variable.default)];
-          if (variable.enum && variable.enum.length > 0) words.push(text(', one of '), ...joined(variable.enum.map((value) => inlineCode(value)), ', '));
-          words.push(text('.'));
-          return [paragraph(words), ...(variable.description?.trim() ? fileMarkdown(variable.description, context, model.file) : [])];
-        })));
-      }
-      return item;
-    })));
-  }
+  blocks.push(...serverBlocks(model.servers, model.file, context));
 
   if (model.securitySchemes.length > 0) {
     blocks.push(madeHeading(2, [text('Sign-in')], context));
@@ -525,36 +484,24 @@ export function apiIndexBlocks(
     blocks.push(list(model.securitySchemes.map((scheme) => schemeItem(scheme, model, context))));
   }
 
-  blocks.push(madeHeading(2, [text('Operations')], context));
-  const href = (page: ApiPage, anchor?: string) => encodePath(`/${pageOf(page).file}`) + (anchor ? `#${encodeURIComponent(anchor)}` : '');
-  const item = (page: ApiPage, placed: ApiPage['operations'][number]): MdNode[] => {
+  const item = (page: ApiPage, placed: ApiPage['operations'][number]): OverviewItem => {
     const { operation } = placed;
-    const words: MdNode[] = [
-      { type: 'link', url: href(page, placed.anchor), position: context.position, children: [text(oneLine(operation.summary ?? '') || operation.key)] },
-      text(' '),
-      inlineCode(`${operation.method} ${operation.path}`),
-    ];
     const marks = [operation.isWebhook ? 'webhook' : '', operation.deprecated ? 'deprecated' : ''].filter(Boolean);
-    if (marks.length > 0) words.push(text(` (${marks.join(', ')})`));
-    return [paragraph(words)];
+    return { title: oneLine(operation.summary ?? '') || operation.key, slug: page.slug, anchor: placed.anchor, code: `${operation.method} ${operation.path}`, marks };
   };
+  const groups: OverviewGroup[] = [];
   if (options.per === 'tag') {
-    for (const page of plan.pages) {
-      blocks.push(madeHeading(3, [{ type: 'link', url: href(page), position: context.position, children: [text(page.title)] }], context));
-      blocks.push(list(page.operations.map((placed) => item(page, placed))));
-    }
+    for (const page of plan.pages) groups.push({ title: page.title, slug: page.slug, items: page.operations.map((placed) => item(page, placed)) });
   } else {
     // One page per operation: grouped by each operation's first tag, in the file's order.
-    const groups = new Map<string, MdNode[][]>();
+    const byTag = new Map<string, OverviewItem[]>();
     for (const page of plan.pages) {
       const name = page.tag?.name ?? 'Other';
-      groups.set(name, [...(groups.get(name) ?? []), ...page.operations.map((placed) => item(page, placed))]);
+      byTag.set(name, [...(byTag.get(name) ?? []), ...page.operations.map((placed) => item(page, placed))]);
     }
-    for (const [name, items] of groups) {
-      blocks.push(madeHeading(3, [text(name)], context));
-      blocks.push(list(items));
-    }
+    for (const [name, items] of byTag) groups.push({ title: name, items });
   }
+  blocks.push(...pageListBlocks('Operations', groups, links, context));
   return blocks;
 }
 
@@ -577,10 +524,6 @@ function schemeItem(scheme: ApiSecurityScheme, model: ApiModel, context: ExpandC
     })));
   }
   return item;
-}
-
-function list(items: MdNode[][]): MdNode {
-  return { type: 'list', ordered: false, spread: false, children: items.map((children) => ({ type: 'listItem', spread: false, children })) };
 }
 
 // ---- <APIOperation> ------------------------------------------------------------------------------

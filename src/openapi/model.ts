@@ -1,5 +1,8 @@
+import type { ApiSchema } from '../api/schema.ts';
 import type { DataFiles } from '../schema/files.ts';
 import type { SchemaSource } from '../schema/resolve.ts';
+
+export type { ApiSchema } from '../api/schema.ts';
 
 /*
  * The shape an OpenAPI file is read into (see `load.ts`): the parts the API pages, the code
@@ -9,15 +12,6 @@ import type { SchemaSource } from '../schema/resolve.ts';
  * Text from the file (titles, descriptions, names) is kept as written. Descriptions are Markdown
  * from an untrusted file: show them with `markdownBlocks(text, { untrusted: true })`.
  */
-
-/** A schema as written, `$ref`s and all, with what is needed to read it. */
-export interface ApiSchema {
-  schema: unknown;
-  /** The file it is in, for `schemaView`'s `source`. */
-  source: SchemaSource;
-  /** Its JSON pointer in `source.document`, such as `/components/schemas/Order`, for `schemaView`'s `pointer`. */
-  pointer?: string;
-}
 
 export interface ApiModel {
   /** The OpenAPI file, relative to the content folder. */

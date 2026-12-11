@@ -2,7 +2,8 @@ import { readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SiteWriter } from './build/writer.ts';
-import { CONFIG_FILE, loadConfig, siteUrls, TOP_FILES, VERSIONS_FOLDER, type NavLink, type OpenApiSetting, type SiteConfig, type SiteUrls, type VersionSetting } from './config.ts';
+import { addApiPages } from './api/pages.ts';
+import { CONFIG_FILE, loadConfig, siteUrls, TOP_FILES, VERSIONS_FOLDER, type NavLink, type SiteConfig, type SiteUrls, type VersionSetting } from './config.ts';
 import { readFrontmatterSchema } from './content/frontmatter.ts';
 import { addUntranslatedPages, Languages } from './content/i18n.ts';
 import { DEFAULT_LANGUAGE, loadContent, servedPath, slashed, sourceOf, type Content, type Page } from './content/load.ts';
@@ -24,7 +25,7 @@ import { loadMermaid } from './markdown/mermaid.ts';
 import { loadOwnComponents } from './markdown/own-components.ts';
 import { MarkdownRenderer, type AnchorLink, type ExternalLink, type RenderedPage } from './markdown/render.ts';
 import { TypeScriptService } from './markdown/typescript.ts';
-import { addApiPages, OpenApiFiles } from './openapi/site.ts';
+import { OpenApiFiles } from './openapi/site.ts';
 import { DataFiles } from './schema/files.ts';
 import { buildSearchFile, searchFilePath, type SearchDoc } from './search/index.ts';
 import { notFoundHtml, renderPage, type LanguageVersion, type VersionLink, type VersionView } from './theme/page.ts';
@@ -198,7 +199,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   const languages = config.i18n ? new Languages(config.i18n) : undefined;
   const versions = config.versions ? new Versions(config.versions, languages) : undefined;
   // The fonts for preview pictures aren't part of the site.
-  const fonts = new Set(config.socialImages ? socialFontFiles(config.socialImages, dataFiles) : []);
+  const leaveOutFonts = fontsLeftOut(config, dataFiles);
   /**
    * The content of each version built here, the default first: each is a site within the site,
    * read from its own folder, with its own sidebar, home page and components. Without versions, the
@@ -208,7 +209,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   const built = options.onlyVersion === undefined ? versions?.local : [onlyVersionOf(config.versions, options.onlyVersion)];
   for (const version of built ?? [undefined]) {
     const part = await loadContent(root, { ignore: options.ignore, frontmatter, i18n: languages, ...(version ? { version: versions?.place(version.name) } : {}) });
-    if (fonts.size > 0) part.assets = part.assets.filter((file) => !fonts.has(file));
+    leaveOutFonts(part);
     // A page in `[name]` folders becomes a page for each value, before API pages and copies of untranslated pages take their addresses.
     addVariantPages(part);
     parts.push(part);
@@ -225,7 +226,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   const apis = new OpenApiFiles(dataFiles, config.openapi, (message) => warnings.push(message));
   for (const part of parts) {
     // API pages are made before the sidebar, so they take their place in it like written pages.
-    addApiPages(part, versions ? openApiIn(config.openapi, versions, part) : config.openapi, apis);
+    addApiPages(part, config, versions, apis);
     // Then each page not yet translated into a language is shown there as it is, so every language has every page.
     addUntranslatedPages(part);
   }
@@ -982,27 +983,16 @@ function folderLinks(folder: TreeFolder): ExternalLink[] {
 }
 
 /**
- * The `openapi` entries whose pages are in a version: those whose file is in the version's folder,
- * and for the current docs, those whose file is in no version's. Each makes its pages in that same
- * version, so its `folder` must be inside the version's folder too.
+ * Leaves out of a version's files the ones that aren't part of the site, though they are in the
+ * content folder: the fonts preview pictures are drawn with. Their paths are checked first, so a
+ * font outside the content folder stops the build before anything is read. `plainnib version`
+ * reads the docs with this too, as the build does.
  */
-function openApiIn(settings: OpenApiSetting[], versions: Versions, content: Content): OpenApiSetting[] {
-  const place = content.version as VersionPlace;
-  const folders = versions.local.map((version) => versions.place(version.name).folder).filter((folder) => folder !== '');
-  const inside = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
-  const versionOf = (path: string) => folders.find((folder) => inside(path, folder)) ?? '';
-  return settings.filter((setting) => {
-    if (versionOf(setting.file) !== place.folder) return false;
-    if (versionOf(setting.folder) !== place.folder) {
-      const where = place.folder ? `in ${place.folder}/, the version "${place.name}"` : 'in the current docs, outside the versions\' folders';
-      const example = inFolder(place.folder, 'reference/api');
-      throw new Error(
-        `${CONFIG_FILE}: the "openapi" entry for ${setting.file} makes its pages in ${setting.folder}, but its file is ${where}. ` +
-          `An OpenAPI file's pages are made in its own version, so write a folder there, such as "${example}".`,
-      );
-    }
-    return true;
-  });
+export function fontsLeftOut(config: SiteConfig, files: DataFiles): (content: Content) => void {
+  const fonts = new Set(config.socialImages ? socialFontFiles(config.socialImages, files) : []);
+  return (content) => {
+    if (fonts.size > 0) content.assets = content.assets.filter((file) => !fonts.has(file));
+  };
 }
 
 /**

@@ -1,12 +1,13 @@
 import { MAX_NESTING, plain } from '../limits.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { isObject, resolveRef, type SchemaSource } from '../schema/resolve.ts';
-import type { ApiExample, ApiSchema } from './model.ts';
+import type { ApiSchema } from './schema.ts';
 
 /*
- * Values for the code samples and the "Try it" panel: the examples a file gives, or values made
- * up from a schema by its type, and a few facts about a schema (its type, its fields, whether it
- * is a file). Schemas are read here only as far as these need; the JSON Schema view shows them.
+ * Values for samples, such as OpenAPI's code samples and "Try it" panel: the examples a file gives,
+ * or values made up from a schema by its type, and a few facts about a schema (its type, its
+ * fields, whether it is a file). Schemas are read here only as far as these need; the JSON Schema
+ * view shows them. Any reader can use them with a schema from its file (see `ApiSchema`).
  */
 
 type Obj = Record<string, unknown>;
@@ -50,7 +51,7 @@ const STRING_FORMATS: Record<string, string> = {
 };
 
 /** The first example given, as a JSON-safe copy, else a value made up from the schema. */
-export function exampleValue(examples: ApiExample[], schema: ApiSchema | undefined, files: DataFiles | undefined, direction: Direction = 'request'): unknown {
+export function exampleValue(examples: readonly { value?: unknown }[], schema: ApiSchema | undefined, files: DataFiles | undefined, direction: Direction = 'request'): unknown {
   const given = examples.find((example) => Object.hasOwn(example, 'value'));
   if (given) return plain(given.value);
   return sampleValue(schema, files, direction);

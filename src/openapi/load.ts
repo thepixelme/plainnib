@@ -1,5 +1,7 @@
-import type { DataFile, DataFiles } from '../schema/files.ts';
-import { isObject, resolveRef, type SchemaSource } from '../schema/resolve.ts';
+import { readApiFile } from '../api/files.ts';
+import { child, listAt, RefReader, scalarText, topOf, words, type Found, type Here } from '../api/refs.ts';
+import type { DataFiles } from '../schema/files.ts';
+import { isObject, type SchemaSource } from '../schema/resolve.ts';
 import type {
   ApiExample,
   ApiExternalDocs,
@@ -25,24 +27,14 @@ import { PARAMETER_LOCATIONS } from './model.ts';
 /*
  * Reads an OpenAPI 3.0 or 3.1 file, in JSON or YAML, from the content folder into the model in
  * `model.ts`. `$ref`s to parameters, request bodies, responses, headers, examples, security
- * schemes and path items are followed, in the same file or another one inside the content folder.
- * `$ref`s inside schemas are left for the JSON Schema view, which follows them itself.
+ * schemes and path items are followed by the shared `$ref` reader (src/api/refs.ts), in the same
+ * file or another one inside the content folder. `$ref`s inside schemas are left for the JSON
+ * Schema view, which follows them itself.
  */
 
 type Obj = Record<string, unknown>;
 
-/** Where something is written: its file, and its JSON pointer there. */
-interface Here {
-  source: SchemaSource;
-  pointer: string;
-}
-
-interface Found extends Here {
-  value: Obj;
-}
-
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const;
-const MAX_HOPS = 32;
 /** Headers that OpenAPI says to ignore when they are written as parameters: other fields describe them. */
 const IGNORED_HEADERS = /^(?:accept|content-type|authorization)$/i;
 const FLOWS = ['implicit', 'password', 'clientCredentials', 'authorizationCode'] as const;
@@ -53,19 +45,9 @@ const FLOWS = ['implicit', 'password', 'clientCredentials', 'authorizationCode']
  * `$ref`s and security schemes that don't exist are passed to `warn`, as `file:line: …`.
  */
 export function loadOpenApi(file: string, files: DataFiles, warn: (message: string) => void): ApiModel {
-  const located = files.locate(file, 'plainnib.json');
-  if ('problem' in located) throw new Error(`The OpenAPI file "${file}" ${located.problem}.`);
-  let data: DataFile;
-  try {
-    data = files.read(located.file);
-  } catch (error) {
-    const message = (error as Error).message;
-    const prefix = `points to ${located.file}, which `;
-    const problem = message.startsWith(prefix) ? message.slice(prefix.length) : `can't be read: ${message}`;
-    throw new Error(`The OpenAPI file ${located.file} ${problem}.`);
-  }
-  const { openapi, version } = checkVersion(located.file, data.data);
-  return new Reader(located.file, files, warn).read(data.data as Obj, openapi, version);
+  const data = readApiFile('OpenAPI', file, files);
+  const { openapi, version } = checkVersion(data.file, data.data);
+  return new Reader(data.file, files, warn).read(data.data as Obj, openapi, version);
 }
 
 function checkVersion(file: string, doc: unknown): { openapi: string; version: '3.0' | '3.1' } {
@@ -89,6 +71,8 @@ class Reader {
   readonly #files: DataFiles;
   readonly #warn: (message: string) => void;
   readonly #warned = new Set<string>();
+  /** A `summary` or `description` written beside a `$ref` wins over the target's, as OpenAPI 3.1 says. */
+  readonly #refs: RefReader;
   /** Every name in `components.securitySchemes`, even those that couldn't be read. */
   readonly #schemeNames = new Set<string>();
 
@@ -96,11 +80,12 @@ class Reader {
     this.#file = file;
     this.#files = files;
     this.#warn = warn;
+    this.#refs = new RefReader(files, warn, { beside: ['summary', 'description'] });
   }
 
   read(doc: Obj, openapi: string, version: '3.0' | '3.1'): ApiModel {
     const source: SchemaSource = { file: this.#file, document: doc };
-    const root: Here = { source, pointer: '' };
+    const root: Here = topOf(source);
     const components = isObject(doc.components) ? doc.components : {};
     const securitySchemes: ApiSecurityScheme[] = [];
     if (isObject(components.securitySchemes)) {
@@ -346,45 +331,9 @@ class Reader {
     return requirements;
   }
 
-  /**
-   * Follows `$ref`s to an object. A `summary` or `description` written beside a `$ref` wins over
-   * the target's, as OpenAPI 3.1 says. Broken refs are reported and give `undefined`.
-   */
+  /** Follows `$ref`s to an object (see `RefReader`). Broken refs are reported and give `undefined`. */
   #deref(value: unknown, here: Here): Found | undefined {
-    let current = value;
-    let { source, pointer } = here;
-    const seen = new Set<string>();
-    let beside: Obj = {};
-    for (let hops = 0; isObject(current) && typeof current.$ref === 'string'; hops++) {
-      const ref = current.$ref;
-      const target = hops < MAX_HOPS ? resolveRef(ref, source, this.#files) : { problem: 'leads through too many other $refs' };
-      if ('problem' in target) {
-        this.#report(source, ref, target.problem);
-        return undefined;
-      }
-      if (seen.has(target.key)) {
-        this.#report(source, ref, 'leads back to itself');
-        return undefined;
-      }
-      seen.add(target.key);
-      const written: Obj = {};
-      for (const key of ['summary', 'description']) if (typeof current[key] === 'string') written[key] = current[key];
-      beside = { ...written, ...beside };
-      current = target.schema;
-      source = target.source;
-      const fragment = target.key.slice(target.source.file.length + 1);
-      pointer = fragment.startsWith('/') ? fragment : '';
-    }
-    if (!isObject(current)) return undefined;
-    return { value: Object.keys(beside).length > 0 ? { ...current, ...beside } : current, source, pointer };
-  }
-
-  #report(source: SchemaSource, ref: string, problem: string): void {
-    const id = `${source.file}#${ref}`;
-    if (this.#warned.has(id)) return;
-    this.#warned.add(id);
-    const line = refLine(this.#files, source.file, ref);
-    this.#warn(`${source.file}${line ? `:${line}` : ''}: the $ref "${ref}" ${problem}.`);
+    return this.#refs.deref(value, here);
   }
 }
 
@@ -540,36 +489,3 @@ function schemaAt(value: Obj, here: Here): ApiSchema | undefined {
   return { schema: value.schema, source: here.source, pointer: `${here.pointer}/schema` };
 }
 
-/** Each item of a list, with where it is written. */
-function listAt(list: unknown, here: Here, key: string): { raw: unknown; here: Here }[] {
-  if (!Array.isArray(list)) return [];
-  return list.map((raw, i) => ({ raw, here: child(here, key, String(i)) }));
-}
-
-function child(here: Here, ...keys: string[]): Here {
-  return { source: here.source, pointer: here.pointer + keys.map((key) => `/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('') };
-}
-
-/** Text from the file, or `undefined` when there is none. */
-function words(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
-}
-
-function scalarText(value: unknown): string | undefined {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  return undefined;
-}
-
-/** The line of a file where a `$ref` is written, found by looking for it in the text. */
-function refLine(files: DataFiles, file: string, ref: string): number | undefined {
-  let text: string;
-  try {
-    text = files.read(file).text;
-  } catch {
-    return undefined;
-  }
-  const quoted = JSON.stringify(ref);
-  const at = text.split('\n').findIndex((line) => line.includes('$ref') && (line.includes(quoted) || line.includes(ref)));
-  return at === -1 ? undefined : at + 1;
-}
