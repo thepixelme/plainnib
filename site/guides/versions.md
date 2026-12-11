@@ -61,7 +61,7 @@ The default version's pages have no prefix; the others start with the version's 
 
 With [translations](translations.md), the language comes first: `/vi/1.x/guides/install/`. Translations work in each version's folder as in the content folder, with either [layout](translations.md#where-translations-go), and a page a version hasn't translated yet is shown in the default language, with a notice.
 
-A name follows the rules of a page's `slug`: letters, digits, `-`, `_` and `.`. Since names start addresses, a name that is a language's code, `_plainnib`, or the name of another version stops the build. So does a top-level folder or page of the default version whose address would start with another version's name, such as a folder `1.x/`.
+A name follows the rules of a page's `slug`: letters, digits, `-`, `_` and `.`. Since names start addresses, a name that is a language's code, `_plainnib`, the name of another version, or the name of a file plainnib writes at the top of the site, such as `llms.txt` or `404.html`, stops the build. So does a top-level folder or page of the default version whose address would start with another version's name, such as a folder `1.x/`.
 
 Most sites make the current docs the default, so readers land on them. Mark an older version `default` when the current docs are for a release that isn't out yet, as `next` is above.
 

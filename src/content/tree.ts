@@ -285,9 +285,10 @@ function resolveIcon(
 ): Icon | undefined {
   if (!value) return undefined;
   if (!/^\.{0,2}\//.test(value)) return { kind: 'text', text: value };
-  const path = value.startsWith('/') ? posix.normalize(posix.join(top, value.slice(1))) : posix.join(fromFolder, value);
+  // A path starting with `/` is made plain before it is read from the version's folder, as links are, so `/../` can't leave it.
+  const path = value.startsWith('/') ? posix.join(top, posix.normalize(value).slice(1)) : posix.join(fromFolder, value);
   if (path.startsWith('..') || !assets.has(path)) {
-    warn(`${where}: the icon ${value} isn't a file in the content folder.`);
+    warn(`${where}: the icon ${value} isn't a file in ${top ? `${top}/, the folder of its version` : 'the content folder'}.`);
     return undefined;
   }
   const lower = path.toLowerCase();
