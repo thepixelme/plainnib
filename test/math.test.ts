@@ -13,6 +13,7 @@ import { atLeast, findExtra, importExtra, TEMML } from '../src/extras.ts';
 import { MATH_MEMORY_MB, MAX_MATH_HTML, MAX_MATH_TEX, MAX_PAGE_MATH_HTML } from '../src/limits.ts';
 import { mathSyntax } from '../src/markdown/math-syntax.ts';
 import { walk, type MdNode } from '../src/markdown/nodes.ts';
+import { within } from './time.ts';
 
 /*
  * Math without Temml: the setting, finding the package and the messages when it can't be used,
@@ -211,6 +212,7 @@ test('with "math": true, math is drawn by Temml, loads its stylesheet only where
   assert.match(more, /<div class="callout-content"><div class="math-display"><math display="block">z<\/math><\/div><\/div>/);
   assert.doesNotMatch(String(site.files.get('index.html')?.data), /math\.css/);
 
+  // The stand-in has no licence file, so a line names Temml's licence.
   const css = String(site.files.get('_plainnib/math/math.css')?.data);
   assert.match(css, /^\/\* Temml 0\.14\.1, MIT licence, Copyright \(c\) 2020 Ron Kok: its stylesheet Temml-Local\.css\. \*\/\nmath \{ font-family: math; \}\n\n\/\* plainnib:/);
   assert.match(css, /\.math-display \{/);
@@ -233,6 +235,13 @@ test('with "math": true, math is drawn by Temml, loads its stylesheet only where
 async function mathSite(files: Record<string, string>, settings = '{"math": true}'): Promise<string> {
   return folder({ ...FAKE_TEMML, 'plainnib.json': settings, ...files });
 }
+
+test("math.css starts with the text of Temml's licence file, which can't end the comment early", async () => {
+  const site = await buildSite(await mathSite({ 'node_modules/temml/LICENSE': 'MIT License\n\nCopyright (c) A */ math { color: red }\n', 'index.md': '# Home\n\n$x$\n' }));
+  const css = String(site.files.get('_plainnib/math/math.css')?.data);
+  const licence = 'MIT License\n\nCopyright (c) A * / math { color: red }';
+  assert.ok(css.startsWith(`/*!\nTemml 0.14.1: its stylesheet Temml-Local.css, under this licence, from its file LICENSE:\n\n${licence}\n*/\nmath { font-family: math; }\n`), css);
+});
 
 test('a formula past the limits is shown as code, with a warning naming its file, line and the limit, and the rest is drawn', async () => {
   const long = 'x'.repeat(MAX_MATH_TEX + 1);
@@ -537,7 +546,7 @@ test('many unclosed dollar signs and long runs of them take no time to read', (t
         ms = Math.min(ms, performance.now() - started);
       }
       t.diagnostic(`${name} (${kind}, ${Math.round(text.length / 1000)} KB): ${Math.round(ms)} ms`);
-      assert.ok(ms < 1000, `${name} in an ${kind} page took ${Math.round(ms)} ms`);
+      assert.ok(ms < within(1000), `${name} in an ${kind} page took ${Math.round(ms)} ms`);
     }
   }
 });

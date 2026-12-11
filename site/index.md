@@ -31,7 +31,7 @@ Projects that want docs from a Markdown folder, with no framework to learn, host
 ## Try it
 
 ```bash
-npx plainnib init docs
+npm create plainnib@latest docs
 npx plainnib dev docs
 ```
 

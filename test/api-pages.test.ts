@@ -9,6 +9,7 @@ import { buildSite, type SiteBuild } from '../src/build.ts';
 import { loadConfig } from '../src/config.ts';
 import { createDocsMcpHandler, type DocsMcpHandler } from '../src/mcp/http.ts';
 import { buildSource } from '../src/mcp/source.ts';
+import { within } from './time.ts';
 
 const FIXTURES = new URL('./fixtures/openapi/', import.meta.url).pathname;
 const CLI = new URL('../src/cli/main.ts', import.meta.url).pathname;
@@ -586,7 +587,7 @@ test('a large file (400 operations on 40 tags) builds with --strict in reasonabl
   await run(process.execPath, [CLI, 'build', dir, '--out', out, '--strict'], { maxBuffer: 16 * 1024 * 1024 });
   const seconds = (performance.now() - started) / 1000;
   console.log(`  a 400-operation API built in ${seconds.toFixed(1)} s`);
-  assert.ok(seconds < 30, `built in ${seconds.toFixed(1)} s`);
+  assert.ok(seconds < within(30), `built in ${seconds.toFixed(1)} s`);
 
   const read = (path: string) => readFile(join(out, path), 'utf8');
   const pages = (JSON.parse(await read('_plainnib/pages.json')) as { pages: { path: string }[] }).pages;

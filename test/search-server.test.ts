@@ -13,6 +13,7 @@ import { startDev } from '../src/server/dev.ts';
 import { startServe } from '../src/server/serve.ts';
 import { APP_JS, browser, browserIndex as loadBrowserIndex, type Shown } from './browser-search.ts';
 import { liveReload } from './dev-reload.ts';
+import { within } from './time.ts';
 
 /** The only port these tests start servers on; `listen` moves up from it if it is taken. */
 const PORT = 4181;
@@ -436,7 +437,7 @@ test('a 1,000-page site answers each search in under 100 ms, through the handler
         took = Math.min(took, performance.now() - start);
       }
       slowest = Math.max(slowest, took);
-      assert.ok(took < 100, `${label}: ${query} took ${Math.round(took)} ms`);
+      assert.ok(took < within(100), `${label}: ${query} took ${Math.round(took)} ms`);
       if (query.startsWith('q=marker517')) assert.equal(hits[0]?.url, '/area-5/page-17/', 'the right page comes first');
     }
     t.diagnostic(`${label}: slowest of ${queries.length} searches took ${slowest.toFixed(1)} ms`);

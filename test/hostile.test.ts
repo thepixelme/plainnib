@@ -19,6 +19,7 @@ import { schemaFacts } from '../src/api/values.ts';
 import { resolveRef } from '../src/schema/resolve.ts';
 import { schemaView, schemaViewMarkdown } from '../src/schema/view.ts';
 import { isScriptUrl } from '../src/util.ts';
+import { within } from './time.ts';
 
 /*
  * Files written to break a build: nested thousands of levels deep, with long runs of spaces and
@@ -135,13 +136,13 @@ test('long runs of spaces and comment openers in code take no time to read', () 
     const started = performance.now();
     readMarks(line);
     const ms = performance.now() - started;
-    assert.ok(ms < 100, `${JSON.stringify(line.slice(0, 30))}… took ${Math.round(ms)} ms`);
+    assert.ok(ms < within(100), `${JSON.stringify(line.slice(0, 30))}… took ${Math.round(ms)} ms`);
   }
   const field = { name: 'a', type: `string${' '.repeat(50_000)}x`, default: `${' '.repeat(50_000)}x`, required: false, deprecated: false };
   const started = performance.now();
   typeTableMarkdown(typeTableNode([{ field, description: [paragraph([text(`a${' '.repeat(50_000)}b`)])] }], {}), (nodes) => nodes);
   const ms = performance.now() - started;
-  assert.ok(ms < 100, `a type table took ${Math.round(ms)} ms`);
+  assert.ok(ms < within(100), `a type table took ${Math.round(ms)} ms`);
 });
 
 // ---- A hostile site -------------------------------------------------------------------------------
@@ -256,7 +257,7 @@ test('a hostile OpenAPI file and tool list give warnings, a quick and small buil
   const started = performance.now();
   const site = await buildSite(dir);
   const ms = performance.now() - started;
-  assert.ok(ms < 5000, `the build took ${Math.round(ms)} ms`);
+  assert.ok(ms < within(5000), `the build took ${Math.round(ms)} ms`);
 
   const warnings = site.warnings.join('\n');
   assert.match(warnings, /^api\/hostile\.json: a schema's allOf is nested more than 64 levels deep/m);
@@ -269,7 +270,8 @@ test('a hostile OpenAPI file and tool list give warnings, a quick and small buil
 
   let size = 0;
   for (const [path, file] of site.files) {
-    if (file.data === undefined) continue;
+    // What the files make is counted: not the files copied as they are, nor MiniSearch's script, the same in every site.
+    if (file.data === undefined || path === '_plainnib/minisearch.js') continue;
     const data = String(file.data);
     size += Buffer.byteLength(data);
     if (path.endsWith('.html')) {

@@ -12,6 +12,7 @@ import { readImageHeader } from '../src/markdown/image-size.ts';
 import type { LinkTargets } from '../src/markdown/links.ts';
 import { MarkdownRenderer } from '../src/markdown/render.ts';
 import { DataFiles } from '../src/schema/files.ts';
+import { within } from './time.ts';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/images', import.meta.url));
 
@@ -90,7 +91,7 @@ test('a file made to slow the SVG reader down is read quickly', () => {
   for (const piece of ['<!--', '<svg a="1" ', '<svg ', '<!-- --><svg x']) {
     readImageHeader(new TextEncoder().encode(piece.repeat(Math.floor((512 * 1024) / piece.length))));
   }
-  assert.ok(performance.now() - started < 2000, `took ${Math.round(performance.now() - started)} ms`);
+  assert.ok(performance.now() - started < within(2000), `took ${Math.round(performance.now() - started)} ms`);
 });
 
 test('a page’s images get their files’ sizes, and load lazily', () => {

@@ -10,7 +10,7 @@
     "mcp",
     "llms.txt"
   ],
-  "homepage": "https://github.com/thepixelme/plainnib#readme",
+  "homepage": "https://www.plainnib.com",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/thepixelme/plainnib.git"
@@ -53,8 +53,8 @@
     "site": "node src/cli/main.ts build site",
     "test": "node --test --test-timeout=120000 \"test/**/*.test.ts\"",
     "test:extras": "node --test --test-timeout=120000 \"test/extras/*.extras.ts\"",
-    "check": "tsc -p tsconfig.json --noEmit && tsc -p assets/tsconfig.json",
-    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p assets/tsconfig.json && tsc -p create-plainnib/tsconfig.json",
+    "build": "node -e \"require('node:fs').rmSync('lib', { recursive: true, force: true })\" && tsc -p tsconfig.json",
     "prepack": "npm run check && npm run build"
   },
   "dependencies": {

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { buildSite, type SiteBuild } from '../src/build.ts';
 import { findRegion, readIncludeTag } from '../src/markdown/include.ts';
 import { MarkdownRenderer, type RenderedPage } from '../src/markdown/render.ts';
+import { within } from './time.ts';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/include', import.meta.url));
 const FRONT = '---\ntitle: Page\n---\n\n'; // the body starts on line 5
@@ -420,7 +421,7 @@ test('a page has at most 1000 includes in all, counting repeats, and the build s
   const started = performance.now();
   await assert.rejects(buildSite(await site(fanout)), /^Error: _5\.md:\d+: <include>\.\/_6\.md<\/include> would give page\.md more than 1000 includes/);
   const ms = performance.now() - started;
-  assert.ok(ms < 5000, `stopping the build took ${Math.round(ms)} ms`);
+  assert.ok(ms < within(5000), `stopping the build took ${Math.round(ms)} ms`);
 });
 
 test('a page includes at most 5 MB of text in all, counting a file again each time', async () => {

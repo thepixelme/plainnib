@@ -12,6 +12,30 @@ npx plainnib dev docs      # preview it at http://localhost:4180
 npx plainnib build docs    # write the site to dist/
 ```
 
+## Install
+
+plainnib needs Node.js 24 or newer.
+
+To start a site with nothing installed:
+
+```bash
+npm create plainnib@latest docs
+```
+
+This writes a starter site into a new `docs` folder, as `npx plainnib init docs` does. `@latest` makes npm fetch the newest version rather than reuse an older copy it kept.
+
+In a project, install plainnib as a development dependency:
+
+```bash
+npm install -D plainnib
+```
+
+This keeps plainnib's version in `package.json` and the project's lock file, so every build uses the same one. It is also how to run plainnib in CI. `npx plainnib` then runs the project's own copy.
+
+If the project's code uses plainnib's JavaScript API when it runs, such as a function that serves `/mcp`, install it without `-D`: `npm install plainnib`. The [Vercel guide](https://www.plainnib.com/deploy/vercel/) shows one.
+
+Math, diagrams, preview pictures and a few other features each use a package that a site installs only when it turns the feature on. [Optional packages](https://www.plainnib.com/reference/settings/#optional-packages) lists them.
+
 ## What you get
 
 - A sidebar built from your folders, ordered with an optional `_meta.json`, with tabs for docs that have separate parts, and a table of contents on every page.
@@ -33,7 +57,7 @@ npx plainnib build docs    # write the site to dist/
 - Dark mode, and a layout that works on a phone.
 - `llms.txt`, `llms-full.txt` (for the whole site and for each section) and a Markdown copy of every page, with buttons to copy a page or open it in ChatGPT or Claude.
 - An MCP server with `list_pages`, `read_page` and `search_docs` (which can be limited to one section), each in any of the site's languages, over stdio (`plainnib mcp`) or HTTP (`plainnib serve`, or `createDocsMcpHandler` on any host that runs functions). It also works against a site already online: `plainnib mcp https://docs.example.com`.
-- Runs on any static host, including under a sub-path, with guides for [GitHub Pages](site/deploy/github-pages.md) and for [Vercel](site/deploy/vercel.md), where the site also serves the MCP endpoint at `/mcp`.
+- Runs on any static host, including under a sub-path, with guides for [GitHub Pages](https://www.plainnib.com/deploy/github-pages/) and for [Vercel](https://www.plainnib.com/deploy/vercel/), where the site also serves the MCP endpoint at `/mcp`.
 
 Settings, all optional, go in `plainnib.json` next to your pages:
 
@@ -45,11 +69,7 @@ Settings, all optional, go in `plainnib.json` next to your pages:
 }
 ```
 
-The full documentation is in [`site/`](site/), built with plainnib itself.
-
-## Requirements
-
-Node.js 24 or newer.
+The full documentation is at [www.plainnib.com](https://www.plainnib.com), built with plainnib itself from the repository's `site/` folder.
 
 ## Contributing
 
@@ -65,7 +85,7 @@ npm run dev    # the project's own docs at http://localhost:4180
 
 plainnib is made by its contributors: thank you to everyone who has written code or docs, reported a problem, suggested an idea or reviewed a change.
 
-plainnib takes ideas from [Fumadocs](https://fumadocs.dev) and [Docusaurus](https://docusaurus.io), both MIT, but **contains no code from either**. We learn what a feature does from their documentation and write every line ourselves. See [Credits](site/credits.md) for the ideas we borrowed and the packages plainnib is built on.
+plainnib takes ideas from [Fumadocs](https://fumadocs.dev) and [Docusaurus](https://docusaurus.io), both MIT, but **contains no code from either**. We learn what a feature does from their documentation and write every line ourselves. See [Credits](https://www.plainnib.com/credits/) for the ideas we borrowed and the packages plainnib is built on.
 
 ## Licence
 

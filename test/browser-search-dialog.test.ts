@@ -17,6 +17,7 @@ import { buildSite, writeSite } from '../src/build.ts';
 import type { SearchFile } from '../src/search/index.ts';
 import { createDocsSearchHandler, type DocsSearchHandler } from '../src/search/server.ts';
 import { browser, browserIndex, type Shown } from './browser-search.ts';
+import { within } from './time.ts';
 
 const SAMPLE = fileURLToPath(new URL('./fixtures/sample', import.meta.url));
 const START = '';
@@ -434,7 +435,7 @@ test('a service that takes more than 3 seconds is given up for the index, even i
   const started = Date.now();
   assert.deepEqual(await page.search('upload'), fromIndex('upload'));
   const waited = Date.now() - started;
-  assert.ok(waited >= 2900 && waited < 6000, `waited ${waited} ms`);
+  assert.ok(waited >= 2900 && waited < within(6000), `waited ${waited} ms`);
   assert.equal(fetched.at(-2)?.init.signal?.aborted, true, 'its request was told to stop');
   assert.deepEqual([...storage.keys()], [`plainnib-search-service:${base}`]);
 });

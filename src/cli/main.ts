@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// First, so that an older Node.js stops here with a plain message.
+import './node-version.ts';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';

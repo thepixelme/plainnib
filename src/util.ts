@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Folder of the CSS and browser script. Same depth from `src/` and `lib/`. */
@@ -82,4 +84,35 @@ export function isScriptUrl(url: string): boolean {
  */
 export function withoutControls(text: string): string {
   return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+}
+
+/** The names a package's licence file has: LICENSE or LICENCE, in any case, alone or with .md or .txt. */
+const LICENCE_FILE = /^licen[cs]e(?:\.(?:md|txt))?$/i;
+
+/** A package's licence, from the file beside its package.json. */
+export interface Licence {
+  /** The file's name, such as `LICENSE.txt`. */
+  file: string;
+  text: string;
+}
+
+/**
+ * A package's licence: the text of its licence file, in the package's folder, beside its
+ * package.json. Nothing when it has none, or an empty one, or only a link by that name, so a
+ * site never copies text from elsewhere on the computer.
+ */
+export async function readLicence(folder: string): Promise<Licence | undefined> {
+  const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+  const file = entries.filter((entry) => entry.isFile() && LICENCE_FILE.test(entry.name)).map((entry) => entry.name).sort()[0];
+  if (file === undefined) return undefined;
+  const text = await readFile(join(folder, file), 'utf8').then((read) => read.trim(), () => '');
+  return text ? { file, text } : undefined;
+}
+
+/**
+ * A comment for the top of a JavaScript or CSS file, holding this text, such as another project's
+ * licence. Each `*\/` in the text gets a space, `* /`, so the text can't end the comment early.
+ */
+export function licenceComment(text: string): string {
+  return `/*!\n${text.replaceAll('*/', '* /')}\n*/\n`;
 }

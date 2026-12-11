@@ -11,6 +11,7 @@ import { parseMdx } from '../src/markdown/mdx.ts';
 import type { EsNode, MdNode } from '../src/markdown/nodes.ts';
 import { MarkdownRenderer, type RenderedPage } from '../src/markdown/render.ts';
 import { readWhen } from '../src/markdown/show.ts';
+import { within } from './time.ts';
 
 /*
  * `{props.…}` and `<show when>`: what an .mdx page does with the values of the variant folders it
@@ -473,7 +474,7 @@ test('a when with deep brackets or many terms is read quickly', async () => {
     const page = await render(`<show when={${when}}>Shown.</show>\n`, props);
     const took = performance.now() - start;
     assert.equal(page.html, '<p>Shown.</p>');
-    assert.ok(took < 500, `a page with a when of ${when.length} characters took ${Math.round(took)} ms`);
+    assert.ok(took < within(500), `a page with a when of ${when.length} characters took ${Math.round(took)} ms`);
   }
   // The reader itself takes time in step with the condition's length. (The MDX parser before it
   // takes longer for long expressions, in any attribute.)
@@ -483,7 +484,7 @@ test('a when with deep brackets or many terms is read quickly', async () => {
     const start = performance.now();
     assert.equal(readWhen(expression, page.body, () => 'b'), true);
     const took = performance.now() - start;
-    assert.ok(took < 50, `reading a when of ${when.length} characters took ${Math.round(took)} ms`);
+    assert.ok(took < within(50), `reading a when of ${when.length} characters took ${Math.round(took)} ms`);
   }
 });
 

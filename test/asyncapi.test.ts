@@ -21,6 +21,7 @@ import { MarkdownRenderer } from '../src/markdown/render.ts';
 import { createDocsMcpHandler, type DocsMcpHandler } from '../src/mcp/http.ts';
 import { buildSource } from '../src/mcp/source.ts';
 import { DataFiles } from '../src/schema/files.ts';
+import { within } from './time.ts';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/asyncapi', import.meta.url));
 const CLI = fileURLToPath(new URL('../src/cli/main.ts', import.meta.url));
@@ -331,7 +332,7 @@ test('traits that meet schemas referring to themselves merge at once; a value th
   let heard = 0;
   let started = performance.now();
   const merged = applyTraits(at({ x: { a: { $ref: '#/schemas/Q' }, b: { $ref: '#/schemas/Q' } }, traits: [{}] }), [at({ x: { $ref: '#/schemas/B' } })], refs, () => heard++);
-  assert.ok(performance.now() - started < 1000, 'well under a second');
+  assert.ok(performance.now() - started < within(1000), 'well under a second');
   // The trait's `$ref` is followed for the object's own key, `x`; below that, the object's own `$ref`s win whole.
   assert.deepEqual(merged, { x: { a: { $ref: '#/schemas/Q' }, b: { $ref: '#/schemas/Q' } } });
   assert.equal(heard, 0);
@@ -358,7 +359,7 @@ test('traits that meet schemas referring to themselves merge at once; a value th
   const own = chain({ own: true });
   started = performance.now();
   const big = applyTraits(at({ x: own }), [at({ x: chain({ trait: true }) })], refs, () => heard++).x as Record<string, unknown>;
-  assert.ok(performance.now() - started < 1000, 'well under a second');
+  assert.ok(performance.now() - started < within(1000), 'well under a second');
   assert.equal(heard, 1, 'heard once');
   assert.equal(big.trait, true, 'merged at the top');
   assert.equal(big.b, own.b, 'kept whole past the budget');
@@ -402,7 +403,7 @@ test('a trait that meets schemas referring to themselves builds at once; one too
     { renderer },
   );
   // It builds in a few dozen milliseconds; the bound leaves room for a busy machine running the tests side by side.
-  assert.ok(performance.now() - started < 2000, 'at once');
+  assert.ok(performance.now() - started < within(2000), 'at once');
   assert.deepEqual(built.warnings, []);
   assert.match(text(built, 'events/op.md'), /From the trait\./);
 

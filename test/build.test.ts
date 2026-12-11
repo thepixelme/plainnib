@@ -3,8 +3,10 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import type MiniSearch from 'minisearch';
 import { buildSite, writeSite, type PagesFile, type SiteBuild } from '../src/build.ts';
-import { buildSearchFile, loadSearchFile, makeSnippet } from '../src/search/index.ts';
+import { buildSearchFile, loadSearchFile, makeSnippet, type SearchFile } from '../src/search/index.ts';
+import { browser } from './browser-search.ts';
 
 const SAMPLE = new URL('./fixtures/sample/', import.meta.url).pathname;
 let build: SiteBuild;
@@ -112,6 +114,24 @@ test('the search index finds sections and links straight to the heading', () => 
   assert.equal(first?.url, '/docs/guides/setup/#configure');
   assert.equal(search.search('deplay', 5)[0]?.path, 'guides/deploy', 'small typos still match');
   assert.equal(search.search('confi', 5)[0]?.path, 'guides/setup', 'prefixes match');
+});
+
+test("the site's MiniSearch starts with MiniSearch's licence, then is its file as it is, and searches", async () => {
+  const served = build.files.get('_plainnib/minisearch.js')?.data;
+  assert.ok(served instanceof Uint8Array);
+  const script = Buffer.from(served);
+  const licence = (await readFile(new URL('../../LICENSE.txt', import.meta.resolve('minisearch')), 'utf8')).trim();
+  const end = script.indexOf('\n*/\n') + 4;
+  const comment = script.subarray(0, end).toString();
+  assert.match(comment, /^\/\*!\nMiniSearch \d+\.\d+\.\d+, under this licence, from its file LICENSE\.txt:\n\n/);
+  assert.ok(comment.endsWith(`\n\n${licence}\n*/\n`), comment);
+  assert.ok(script.subarray(end).equals(await readFile(new URL(import.meta.resolve('minisearch')))), 'the rest is MiniSearch byte for byte');
+  // The browser imports it as app.js does, and searches the index with it.
+  const { default: Served } = (await import(`data:text/javascript;base64,${script.toString('base64')}`)) as { default: typeof MiniSearch };
+  const file = JSON.parse(text('_plainnib/search.json')) as SearchFile;
+  const search = browser();
+  const index = Served.loadJS(file.index, { ...file.options, tokenize: search.searchTerms, searchOptions: file.searchOptions });
+  assert.equal(search.searchHere(index, 'configure', '', 5)[0]?.url, '/docs/guides/setup/#configure');
 });
 
 test('snippets centre on the match', () => {

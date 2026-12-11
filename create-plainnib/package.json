@@ -1,0 +1,32 @@
+{
+  "name": "create-plainnib",
+  "version": "0.1.0",
+  "description": "Start a plainnib docs site with npm create plainnib.",
+  "keywords": [
+    "plainnib",
+    "documentation",
+    "docs",
+    "markdown",
+    "create"
+  ],
+  "homepage": "https://www.plainnib.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thepixelme/plainnib.git",
+    "directory": "create-plainnib"
+  },
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "create-plainnib": "index.js"
+  },
+  "files": [
+    "index.js"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "plainnib": "0.1.0"
+  }
+}

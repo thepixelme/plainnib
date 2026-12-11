@@ -163,6 +163,14 @@ test("Mermaid's browser build is copied once, without the ELK layout or source m
   t.diagnostic(`Mermaid's files: ${copied().length}, ${(bytes / 1e6).toFixed(2)} MB; the entry and its static imports: ${first.size} files, ${(firstBytes / 1e3).toFixed(0)} KB`);
 });
 
+test("a site with diagrams serves Mermaid's LICENSE and THIRD_PARTY_NOTICES as the package has them", async () => {
+  for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES']) {
+    const served = await readFile(sourceOf(`_plainnib/mermaid/${name}`), 'utf8');
+    assert.equal(served, await readFile(join(MODULES, 'mermaid', name), 'utf8'), name);
+  }
+  assert.match(await readFile(sourceOf('_plainnib/mermaid/LICENSE'), 'utf8'), /^The MIT License \(MIT\)\n\nCopyright \(c\) \d{4}/);
+});
+
 /** Each `import … from "./x.mjs"`, `export … from`, `import "./x.mjs"` and `import("./x.mjs")` in minified code, and whether it is dynamic. */
 function importsOf(code: string): [string, string | undefined, boolean][] {
   return [...code.matchAll(/\b(from|import)\s*(\()?\s*"(\.\.?\/[^"]+\.mjs)"/g)].map((match) => [match[0], match[3], match[2] === '(']);

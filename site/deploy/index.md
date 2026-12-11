@@ -8,14 +8,21 @@ description: Put the built site on any static host, and what AI agents get there
 ## On any static host
 
 1. Set `url` in `plainnib.json` to the address the site will have, such as `https://docs.example.com/`. If the site lives under a sub-path, such as `https://example.com/docs/`, include it, and plainnib makes every link work under it.
-2. Build the site:
+2. Install plainnib in the project, if it isn't there yet, and commit `package.json` and the lock file:
+
+   ```bash
+   npm install -D plainnib
+   ```
+
+   The lock file keeps plainnib's version, so a host that builds the site uses that version rather than the newest one that day.
+3. Build the site:
 
    ```bash
    npx plainnib build docs --strict
    ```
 
    `--strict` stops on a broken link instead of publishing it.
-3. Upload the `dist` folder, or point the host at it. Hosts that build the site for you ask for a build command and an output folder: use the command above, and `dist`.
+4. Upload the `dist` folder, or point the host at it. Hosts that build the site for you ask for a build command and an output folder: use the command above, and `dist`.
 
 To look at the built site before uploading it, run `npx plainnib serve`. It serves `dist` the way a static host would, at http://localhost:4180.
 
