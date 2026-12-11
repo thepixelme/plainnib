@@ -21,6 +21,7 @@ import { MAX_MADE_DEPTH, MAX_MADE_FIELDS, MAX_MADE_VALUES } from '../src/limits.
 import { MarkdownRenderer } from '../src/markdown/render.ts';
 import { createDocsMcpHandler, type DocsMcpHandler } from '../src/mcp/http.ts';
 import { buildSource } from '../src/mcp/source.ts';
+import { within } from './time.ts';
 
 type Built = { url: string; display: string; init: RequestInit & { method: string; headers: Headers } };
 type Problem = { problem: string; useCurl?: boolean };
@@ -357,7 +358,7 @@ test('a made example stays short however large the types are: it selects at most
   const site = await buildSite(dir, { renderer });
   const took = performance.now() - started;
   assert.deepEqual(site.warnings, []);
-  assert.ok(took < 3000, `built in ${Math.round(took)} ms`);
+  assert.ok(took < within(3000), `built in ${Math.round(took)} ms`);
   const bytes = [...site.files].filter(([path]) => /^(wide|chain)\//.test(path)).reduce((sum, [, file]) => sum + file.data.length, 0);
   assert.ok(bytes < 400_000, `the pages hold ${bytes} bytes`);
 

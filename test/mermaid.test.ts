@@ -7,6 +7,7 @@ import { buildSite } from '../src/build.ts';
 import { loadConfig } from '../src/config.ts';
 import { findExtra, MERMAID } from '../src/extras.ts';
 import { elkRequest, loadMermaid } from '../src/markdown/mermaid.ts';
+import { within } from './time.ts';
 
 /*
  * Diagrams without Mermaid: the setting, finding the package and the messages when it can't be
@@ -411,7 +412,7 @@ test('a diagram is read for the ELK layout in time that grows with its size, not
     const started = performance.now();
     elkRequest(code);
     const ms = performance.now() - started;
-    assert.ok(ms < 200, `${label} took ${Math.round(ms)} ms`);
+    assert.ok(ms < within(200), `${label} took ${Math.round(ms)} ms`);
   }
   // Settings that close after many that don't are still read, and so are settings side by side.
   assert.equal(elkRequest(`${'%%{ '.repeat(1000)}init: {"layout": "elk"}}%%\nflowchart LR`), 'layout: elk');

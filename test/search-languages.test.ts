@@ -20,6 +20,7 @@ import { startDev } from '../src/server/dev.ts';
 import { startServe } from '../src/server/serve.ts';
 import { folderFiles, listen, serveStatic } from '../src/server/static.ts';
 import { APP_JS, bare, browser, browserIndex, constantText, functionText, SHARED_CONSTANTS, SHARED_FUNCTIONS, type Shown } from './browser-search.ts';
+import { within } from './time.ts';
 
 /** The only port these tests start servers on; `listen` moves up from it if it is taken. */
 const PORT = 4181;
@@ -534,7 +535,7 @@ test('a 1,000-page site in Japanese answers each search in under 100 ms, a 20-pa
         took = Math.min(took, performance.now() - start);
       }
       slowest = Math.max(slowest, took);
-      assert.ok(took < 100, `${label}: ${new URLSearchParams(query).get('q')} took ${Math.round(took)} ms`);
+      assert.ok(took < within(100), `${label}: ${new URLSearchParams(query).get('q')} took ${Math.round(took)} ms`);
       if (query === asked(phrase) || query === asked('目印517')) assert.equal(hits[0]?.url.replace(/#.*$/, ''), '/ja/area-5/page-17/', 'the right page comes first');
     }
     t.diagnostic(`${label}: slowest of ${queries.length} searches took ${slowest.toFixed(1)} ms`);

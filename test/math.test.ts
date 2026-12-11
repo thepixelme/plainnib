@@ -13,6 +13,7 @@ import { atLeast, findExtra, importExtra, TEMML } from '../src/extras.ts';
 import { MATH_MEMORY_MB, MAX_MATH_HTML, MAX_MATH_TEX, MAX_PAGE_MATH_HTML } from '../src/limits.ts';
 import { mathSyntax } from '../src/markdown/math-syntax.ts';
 import { walk, type MdNode } from '../src/markdown/nodes.ts';
+import { within } from './time.ts';
 
 /*
  * Math without Temml: the setting, finding the package and the messages when it can't be used,
@@ -545,7 +546,7 @@ test('many unclosed dollar signs and long runs of them take no time to read', (t
         ms = Math.min(ms, performance.now() - started);
       }
       t.diagnostic(`${name} (${kind}, ${Math.round(text.length / 1000)} KB): ${Math.round(ms)} ms`);
-      assert.ok(ms < 1000, `${name} in an ${kind} page took ${Math.round(ms)} ms`);
+      assert.ok(ms < within(1000), `${name} in an ${kind} page took ${Math.round(ms)} ms`);
     }
   }
 });

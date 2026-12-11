@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { buildSite, type SiteBuild } from '../src/build.ts';
 import { MarkdownRenderer, type RenderedPage } from '../src/markdown/render.ts';
+import { within } from './time.ts';
 
 const FRONT = '---\ntitle: Page\n---\n\n'; // the body starts on line 5
 
@@ -320,7 +321,7 @@ test('a long first heading is read for the title without slowing the build', asy
     const started = performance.now();
     const page = parsePage('intro.md', `${heading}\n\nText.\n`);
     const ms = performance.now() - started;
-    assert.ok(ms < 100, `${JSON.stringify(heading.slice(0, 20))}… took ${Math.round(ms)} ms`);
+    assert.ok(ms < within(100), `${JSON.stringify(heading.slice(0, 20))}… took ${Math.round(ms)} ms`);
     assert.equal(page?.body, '\nText.\n');
   }
 });

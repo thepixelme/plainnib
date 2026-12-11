@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: test-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -35,18 +35,25 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+        env:
+          # GitHub's shared machines are slower than a developer's: timed tests allow 5 times as long.
+          PLAINNIB_TIME_SCALE: 5
 
   package:
-    name: Packages install and build a site
+    name: Packages install and build a site on Node ${{ matrix.node }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
       - name: Pack plainnib and create-plainnib

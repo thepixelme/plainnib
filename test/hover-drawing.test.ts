@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { buildSite, type SiteBuild } from '../src/build.ts';
 import { CodeHighlighter } from '../src/markdown/highlight.ts';
 import type { CodeBlock, HoverFacts } from '../src/markdown/nodes.ts';
+import { within } from './time.ts';
 
 /*
  * Drawing hover info (src/markdown/highlight.ts): names, errors and `^?` boxes put into the
@@ -243,7 +244,7 @@ test('a line of many names draws in about the time it takes without hover info',
   const ms = performance.now() - started;
   assert.equal(html.match(/class="twoslash-name"/g)?.length, 40_000);
   // Each name adds its popup, so it takes a few times as long: when each token looked through every name, a hundred times.
-  assert.ok(ms < alone * 8 + 500, `${Math.round(ms)} ms with hover info, ${Math.round(alone)} ms without`);
+  assert.ok(ms < alone * 8 + within(500), `${Math.round(ms)} ms with hover info, ${Math.round(alone)} ms without`);
 });
 
 test("a name's pieces, cut by a marked word or an error, are one name, and errors that overlap are underlined as one", async () => {

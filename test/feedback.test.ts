@@ -9,6 +9,7 @@ import { buildSite, type SiteBuild } from '../src/build.ts';
 import { loadConfig } from '../src/config.ts';
 import { BUILT_IN_FRONTMATTER } from '../src/content/frontmatter.ts';
 import { FEEDBACK_COMMENT_MAX, FEEDBACK_ISSUE_COMMENT_MAX } from '../src/theme/page.ts';
+import { within } from './time.ts';
 
 /** The only port these tests start a server on; it moves up from here if another test has it. */
 const PORT = 4181;
@@ -317,7 +318,7 @@ test('the browser posts the answer as JSON, without cookies, to a receiver that 
     assert.equal(await postFeedback(fetch, `http://127.0.0.1:${port}/broken`, yes), false);
     const started = Date.now();
     assert.equal(await postFeedback(fetch, `http://127.0.0.1:${port}/slow`, yes, 200), false);
-    assert.ok(Date.now() - started < 5000, 'it stops waiting');
+    assert.ok(Date.now() - started < within(5000), 'it stops waiting');
     assert.equal(received.length, 4);
   } finally {
     server.closeAllConnections();

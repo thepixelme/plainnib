@@ -8,6 +8,7 @@ import { buildSchema, introspectionFromSchema, parse, validate } from 'graphql';
 import { buildSite, type SiteBuild } from '../../src/build.ts';
 import { makeVersion } from '../../src/content/make-version.ts';
 import { MarkdownRenderer } from '../../src/markdown/render.ts';
+import { within } from '../time.ts';
 
 /*
  * GraphQL pages read with the graphql package: schemas and examples written in GraphQL's own
@@ -138,7 +139,7 @@ test('a large schema in GraphQL\'s own language builds quickly, and its made exa
   const made = await buildSite(dir, { renderer });
   const took = performance.now() - started;
   assert.deepEqual(made.warnings, []);
-  assert.ok(took < 3000, `built in ${Math.round(took)} ms`);
+  assert.ok(took < within(3000), `built in ${Math.round(took)} ms`);
   const schema = buildSchema(sdl);
   for (const path of ['gql/queries/wide.md', 'gql/queries/chain.md']) {
     const request = /\*\*Request\*\*\n\n```graphql\n([^]*?)\n```/.exec(text(made, path))?.[1] ?? '';

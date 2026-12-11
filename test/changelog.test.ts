@@ -9,6 +9,7 @@ import { MOST_RELEASES, saveReleases, type GitHubRelease } from '../src/cli/rele
 import { feedHtml } from '../src/feed/rss.ts';
 import { changelogEntries, readEntryHeading } from '../src/markdown/changelog.ts';
 import { MarkdownRenderer, type RenderedPage } from '../src/markdown/render.ts';
+import { within } from './time.ts';
 
 const FIXTURE = new URL('./fixtures/changelog/', import.meta.url).pathname;
 const CLI = new URL('../src/cli/main.ts', import.meta.url).pathname;
@@ -389,7 +390,7 @@ test('the feed reads hostile HTML of a few hundred KB in well under a second', (
     const started = performance.now();
     run();
     const ms = performance.now() - started;
-    assert.ok(ms < 250, `${label} took ${Math.round(ms)} ms`);
+    assert.ok(ms < within(250), `${label} took ${Math.round(ms)} ms`);
   }
 });
 

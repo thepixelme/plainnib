@@ -12,6 +12,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSite, buildSiteTo, writeSite, type OutputFile } from '../src/build.ts';
 import { SiteWriter } from '../src/build/writer.ts';
+import { within } from './time.ts';
 
 const CLI = new URL('../src/cli/main.ts', import.meta.url).pathname;
 const GRAPH = fileURLToPath(new URL('./fixtures/graph', import.meta.url));
@@ -188,7 +189,7 @@ test('a build stopped by Ctrl+C leaves nothing behind', { skip: process.platform
   // Once the pages are being written beside the output folder, the build is stopped.
   const started = Date.now();
   while (!(await readdir(parent)).some((name) => name.startsWith('.out-') && existsSync(join(parent, name, 'guides')))) {
-    assert.ok(Date.now() - started < 30_000, 'the build started writing');
+    assert.ok(Date.now() - started < within(30_000), 'the build started writing');
     await new Promise((done) => setTimeout(done, 5));
   }
   child.kill('SIGINT');

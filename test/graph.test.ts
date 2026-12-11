@@ -10,6 +10,7 @@ import { buildSite, type SiteBuild } from '../src/build.ts';
 import { layoutGraph } from '../src/graph/layout.ts';
 import { graphHtml, graphOf, type GraphPage } from '../src/graph/view.ts';
 import { MarkdownRenderer } from '../src/markdown/render.ts';
+import { within } from './time.ts';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/graph', import.meta.url));
 const CONFIG = '{ "title": "T", "url": "https://example.com/" }';
@@ -224,7 +225,7 @@ test('a graph of 1,000 pages is laid out and drawn in under a second', (t) => {
   const svg = graphHtml(graph, { here: 's0/p0' });
   const took = performance.now() - start;
   t.diagnostic(`1,000 pages and ${graph.lines.length} lines laid out in ${Math.round(laid)} ms, and drawn in ${Math.round(took - laid)} ms more`);
-  assert.ok(took < 1000, `took ${Math.round(took)} ms`);
+  assert.ok(took < within(1000), `took ${Math.round(took)} ms`);
   assert.equal(dotsOf(svg).length, 1000);
   // Past 300 pages, only the 300 most linked are labelled.
   assert.equal(graph.labelled.filter(Boolean).length, 300);

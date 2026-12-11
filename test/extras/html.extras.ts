@@ -10,6 +10,7 @@ import { MAX_HTML_FILE_BYTES, MAX_HTML_NODES } from '../../src/html/pages.ts';
 import { MarkdownRenderer } from '../../src/markdown/render.ts';
 import { createDocsMcpHandler, type DocsMcpHandler } from '../../src/mcp/http.ts';
 import { buildSource } from '../../src/mcp/source.ts';
+import { within } from '../time.ts';
 
 /*
  * HTML pages read with the parse5 package. The site is in test/extras/sites/html, so plainnib finds
@@ -419,7 +420,7 @@ test('a file too large, too deep, too wide or in an unknown character set gets a
   });
   const started = performance.now();
   const made = await buildSite(dir, { renderer });
-  assert.ok(performance.now() - started < 20_000, 'the build stays quick');
+  assert.ok(performance.now() - started < within(20_000), 'the build stays quick');
   const deeply = (file: string, line: number) =>
     `${file}:${line}: elements are nested too deeply here: more than 256 elements, 64 lists, quotes and tables, or 16 bold, italic and other inline elements inside each other. What is deeper is shown as plain text.`;
   assert.deepEqual(made.warnings.sort(), [
@@ -498,7 +499,7 @@ test('a long, flat file near the 10 MB limit is read in a few seconds, or left o
     const started = performance.now();
     const made = await buildSite(dir, { renderer });
     const took = performance.now() - started;
-    assert.ok(took < 10_000, `${shape.file} is read in ${Math.round(took)} ms`);
+    assert.ok(took < within(10_000), `${shape.file} is read in ${Math.round(took)} ms`);
     assert.deepEqual(made.warnings, shape.warnings);
     assert.equal(made.files.has(shape.file.replace(/\.html$/, '/index.html')), shape.warnings.length === 0);
     await rm(dir, { recursive: true, force: true });
