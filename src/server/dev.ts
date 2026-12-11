@@ -114,7 +114,7 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
       });
     }, 80);
   };
-  const watchers: FSWatcher[] = [watch(root, { recursive: true }, onChange), watch(ASSETS_DIR, onChange)];
+  const watchers: FSWatcher[] = [watch(root, { recursive: true }, onChange), watch(ASSETS_DIR, { recursive: true }, onChange)];
 
   const host = options.host === '127.0.0.1' || options.host === '::1' ? 'localhost' : options.host;
   return {

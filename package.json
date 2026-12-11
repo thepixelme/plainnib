@@ -36,6 +36,7 @@
     "assets/math.css",
     "assets/mermaid.js",
     "assets/mermaid.css",
+    "assets/frames/*.css",
     "starter",
     "README.md",
     "LICENSE"
