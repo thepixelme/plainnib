@@ -18,6 +18,7 @@ import { changelogEntries } from './markdown/changelog.ts';
 import { resolveLink, type LinkTargets } from './markdown/links.ts';
 import { drawTitles, loadMath, MATH_CSS } from './markdown/math.ts';
 import { loadMermaid } from './markdown/mermaid.ts';
+import { loadOwnComponents } from './markdown/own-components.ts';
 import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown/render.ts';
 import { TypeScriptService } from './markdown/typescript.ts';
 import { addApiPages, OpenApiFiles } from './openapi/site.ts';
@@ -226,6 +227,9 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
     });
   const siteStyles = siteFile('styles');
   const siteScripts = siteFile('scripts');
+  // The site's own components, from `_components/`, and the stylesheets and scripts of those a page uses, which come first, so the site's own can change them.
+  const components = await loadOwnComponents(root, { languages, assets: content.assets, files: dataFiles, math: math !== undefined, warn: (message) => warnings.push(message) });
+  const withOwn = (own: string[], site: string[]) => (own.length === 0 ? site : [...new Set([...own.map((file) => assetPaths.get(file) ?? file), ...site])]);
   const targets: LinkTargets = {
     byFile,
     byPath: new Map(content.pages.map((page) => [page.path, page])),
@@ -402,7 +406,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       const fromPage: string[] = [];
       // A copy's content is its original's, so the words plainnib adds to it, such as a callout's label, are too.
       const contentLanguage = copy && languages ? languages.default : page.language;
-      const renderOptions = { codeCopy: config.codeCopy, files: dataFiles, apis, language: contentLanguage, text: textIn(contentLanguage), math, mermaid: config.mermaid, typescript, typeFiles };
+      const renderOptions = { codeCopy: config.codeCopy, files: dataFiles, apis, language: contentLanguage, text: textIn(contentLanguage), math, mermaid: config.mermaid, typescript, typeFiles, components };
       const rendered = await renderer
         .render(page, pageTargets, (message) => fromPage.push(message), renderOptions)
         .catch((error: unknown) => {
@@ -460,8 +464,8 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
         dev: options.dev,
         text: textIn(page.language),
         languages: languageVersions(page),
-        styles: siteStyles,
-        scripts: siteScripts,
+        styles: withOwn(rendered.styles, siteStyles),
+        scripts: withOwn(rendered.scripts, siteScripts),
       });
       generated(htmlPath(page), { data: html });
       hasMath ||= rendered.math;

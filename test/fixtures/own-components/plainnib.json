@@ -1,0 +1,11 @@
+{
+  "title": "Own components",
+  "url": "https://example.com/",
+  "styles": ["theme/site.css"],
+  "scripts": ["theme/site.js"],
+  "i18n": {
+    "defaultLanguage": "en",
+    "languages": ["en", "vi"],
+    "text": "i18n/text.json"
+  }
+}

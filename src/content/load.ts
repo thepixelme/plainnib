@@ -4,6 +4,7 @@ import { isMap, isScalar, isSeq, parse as parseYaml, parseDocument, type Node } 
 import { CONFIG_FILE, isPictureForm, readLinks, type NavLink } from '../config.ts';
 import type { ExpandContext } from '../markdown/expand.ts';
 import type { MdNode } from '../markdown/nodes.ts';
+import type { ComponentValues } from '../markdown/own-components.ts';
 import { missingValue, PROP_IN_TEXT } from '../markdown/show.ts';
 import { humanize } from '../util.ts';
 import { checkFrontmatter, type FrontmatterSchema } from './frontmatter.ts';
@@ -83,6 +84,12 @@ export interface Page {
   variant?: { file: string; index: number };
   /** `staticParams` from the frontmatter of a page in `[name]` folders: the values to make it for. Unset on the pages made. */
   staticParams?: Record<string, string>[];
+  /**
+   * Set on the page made for reading one of the site's own components, or a file it includes:
+   * the values its tag gives, which `{props.name}` reads, and where it is used, which messages name
+   * after the component's own file and line (see `src/markdown/own-components.ts`).
+   */
+  component?: ComponentValues;
 }
 
 /** What a page made in memory shows, and what it is made from. */
@@ -508,8 +515,11 @@ export const DEFAULT_LANGUAGE = 'en';
 /** One part of a page's address, as `slug` sets it: letters of any language, digits, `-`, `_` and `.`. */
 const SLUG = /^[\p{L}\p{M}\p{Nd}_.-]+$/u;
 
-/** Splits frontmatter from Markdown and works out the page's URL path and title. Returns nothing for drafts. */
-export function parsePage(file: string, source: string, options: PageOptions = {}): Page | undefined {
+/**
+ * A file's frontmatter, read as YAML (`{}` when there is none), and the text after it. Stops the
+ * build when it isn't YAML, or isn't a set of "key: value" lines.
+ */
+export function readFrontmatter(file: string, source: string): { data: Record<string, unknown>; text: string } {
   let text = source.replace(/^﻿/, '');
   let data: Record<string, unknown> = {};
   const fm = FRONTMATTER.exec(text);
@@ -528,6 +538,14 @@ export function parsePage(file: string, source: string, options: PageOptions = {
     }
     text = text.slice(fm[0].length);
   }
+  return { data, text };
+}
+
+/** Splits frontmatter from Markdown and works out the page's URL path and title. Returns nothing for drafts. */
+export function parsePage(file: string, source: string, options: PageOptions = {}): Page | undefined {
+  const read = readFrontmatter(file, source);
+  const data = read.data;
+  let text = read.text;
   if (data.draft === true) return undefined;
   for (const key of ['title', 'description', 'icon', 'image'] as const) {
     if (data[key] !== undefined && typeof data[key] !== 'string') {
@@ -706,7 +724,7 @@ function withoutMarks(title: string): string {
  * deeper than what is written, the line of the deepest part that is. The frontmatter is read
  * again, keeping positions, only when a line is asked for.
  */
-function frontmatterLines(source: string): (path: (string | number)[]) => number | undefined {
+export function frontmatterLines(source: string): (path: (string | number)[]) => number | undefined {
   let yaml: { text: string; document: ReturnType<typeof parseDocument> } | null | undefined;
   return (path) => {
     if (yaml === undefined) {

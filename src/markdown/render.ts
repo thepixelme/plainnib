@@ -23,6 +23,7 @@ import { mathAsText, mathSyntax, mathToMarkdown } from './math-syntax.ts';
 import { diagramHtml, findDiagrams } from './mermaid.ts';
 import { componentsToHtml, componentsToMarkdown, markAlerts, parseMdx } from './mdx.ts';
 import { mdText, walk, type HastNode, type MdNode, type TocHeading } from './nodes.ts';
+import type { OwnComponents } from './own-components.ts';
 import { javascriptTabs } from './ts2js.ts';
 import type { TypeScriptService } from './typescript.ts';
 
@@ -58,6 +59,12 @@ export interface RenderedPage {
   javascriptTabs: boolean;
   /** The page has hover info, from `twoslash` code blocks, whose boxes have words of their own for screen readers. */
   hoverInfo: boolean;
+  /**
+   * The stylesheets and scripts of the site's own components the page uses, as files of the
+   * content folder, in the order the page first uses them. Other pages don't load them.
+   */
+  styles: string[];
+  scripts: string[];
 }
 
 /** Where a link is written: `file:line`, counted from the top of the file. */
@@ -102,6 +109,8 @@ export interface RenderOptions {
    * `typeSources` setting's folders. Without it, a page's tables read only from the content folder.
    */
   typeFiles?: TypeFiles;
+  /** The site's own components, from `_components/`. A page uses those in `language`, or else the default language's. */
+  components?: OwnComponents;
 }
 
 /** How the Markdown copies are written out. Math is written as it was, between its dollar signs. */
@@ -172,7 +181,8 @@ export class MarkdownRenderer {
     // Components, code blocks and heading marks are read, and included files put in their places.
     // From here on, each node knows the file it is written in: the page, or a file it includes.
     const idsByHand = new Map<string, string>();
-    const sources = new PageSources({ page, targets, warn, noteLink, files: options.files, apis: options.apis, ids: idsByHand, math });
+    const components = options.components?.in(options.language);
+    const sources = new PageSources({ page, targets, warn, noteLink, files: options.files, apis: options.apis, ids: idsByHand, math, components });
     sources.prepare(tree);
     // `ts2js` code blocks become TypeScript and JavaScript tabs, in their places, before anything reads the tree.
     const tabbed = await javascriptTabs(tree, { typescript: options.typescript, warn, strings });
@@ -307,7 +317,10 @@ export class MarkdownRenderer {
     const html = this.#html.stringify(hast as never);
     const pageIds = new Set([...html.matchAll(/\sid="([^"]*)"/g)].map((match) => decodeEntities(match[1] ?? '')));
     const mermaid = (diagrams?.size ?? 0) > 0;
-    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt, math: hasMath, mermaid, javascriptTabs: tabbed > 0, hoverInfo: hovered > 0 };
+    const used = [...sources.used];
+    const styles = [...new Set(used.flatMap((component) => component.styles))];
+    const scripts = [...new Set(used.flatMap((component) => component.scripts))];
+    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt, math: hasMath, mermaid, javascriptTabs: tabbed > 0, hoverInfo: hovered > 0, styles, scripts };
   }
 
   /**
