@@ -1,7 +1,6 @@
-import { copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { availableParallelism } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SiteWriter } from './build/writer.ts';
 import { CONFIG_FILE, loadConfig, siteUrls, type NavLink, type SiteConfig, type SiteUrls } from './config.ts';
 import { readFrontmatterSchema } from './content/frontmatter.ts';
 import { addUntranslatedPages, Languages } from './content/i18n.ts';
@@ -38,6 +37,15 @@ export interface OutputFile {
   source?: string;
   /** Makes the contents when the site is written, such as a preview picture, so a build doesn't hold them all. */
   make?: () => Promise<Uint8Array>;
+}
+
+/**
+ * Where a build puts each file as soon as it is made: `buildSite` keeps them in memory, and
+ * `plainnib build` writes them to disk (see src/build/writer.ts), so it needn't hold the whole site.
+ */
+export interface OutputSink {
+  /** Takes one file, keyed by its path relative to the site root. A file given again at the same path replaces the earlier one. */
+  add(path: string, file: OutputFile): void;
 }
 
 /** One entry of `/_plainnib/pages.json`. */
@@ -137,6 +145,17 @@ const MINISEARCH_FILE = fileURLToPath(import.meta.resolve('minisearch'));
 
 /** Builds a content folder into the files of a static site, in memory. */
 export async function buildSite(folder: string, options: BuildOptions = {}): Promise<SiteBuild> {
+  const files = new Map<string, OutputFile>();
+  const { root, config, urls, pages, warnings, notes, externalLinks } = await buildSiteTo(folder, { add: (path, file) => void files.set(path, file) }, options);
+  return { root, config, urls, files, pages, warnings, notes, externalLinks };
+}
+
+/**
+ * Builds a content folder into the files of a static site, giving each file to `sink` as soon as
+ * it is made, so a page is never held longer than it takes to make it. Pages with a graph are the
+ * exception: they are finished once every page's links are known.
+ */
+export async function buildSiteTo(folder: string, sink: OutputSink, options: BuildOptions = {}): Promise<Omit<SiteBuild, 'files'>> {
   const root = resolve(folder);
   const config = await loadConfig(root);
   const urls = siteUrls(config);
@@ -358,13 +377,22 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       : undefined;
   const editLink = await editLinks(root, config.github, (message) => warnings.push(message));
 
-  const files = new Map<string, OutputFile>();
-  for (const asset of content.assets) files.set(assetPaths.get(asset) ?? asset, { source: join(root, ...asset.split('/')) });
+  /** The path of every file given to the sink, for the check of links to site paths at the end. */
+  const made = new Set<string>();
+  /** The paths whose file, for now, is copied as it is, such as the content folder's own. */
+  const copied = new Set<string>();
+  const output = (path: string, file: OutputFile) => {
+    made.add(path);
+    if (file.source) copied.add(path);
+    else copied.delete(path);
+    sink.add(path, file);
+  };
+  for (const asset of content.assets) output(assetPaths.get(asset) ?? asset, { source: join(root, ...asset.split('/')) });
   const generated = (path: string, file: OutputFile) => {
-    if (files.has(path) && files.get(path)?.source) {
+    if (copied.has(path)) {
       warnings.push(`${path} in the content folder is replaced by a file plainnib makes.`);
     }
-    files.set(path, file);
+    output(path, file);
   };
 
   const renderer = options.renderer ?? new MarkdownRenderer();
@@ -701,7 +729,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       // Check it as written.
     }
     path = path.replace(/^\/+|\/+$/g, '');
-    if (!files.has(path) && !files.has(path ? `${path}/index.html` : 'index.html')) {
+    if (!made.has(path) && !made.has(path ? `${path}/index.html` : 'index.html')) {
       warnings.push(`${link.where} links to ${link.url}, but there is no such page or file.`);
     }
   }
@@ -711,7 +739,7 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       'plainnib.json has no "url", so llms.txt, llms-full.txt and the Markdown copies use paths instead of full URLs.',
     );
   }
-  return { root, config, urls, files, pages, warnings, notes, externalLinks };
+  return { root, config, urls, pages, warnings, notes, externalLinks };
 }
 
 const isWeb = (url: string) => /^https?:\/\//i.test(url);
@@ -737,61 +765,16 @@ function htmlPath(page: Page): string {
 
 /**
  * Writes a build to a folder, replacing what was there. To avoid deleting the wrong thing,
- * it only replaces a folder that is empty or holds an earlier plainnib build.
+ * it only replaces a folder that is empty or holds an earlier plainnib build. The files are
+ * written beside it first, so a write that fails leaves the folder as it was.
  */
 export async function writeSite(build: SiteBuild, outDir: string): Promise<void> {
-  const out = resolve(outDir);
-  const inside = (parent: string, child: string) => {
-    const rel = relative(parent, child);
-    return rel === '' || (!rel.startsWith('..') && !rel.startsWith(sep) && rel !== '..');
-  };
-  if (inside(out, build.root)) {
-    throw new Error(`The output folder ${outDir} holds the content folder. Pick another output folder.`);
+  const writer = await SiteWriter.open(outDir, build.root);
+  try {
+    for (const [path, file] of build.files) writer.add(path, file);
+    await writer.commit();
+  } catch (error) {
+    await writer.discard();
+    throw error;
   }
-  // Every file goes inside the output folder, checked before anything there is touched.
-  const targets = new Map<string, string>();
-  for (const path of build.files.keys()) {
-    const target = join(out, ...path.split('/'));
-    const rel = relative(out, target);
-    if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-      throw new Error(`The build would write "${path}" outside the output folder ${outDir}, so nothing was written.`);
-    }
-    targets.set(path, target);
-  }
-  const entries = await readdir(out).catch(() => undefined);
-  if (entries && entries.length > 0) {
-    const previous = await stat(join(out, '_plainnib', 'pages.json')).catch(() => undefined);
-    if (!previous) {
-      throw new Error(
-        `${outDir} already has files that plainnib didn't make. Empty it or pick another output folder.`,
-      );
-    }
-    await rm(out, { recursive: true, force: true });
-  }
-  await mkdir(out, { recursive: true });
-  const made = new Set<string>();
-  const later: [string, () => Promise<Uint8Array>][] = [];
-  for (const [path, file] of build.files) {
-    const target = targets.get(path) as string;
-    const dir = dirname(target);
-    if (!made.has(dir)) {
-      await mkdir(dir, { recursive: true });
-      made.add(dir);
-    }
-    if (file.make) later.push([target, file.make]);
-    else if (file.source) await copyFile(file.source, target);
-    else await writeFile(target, file.data ?? '');
-  }
-  // Files made as they are written, such as preview pictures, a few at a time: each is written as soon as it is made.
-  let next = 0;
-  const worker = async () => {
-    while (next < later.length) {
-      const [target, make] = later[next++] as [string, () => Promise<Uint8Array>];
-      await writeFile(target, await make());
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(later.length, MAKE_AT_ONCE) }, worker));
 }
-
-/** How many files `writeSite` makes at once. Takumi draws on Node's thread pool, of four threads unless set otherwise. */
-const MAKE_AT_ONCE = Math.max(2, Math.min(8, availableParallelism()));
