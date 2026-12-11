@@ -12,11 +12,14 @@ const BANNER_KEY = 'plainnib-banner';
 const TABS_KEY = 'plainnib-tabs:';
 const STARS_KEY = 'plainnib-stars:';
 const SEARCH_SERVER_KEY = 'plainnib-search-server:';
+const SEARCH_SERVICE_KEY = 'plainnib-search-service:';
+/** The search services a site can use, each through its script in `_plainnib/search/`. */
+const SERVICES = ['algolia', 'meilisearch', 'typesense'];
 /** How many results search shows; it is also the search endpoint's default `limit`. */
 const SHOWN = 10;
 /** The longest query the search endpoint takes, in characters. */
 const MAX_QUERY = 200;
-/** How long to wait for the search endpoint before searching the downloaded index instead. */
+/** How long to wait for a search service or the search endpoint before searching without it. */
 const ASK_TIMEOUT = 3000;
 const DAY = 24 * 60 * 60 * 1000;
 /** The longest comment posted to the feedback address, as the comment box allows in src/theme/page.ts. */
@@ -360,8 +363,15 @@ function setupToc() {
  * A result from the downloaded index, and the index itself.
  * @typedef {{ title: string, heading: string, url: string, section?: string, text: string, terms: string[] }} Result
  * @typedef {{ search(query: string | object, options?: object): Result[] }} Index
- * A result as search shows it, from the index or the search endpoint.
+ * A result as search shows it, from the index, a search service or the search endpoint.
  * @typedef {{ title: string, heading: string, url: string, snippet: string, terms: string[] }} Hit
+ * A search service's settings, as `<html data-search-service>` holds them, and its script.
+ * @typedef {{ name: string } & Record<string, unknown>} Service
+ * @typedef {{ lang: string, version: string, section: string, limit: number, signal: AbortSignal }} ServiceOptions
+ * @typedef {{ search(service: Service, query: string, options: ServiceOptions): Promise<unknown> }} ServiceScript
+ * Where search asks for results before searching the index: a search service, or the search
+ * endpoint. `on` until it fails; `off` is the name under which the visit remembers that it did.
+ * @typedef {{ on: boolean, off: string, ask(query: string, signal: AbortSignal): Promise<unknown> }} Source
  */
 
 /** "Copy Markdown" copies the page's Markdown copy. It is hidden until this script shows it. */
@@ -505,20 +515,55 @@ function setupSearch() {
   const pageVersion = root.dataset.version ?? '';
   const version = searchVersion(pageVersion, language ? path.slice(language.length + 1) : path);
 
-  // With `"search": {"server": true}`, each search asks the site's search endpoint, so the index
-  // isn't downloaded. If the endpoint fails once, the rest of the visit searches the index instead,
-  // in that language.
-  const serverOff = SEARCH_SERVER_KEY + base + (language && `:${language}`);
-  let asking = root.hasAttribute('data-search-server');
-  try {
-    if (sessionStorage.getItem(serverOff)) asking = false;
-  } catch {
-    // Storage can be blocked; then each page tries the endpoint again.
-  }
-  const stopAsking = () => {
-    asking = false;
+  // With a search service, `<html data-search-service>` holds its settings, and each search asks the
+  // service through its script, `_plainnib/search/<name>.js`, loaded the first time it is needed,
+  // for results in the page's language and version, and in its tab when the search is. With
+  // `"search": {"server": true}`, each search asks the site's search endpoint instead, and with an
+  // address there, that address, in the same way. Either way the index isn't downloaded. If one
+  // fails once, or doesn't answer within 3 seconds, the rest of the visit, in that language, searches
+  // as if the site didn't have it: past a service, the endpoint if there is one, and then the index.
+  const service = searchService(root.dataset.searchService);
+  const server = root.getAttribute('data-search-server');
+  const endpoint = server === null ? undefined : searchEndpoint(server);
+  const visit = base + (language && `:${language}`);
+  /** The service's script, loaded the first time it is needed. @type {Promise<ServiceScript> | undefined} */
+  let serviceScript;
+  const loadService = () => (serviceScript ??= import(`${base}_plainnib/search/${service?.name}.js`));
+  /** @type {Source | undefined} */
+  const fromService = service && {
+    on: true,
+    off: SEARCH_SERVICE_KEY + visit,
+    ask: async (query, signal) =>
+      (await loadService()).search(service, query, { lang: root.lang, version: pageVersion, section, limit: SHOWN, signal }),
+  };
+  /** @type {Source | undefined} */
+  const fromEndpoint = endpoint && {
+    on: true,
+    off: SEARCH_SERVER_KEY + visit,
+    ask: async (query, signal) => {
+      // An address keeps any query of its own, and gets the endpoint's.
+      const url = new URL(endpoint);
+      for (const [name, value] of Object.entries({ q: query, limit: String(SHOWN), lang: language, version: pageVersion, section })) {
+        if (value) url.searchParams.set(name, value);
+      }
+      const response = await fetch(url, { signal, headers: { accept: 'application/json' } });
+      if (response.status !== 200) throw new Error(`search: ${response.status}`);
+      return (await response.json())?.results;
+    },
+  };
+  const sources = [fromService, fromEndpoint].filter((source) => source !== undefined);
+  for (const source of sources) {
     try {
-      sessionStorage.setItem(serverOff, 'failed');
+      if (sessionStorage.getItem(source.off)) source.on = false;
+    } catch {
+      // Storage can be blocked; then each page tries it again.
+    }
+  }
+  /** @param {Source} source */
+  const stopAsking = (source) => {
+    source.on = false;
+    try {
+      sessionStorage.setItem(source.off, 'failed');
     } catch {
       // Only this page stops asking, then.
     }
@@ -564,16 +609,17 @@ function setupSearch() {
     } else input.removeAttribute('aria-activedescendant');
   };
 
-  /** The request to the search endpoint still waiting for its answer. @type {AbortController | undefined} */
+  /** The request to a search service or the search endpoint still waiting for its answer. @type {AbortController | undefined} */
   let asked;
   /**
-   * Asks the search endpoint. Gives nothing when a newer search took its place, and nothing when
-   * the endpoint fails (no answer in time, a status other than 200, or an answer that isn't a
-   * list of results), which also stops asking for the rest of the visit.
+   * Asks a search service or the search endpoint. Gives nothing when a newer search took its place,
+   * and nothing when it fails (no answer in time, an error, or an answer that isn't a list of
+   * results), which also stops asking it for the rest of the visit.
+   * @param {Source} source
    * @param {string} query
    * @returns {Promise<Hit[] | undefined>}
    */
-  const ask = async (query) => {
+  const ask = async (source, query) => {
     asked?.abort();
     const controller = new AbortController();
     asked = controller;
@@ -582,22 +628,15 @@ function setupSearch() {
       late = true;
       controller.abort();
     }, ASK_TIMEOUT);
+    // Once stopped, the answer isn't waited for, even from a script that doesn't stop when told to.
+    const stopped = new Promise((_, reject) => controller.signal.addEventListener('abort', () => reject(new Error('search: stopped'))));
     try {
       // A longer query is searched by its start, as the endpoint takes no more.
-      const params = new URLSearchParams({ q: query.slice(0, MAX_QUERY), limit: String(SHOWN) });
-      if (language) params.set('lang', language);
-      if (pageVersion) params.set('version', pageVersion);
-      if (section) params.set('section', section);
-      const response = await fetch(`${base}_plainnib/search?${params}`, {
-        signal: controller.signal,
-        headers: { accept: 'application/json' },
-      });
-      if (response.status !== 200) throw new Error(`search: ${response.status}`);
-      const answer = await response.json();
-      if (!isHitList(answer?.results)) throw new Error('search: not a list of results');
-      return answer.results;
+      const results = await Promise.race([source.ask(query.slice(0, MAX_QUERY), controller.signal), stopped]);
+      if (!isHitList(results)) throw new Error('search: not a list of results');
+      return results;
     } catch {
-      if (late || !controller.signal.aborted) stopAsking();
+      if (late || !controller.signal.aborted) stopAsking(source);
       return undefined;
     } finally {
       clearTimeout(timer);
@@ -618,10 +657,12 @@ function setupSearch() {
     /** @type {Hit[] | undefined} */
     let results;
     try {
-      if (asking) {
-        results = await ask(query);
+      for (const source of sources) {
+        if (!source.on) continue;
+        results = await ask(source, query);
         // The latest query wins.
         if (mine !== run) return;
+        if (results) break;
       }
       results ??= searchHere(await load(), query, section, SHOWN);
     } catch {
@@ -641,8 +682,10 @@ function setupSearch() {
     if (dialog.open) return;
     dialog.showModal();
     input.select();
-    // Without the endpoint, the index starts downloading as the dialog opens.
-    if (!asking) load().catch(() => {});
+    // Without a service or an endpoint to ask, the index starts downloading as the dialog opens;
+    // with a service, its script does.
+    if (fromService?.on) loadService().catch(() => {});
+    else if (!fromEndpoint?.on) load().catch(() => {});
   };
 
   input.addEventListener('input', search);
@@ -882,6 +925,39 @@ function searchLanguage(lang, path) {
 function searchVersion(version, path) {
   const first = path.split('/')[0] ?? '';
   return version && first.toLowerCase() === version.toLowerCase() ? version : '';
+}
+
+/**
+ * The search service a page names in `<html data-search-service>`: its settings, as JSON, with
+ * the name of one of `SERVICES`. Anything else names none.
+ * @param {string | undefined} text
+ * @returns {Service | undefined}
+ */
+function searchService(text) {
+  if (!text) return undefined;
+  try {
+    const service = JSON.parse(text);
+    return typeof service === 'object' && service !== null && SERVICES.includes(service.name) ? service : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Where search asks for results, from `<html data-search-server>`: the site's own search
+ * endpoint, `_plainnib/search`, when it holds nothing, or else the address it holds, if that is
+ * one on the web. Anything else is none.
+ * @param {string} server
+ * @returns {URL | undefined}
+ */
+function searchEndpoint(server) {
+  if (!server) return new URL(`${base}_plainnib/search`, location.href);
+  try {
+    const url = new URL(server);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
