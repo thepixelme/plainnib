@@ -30,7 +30,9 @@ Ideas we borrowed:
 - API reference pages made from an OpenAPI file, with a panel to send requests;
 - edit links, GitHub stars, page history, preview pictures, a changelog page and feedback buttons;
 - translations, and page variants;
-- math, Mermaid diagrams, TypeScript hover info, JavaScript tabs and type tables generated from TypeScript.
+- math, Mermaid diagrams, TypeScript hover info, JavaScript tabs and type tables generated from TypeScript;
+- a site's own components, used in any page without an import, and a stylesheet of the site's own;
+- the notebook, spacious, glass and flux layouts, with tabs in the header.
 
 Some syntax comes from other projects, so pages move between tools as they are: GitHub's alerts (`> [!NOTE]`), Shiki's `[!code …]` marks, remark-math's `$` and `$$`, and Twoslash's `^?` and `@errors` marks.
 
