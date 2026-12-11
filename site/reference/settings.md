@@ -58,6 +58,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `feedback` | none | Asks "Was this page helpful?" under each page: `{"url": …}` posts the answer to your own address, and `{"github": true}` opens a GitHub issue with it. See [Feedback](../guides/feedback.md) |
 | `frontmatter` | none | A JSON Schema that each page's frontmatter is checked against: the path of a JSON or YAML file in the content folder, or the schema itself. See [Your own keys](../guides/writing-pages.md#your-own-keys) |
 | `openapi` | none | Makes API reference pages from OpenAPI files: a list of entries, described [below](#openapi) |
+| `asyncapi` | none | Makes pages from AsyncAPI files: a list of entries, described [below](#asyncapi) |
 | `typeSources` | none | Folders besides the content folder whose TypeScript files [`<AutoTypeTable>`](../guides/typescript.md#generated-type-tables) may read, such as a package's own source: `["../src"]`. Each is written relative to `plainnib.json`, and must be there. See [Where types are read from](../guides/typescript.md#where-types-are-read-from) |
 | `i18n` | none | Makes the site in several languages, or in one that isn't English: described [below](#i18n). See [Translations](../guides/translations.md) |
 | `versions` | none | Keeps the docs of several versions of your project in one site, each in a folder of `versions/`, with a menu to move between them: a list of entries, newest first, such as `[{"name": "2.0"}, {"name": "1.x"}]`. See [Versions](../guides/versions.md) |
@@ -140,6 +141,27 @@ Each entry of `openapi` makes the pages for one OpenAPI file. [API reference pag
 | `folder` | none, required | The folder the pages go in, relative to the content folder |
 | `per` | `"tag"` | `"tag"` makes one page per tag; `"operation"` makes one page per operation |
 | `tryIt` | `true` | `false` leaves out the "Try it" panel |
+
+`file` and `folder` must be inside the content folder. An entry with another key, or a path that leaves the content folder, stops the build.
+
+## asyncapi
+
+Each entry of `asyncapi` makes the pages for one AsyncAPI file. [AsyncAPI pages](../guides/asyncapi.md) shows what they hold.
+
+```json
+{
+  "asyncapi": [
+    { "file": "api/events.yaml", "folder": "reference/events" },
+    { "file": "api/rides.json", "folder": "reference/rides", "per": "tag" }
+  ]
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `file` | none, required | The AsyncAPI 3.0 or 3.1 file, in JSON or YAML, written relative to the content folder |
+| `folder` | none, required | The folder the pages go in, relative to the content folder |
+| `per` | `"operation"` | `"operation"` makes one page per operation; `"tag"` makes one page per tag |
 
 `file` and `folder` must be inside the content folder. An entry with another key, or a path that leaves the content folder, stops the build.
 
