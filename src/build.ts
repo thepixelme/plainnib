@@ -2,7 +2,7 @@ import { copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONFIG_FILE, loadConfig, siteUrls, type SiteConfig, type SiteUrls } from './config.ts';
+import { CONFIG_FILE, loadConfig, siteUrls, type NavLink, type SiteConfig, type SiteUrls } from './config.ts';
 import { readFrontmatterSchema } from './content/frontmatter.ts';
 import { addUntranslatedPages, Languages } from './content/i18n.ts';
 import { DEFAULT_LANGUAGE, loadContent, slashed, sourceOf, type Page } from './content/load.ts';
@@ -12,14 +12,16 @@ import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, titleWithValu
 import { addVariantPages } from './content/variants.ts';
 import { accentWarnings } from './theme/colour.ts';
 import { buildFeed, feedPath } from './feed/rss.ts';
+import { GRAPH_CSS, GRAPH_SCRIPT, graphHtml, graphMarkdown, graphOf, MOST_PAGES, tooLargeHtml, tooLargeMarkdown, type Graph, type GraphPage } from './graph/view.ts';
 import { llmsFiles, type LlmsPage } from './llms/index.ts';
 import { TypeFiles } from './markdown/auto-type-table.ts';
 import { changelogEntries } from './markdown/changelog.ts';
+import { followLead } from './markdown/include.ts';
 import { resolveLink, type LinkTargets } from './markdown/links.ts';
 import { drawTitles, loadMath, MATH_CSS } from './markdown/math.ts';
 import { loadMermaid } from './markdown/mermaid.ts';
 import { loadOwnComponents } from './markdown/own-components.ts';
-import { MarkdownRenderer, type AnchorLink, type ExternalLink } from './markdown/render.ts';
+import { MarkdownRenderer, type AnchorLink, type ExternalLink, type RenderedPage } from './markdown/render.ts';
 import { TypeScriptService } from './markdown/typescript.ts';
 import { addApiPages, OpenApiFiles } from './openapi/site.ts';
 import { DataFiles } from './schema/files.ts';
@@ -27,7 +29,7 @@ import { buildSearchFile, searchFilePath, type SearchDoc } from './search/index.
 import { notFoundHtml, renderPage, type LanguageVersion } from './theme/page.ts';
 import { previewPictures } from './theme/social.ts';
 import { loadSocialImages, socialFontFiles } from './theme/social-images.ts';
-import { readSiteText } from './theme/text.ts';
+import { listOf, readSiteText } from './theme/text.ts';
 import { ASSETS_DIR } from './util.ts';
 
 /** A file of the built site: either its contents, or the path of a file to copy. */
@@ -398,6 +400,100 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   const titleMath = math ? await drawTitles(titles, math, (message) => warnings.push(message)) : undefined;
   // Copies of untranslated pages come last, so a link in one can check the ids of the translations it goes to.
   const renderOrder = [...ordered.filter((page) => !page.untranslated), ...ordered.filter((page) => page.untranslated)];
+  /** The other pages each page links to, by address, for graphs of the pages. */
+  const linksOf = new Map<string, Set<string>>();
+  /** The pages with a graph, which are finished once every page is rendered and every page's links are known. */
+  const held: { page: Page; rendered: RenderedPage; actions: NavLink[]; lastUpdated: string | undefined }[] = [];
+  let hasGraph = false;
+  /**
+   * Writes a rendered page: its HTML, and unless it is a copy of an untranslated page, its feed,
+   * Markdown copy, search entries and place in the page lists. `graph` says it shows a graph.
+   */
+  const finish = (page: Page, rendered: RenderedPage, actions: NavLink[], lastUpdated: string | undefined, graph = false) => {
+    const copy = page.untranslated === true;
+    const pageTree = treeOf(page);
+    const inSidebar = sequenceOf(page);
+    const position = inSidebar.indexOf(page);
+    // A changelog page's feed sits beside it; a copy links to its original's. Feed readers need full addresses, so without `url` there is none.
+    const feed = page.layout === 'changelog' && config.url ? feedPath(copy ? page.basePath : page.path) : undefined;
+    if (page.layout === 'changelog' && !config.url && !copy) {
+      notes.push(`${page.file} is a changelog page, but gets no RSS feed: a feed needs full addresses, so add "url" to ${CONFIG_FILE}.`);
+    }
+    // A page without an `image` of its own gets a picture drawn for it, which names a variant's values.
+    const drawn = social?.imageFor(page, titleWithValues(pageTree, page));
+    const html = renderPage({
+      config,
+      urls,
+      tree: pageTree,
+      page,
+      html: rendered.html,
+      toc: rendered.toc,
+      actions,
+      lastUpdated,
+      // A page made from an OpenAPI file shows that file's history.
+      history: history.get(page.generated?.from ?? page.file),
+      image: drawn?.url ?? pictureOf(page),
+      imageDetails: drawn,
+      // A page made from an OpenAPI file links to that file.
+      editUrl: editLink?.(page.generated?.from ?? page.file),
+      prev: position > 0 ? inSidebar[position - 1] : undefined,
+      next: position !== -1 ? inSidebar[position + 1] : undefined,
+      tryIt: rendered.tryIt,
+      math: rendered.math,
+      titleHtml: titleMath && ((title) => titleMath.get(title)),
+      mermaid: rendered.mermaid,
+      graph,
+      feed: feed && urls.href(feed),
+      dev: options.dev,
+      text: textIn(page.language),
+      languages: languageVersions(page),
+      styles: withOwn(rendered.styles, siteStyles),
+      scripts: withOwn(rendered.scripts, siteScripts),
+    });
+    generated(htmlPath(page), { data: html });
+    hasMath ||= rendered.math;
+    hasMermaid ||= rendered.mermaid;
+    hasGraph ||= graph;
+    // Strings no setting asks for are asked for once a page uses them.
+    if (rendered.javascriptTabs) textIn.use('ts2js');
+    if (rendered.hoverInfo) textIn.use('twoslash');
+    // A copy has no feed, Markdown copy, search entries or place in the page lists of its own: they hold only real translations.
+    if (copy) return;
+    if (feed) generated(feed, { data: buildFeed({ config, urls, page, entries: changelogEntries(rendered.html) }) });
+    const markdownPath = urls.markdownPath(page.path);
+    generated(markdownPath, { data: rendered.markdown });
+
+    const info: PageInfo = {
+      path: page.path,
+      language: page.language,
+      title: page.title,
+      description: page.description,
+      section: sectionOf(pageTree, page),
+      sectionName: sectionNameOf(page),
+      url: urls.absolutePage(page.path),
+      markdown: markdownPath,
+      ...(lastUpdated ? { lastUpdated } : {}),
+      ...(page.fields ? { fields: page.fields } : {}),
+      ...(page.props ? { props: page.props } : {}),
+    };
+    pages.push(info);
+    // Search results and llms.txt name the values of a page made for each, so its pages can be told apart: "Install (Astro)".
+    const title = titleWithValues(pageTree, page);
+    llmsPages.push({ ...info, title, markdownUrl: urls.absolute(markdownPath), markdown: rendered.markdown });
+    for (const section of rendered.sections) {
+      searchDocs.push({
+        id: searchDocs.length,
+        path: page.path,
+        anchor: section.id,
+        title,
+        heading: section.heading,
+        url: urls.pageHref(page.path) + (section.id ? `#${section.id}` : ''),
+        section: info.sectionName,
+        text: section.text,
+      });
+    }
+  };
+
   try {
     for (const page of renderOrder) {
       // A copy shows its original's words, whose problems the original's page reports.
@@ -427,93 +523,94 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
       const actions = page.actions.flatMap((action) => {
         const resolved = resolveLink(action.href, page.file, pageTargets);
         if (resolved?.broken && !copy) warnings.push(`${page.file}: a button ${resolved.broken}.`);
+        // A button to another page is a link to it in a graph of the pages, as any other link is.
+        if (resolved?.page && !resolved.refused && resolved.page.path !== page.path) rendered.links.add(resolved.page.path);
         return resolved?.refused ? [] : [{ text: action.text, href: resolved?.html ?? action.href }];
       });
-      const pageTree = treeOf(page);
-      const inSidebar = sequenceOf(page);
-      const position = inSidebar.indexOf(page);
-      // A changelog page's feed sits beside it; a copy links to its original's. Feed readers need full addresses, so without `url` there is none.
-      const feed = page.layout === 'changelog' && config.url ? feedPath(copy ? page.basePath : page.path) : undefined;
-      if (page.layout === 'changelog' && !config.url && !copy) {
-        notes.push(`${page.file} is a changelog page, but gets no RSS feed: a feed needs full addresses, so add "url" to ${CONFIG_FILE}.`);
-      }
-      // A page without an `image` of its own gets a picture drawn for it, which names a variant's values.
-      const drawn = social?.imageFor(page, titleWithValues(pageTree, page));
-      const html = renderPage({
-        config,
-        urls,
-        tree: pageTree,
-        page,
-        html: rendered.html,
-        toc: rendered.toc,
-        actions,
-        lastUpdated,
-        // A page made from an OpenAPI file shows that file's history.
-        history: history.get(page.generated?.from ?? page.file),
-        image: drawn?.url ?? pictureOf(page),
-        imageDetails: drawn,
-        // A page made from an OpenAPI file links to that file.
-        editUrl: editLink?.(page.generated?.from ?? page.file),
-        prev: position > 0 ? inSidebar[position - 1] : undefined,
-        next: position !== -1 ? inSidebar[position + 1] : undefined,
-        tryIt: rendered.tryIt,
-        math: rendered.math,
-        titleHtml: titleMath && ((title) => titleMath.get(title)),
-        mermaid: rendered.mermaid,
-        feed: feed && urls.href(feed),
-        dev: options.dev,
-        text: textIn(page.language),
-        languages: languageVersions(page),
-        styles: withOwn(rendered.styles, siteStyles),
-        scripts: withOwn(rendered.scripts, siteScripts),
-      });
-      generated(htmlPath(page), { data: html });
-      hasMath ||= rendered.math;
-      hasMermaid ||= rendered.mermaid;
-      // Strings no setting asks for are asked for once a page uses them.
-      if (rendered.javascriptTabs) textIn.use('ts2js');
-      if (rendered.hoverInfo) textIn.use('twoslash');
-      // A copy has no feed, Markdown copy, search entries or place in the page lists of its own: they hold only real translations.
-      if (copy) continue;
-      if (feed) generated(feed, { data: buildFeed({ config, urls, page, entries: changelogEntries(rendered.html) }) });
-      const markdownPath = urls.markdownPath(page.path);
-      generated(markdownPath, { data: rendered.markdown });
-
-      const info: PageInfo = {
-        path: page.path,
-        language: page.language,
-        title: page.title,
-        description: page.description,
-        section: sectionOf(pageTree, page),
-        sectionName: sectionNameOf(page),
-        url: urls.absolutePage(page.path),
-        markdown: markdownPath,
-        ...(lastUpdated ? { lastUpdated } : {}),
-        ...(page.fields ? { fields: page.fields } : {}),
-        ...(page.props ? { props: page.props } : {}),
-      };
-      pages.push(info);
-      // Search results and llms.txt name the values of a page made for each, so its pages can be told apart: "Install (Astro)".
-      const title = titleWithValues(pageTree, page);
-      llmsPages.push({ ...info, title, markdownUrl: urls.absolute(markdownPath), markdown: rendered.markdown });
-      for (const section of rendered.sections) {
-        searchDocs.push({
-          id: searchDocs.length,
-          path: page.path,
-          anchor: section.id,
-          title,
-          heading: section.heading,
-          url: urls.pageHref(page.path) + (section.id ? `#${section.id}` : ''),
-          section: info.sectionName,
-          text: section.text,
-        });
-      }
+      linksOf.set(page.path, rendered.links);
+      // A graph needs every page's links, known once every page is rendered, so a page with one is finished last.
+      if (rendered.graphs.length > 0) held.push({ page, rendered, actions, lastUpdated });
+      else finish(page, rendered, actions, lastUpdated);
     }
   } finally {
     // TypeScript is closed with the build, unless it was given to the build to keep.
     typeFiles.close();
     if (!options.typescript) typescript.close();
     if (!options.renderer) await renderer.dispose();
+  }
+
+  // Pages with a graph are finished last, now that every page's links are known.
+  if (held.length > 0) {
+    /** The site's sections: the folders at the top of the content folder, by name. */
+    const sections = [...new Set(content.pages.map(sectionNameOf).filter((name) => name !== ''))];
+    /** Each graph, laid out once for every page that shows it; or, when it has too many pages to draw, how many. */
+    const graphs = new Map<string, Graph | number>();
+    const graphPage = (each: Page): GraphPage => ({
+      path: each.path,
+      title: titleWithValues(treeOf(each), each),
+      description: each.description,
+      href: urls.pageHref(each.path),
+      markdownHref: urls.absolute(urls.markdownPath(each.untranslated ? each.basePath : each.path)),
+      links: linksOf.get(each.path) ?? [],
+    });
+    for (const { page, rendered, actions, lastUpdated } of held) {
+      const copy = page.untranslated === true;
+      // A graph's words are those of the page's content, which in a copy is its original's.
+      const words = textIn(copy && languages ? languages.default : page.language);
+      let drawn = false;
+      for (const request of rendered.graphs) {
+        const { section } = request;
+        if (section !== undefined && !sections.includes(section)) {
+          const named = sections.map((name) => `"${name}"`);
+          throw new Error(
+            `${request.at}: "section" on <GraphView> is "${section}", but the site has no section by that name. ` +
+              (named.length > 0 ? `Its sections, the folders at the top of the content folder, are ${listOf(named, 'en')}.` : 'It has no sections, which are the folders at the top of the content folder.') +
+              ' Leave "section" out to draw every page.',
+          );
+        }
+        // A graph draws the pages in the page's language: every one, or one section's.
+        const key = `${page.language}\n${section ?? ''}`;
+        let graph = graphs.get(key);
+        if (graph === undefined) {
+          const shown = ordered.filter((each) => each.language === page.language && (section === undefined || sectionNameOf(each) === section));
+          graph = shown.length > MOST_PAGES ? shown.length : graphOf(shown.map(graphPage));
+          graphs.set(key, graph);
+        }
+        let html: string;
+        let markdown: string;
+        if (typeof graph === 'number') {
+          if (!copy) {
+            warnings.push(
+              `${request.at}: <GraphView> would draw ${graph.toLocaleString('en-US')} pages, more than the ${MOST_PAGES.toLocaleString('en-US')} a graph can show, so the page shows a note in its place. ` +
+                `Draw one section with "section", such as <GraphView section="${sections[0] ?? 'guides'}" />.`,
+            );
+          }
+          html = tooLargeHtml(words);
+          markdown = tooLargeMarkdown(words);
+        } else {
+          drawn = true;
+          html = graphHtml(graph, { here: page.path, height: request.height, text: words });
+          markdown = graphMarkdown(graph, words);
+        }
+        rendered.html = rendered.html.replace(request.marker, () => html);
+        const at = rendered.markdown.indexOf(request.marker);
+        if (at !== -1) rendered.markdown = rendered.markdown.slice(0, at) + followLead(markdown, rendered.markdown, at) + rendered.markdown.slice(at + request.marker.length);
+      }
+      finish(page, rendered, actions, lastUpdated, drawn);
+    }
+    textIn.use('graph');
+    // pages.json, the llms files and search list pages in the sidebar's order, as if each page were finished in turn.
+    const place = new Map(renderOrder.map((page, i) => [page.path, i]));
+    const placeOf = (path: string | undefined) => place.get(path ?? '') ?? 0;
+    // The two lists have an entry for each page, in the same order.
+    const order = pages.map((_, i) => i).sort((a, b) => placeOf(pages[a]?.path) - placeOf(pages[b]?.path));
+    const [infos, llms] = [order.map((i) => pages[i] as PageInfo), order.map((i) => llmsPages[i] as LlmsPage)];
+    pages.splice(0, pages.length, ...infos);
+    llmsPages.splice(0, llmsPages.length, ...llms);
+    searchDocs.sort((a, b) => placeOf(a.path) - placeOf(b.path));
+    searchDocs.forEach((doc, i) => {
+      doc.id = i;
+    });
   }
 
   // `#` links can only be checked once every page's ids are known.
@@ -549,6 +646,11 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   // The "Try it" panel's script and styles: only pages with a panel load them.
   generated('_plainnib/try-it.css', { source: join(ASSETS_DIR, 'try-it.css') });
   generated('_plainnib/try-it.js', { source: join(ASSETS_DIR, 'try-it.js') });
+  // The graph's script and styles, when a page draws a graph: only those pages load them.
+  if (hasGraph) {
+    generated(GRAPH_CSS, { source: join(ASSETS_DIR, 'graph.css') });
+    generated(GRAPH_SCRIPT, { source: join(ASSETS_DIR, 'graph.js') });
+  }
   generated('_plainnib/minisearch.js', { source: MINISEARCH_FILE });
   // Math's stylesheet, once, when a page has math.
   if (math && (hasMath || (titleMath?.size ?? 0) > 0)) generated(MATH_CSS, { data: math.css });

@@ -339,11 +339,16 @@ test('a missing, unknown or misspelt string is warned about once per language', 
 
 test("a feature's own strings are asked of each language only when the feature is on", async () => {
   // Every feature's strings are in the one list, and every key in it is a string plainnib shows.
-  assert.deepEqual(FEATURE_TEXT, { mermaid: ['diagram.failed'], ts2js: ['code.typescript', 'code.javascript'], twoslash: ['code.type', 'code.error'] });
-  assert.deepEqual(wantedKeys({ mermaid: true, ts2js: true, twoslash: true }), Object.keys(ENGLISH));
+  assert.deepEqual(FEATURE_TEXT, {
+    mermaid: ['diagram.failed'],
+    ts2js: ['code.typescript', 'code.javascript'],
+    twoslash: ['code.type', 'code.error'],
+    graph: ['graph.label', 'graph.list', 'graph.tooLarge'],
+  });
+  assert.deepEqual(wantedKeys({ mermaid: true, ts2js: true, twoslash: true, graph: true }), Object.keys(ENGLISH));
   assert.deepEqual(
     wantedKeys({ mermaid: false, ts2js: true }),
-    Object.keys(ENGLISH).filter((key) => !['diagram.failed', 'code.type', 'code.error'].includes(key)),
+    Object.keys(ENGLISH).filter((key) => !['diagram.failed', 'code.type', 'code.error', 'graph.label', 'graph.list', 'graph.tooLarge'].includes(key)),
   );
   // A site translated before diagrams came, that doesn't use them, still builds with --strict.
   const { 'diagram.failed': note, ...vi } = fixtureText.vi as Record<string, string>;

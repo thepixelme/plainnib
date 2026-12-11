@@ -90,6 +90,9 @@ export const ENGLISH = {
   'typeTable.description': 'Description',
   'typeTable.required': 'required',
   'typeTable.deprecated': 'deprecated',
+  'graph.label': 'A graph of the pages and the links between them',
+  'graph.list': 'Pages and their links',
+  'graph.tooLarge': 'There are too many pages here to draw a graph of them.',
   // The "not found" page.
   'notFound.title': 'Page not found',
   'notFound.text': 'There is no page at this address. {home}, or search the docs.',
@@ -102,9 +105,9 @@ export type Text = Readonly<Record<TextKey, string>>;
 
 /**
  * The strings only an optional feature shows, by the setting that turns it on, or for a feature no
- * setting turns on, by the word a page uses it with: `ts2js` code blocks' tab labels, and the
- * words screen readers hear before the boxes under a `twoslash` block's lines. A language
- * that lacks one is warned about only when its feature is on, or once a page uses it, so a
+ * setting turns on, by the word a page uses it with: `ts2js` code blocks' tab labels, the words
+ * screen readers hear before the boxes under a `twoslash` block's lines, and a `<GraphView>`'s
+ * words. A language that lacks one is warned about only when its feature is on, or once a page uses it, so a
  * translated site that doesn't use a feature needn't translate its strings, and a feature added
  * later doesn't stop such a site's `--strict` build.
  */
@@ -112,7 +115,8 @@ export const FEATURE_TEXT = {
   mermaid: ['diagram.failed'],
   ts2js: ['code.typescript', 'code.javascript'],
   twoslash: ['code.type', 'code.error'],
-} as const satisfies { [Feature in keyof SiteConfig | 'ts2js' | 'twoslash']?: readonly TextKey[] };
+  graph: ['graph.label', 'graph.list', 'graph.tooLarge'],
+} as const satisfies { [Feature in keyof SiteConfig | 'ts2js' | 'twoslash' | 'graph']?: readonly TextKey[] };
 
 /** An optional feature with strings of its own. */
 export type TextFeature = keyof typeof FEATURE_TEXT;
@@ -125,7 +129,7 @@ export interface SiteText {
   /** A language's strings, by its code. A language the site doesn't have gets English. */
   (language: string): Text;
   /**
-   * Says that a page uses a feature no setting turns on, such as `ts2js` or `twoslash` code blocks. The first
+   * Says that a page uses a feature no setting turns on, such as `ts2js` code blocks or a graph. The first
    * time, each language that lacks the feature's strings is warned about, as for a feature a setting
    * turns on.
    */

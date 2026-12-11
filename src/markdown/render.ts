@@ -4,8 +4,10 @@ import rehypeStringify from 'rehype-stringify';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
+import { randomUUID } from 'node:crypto';
 import { unified } from 'unified';
 import type { Page } from '../content/load.ts';
+import type { GraphRequest } from '../graph/view.ts';
 import type { OpenApiFiles } from '../openapi/site.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { ENGLISH, type Text } from '../theme/text.ts';
@@ -65,7 +67,24 @@ export interface RenderedPage {
    */
   styles: string[];
   scripts: string[];
+  /**
+   * The addresses of the other pages the page links to, by any kind of link the link check
+   * follows, in any file it includes or component it uses. Broken links, links to other sites and
+   * the page's links to itself are left out. A graph of the pages draws its lines from these.
+   */
+  links: Set<string>;
+  /**
+   * The page's `<GraphView>`s. Each leaves a marker in the page's HTML and Markdown copy, which the
+   * build replaces with the graph once every page's links are known (see `src/graph/view.ts`).
+   */
+  graphs: GraphRequest[];
 }
+
+/**
+ * What a graph's markers start with. Its random part, new each time plainnib starts, is never in a
+ * built page, so no page's own words can stand for a marker.
+ */
+const GRAPH_MARKER = `<!--plainnib-graph-${randomUUID()}-`;
 
 /** Where a link is written: `file:line`, counted from the top of the file. */
 export interface LinkPlace {
@@ -159,8 +178,10 @@ export class MarkdownRenderer {
     const strings = options.text ?? ENGLISH;
     const anchors: AnchorLink[] = [];
     const external: ExternalLink[] = [];
-    /** Notes a link for the checks: outside links for `check`, `#` links for the anchor check. */
+    const links = new Set<string>();
+    /** Notes a link for the checks: outside links for `check`, `#` links for the anchor check, and links to other pages for a graph. */
     const noteLink = (url: string, resolved: ResolvedLink | undefined, where: string) => {
+      if (resolved?.page && !resolved.refused && resolved.page.path !== page.path) links.add(resolved.page.path);
       if (/^https?:\/\//i.test(url)) external.push({ url, where });
       else if (url.startsWith('#') && url.length > 1) {
         let fragment = url.slice(1);
@@ -199,6 +220,7 @@ export class MarkdownRenderer {
     const ids = new Set<string>();
     const code: MdNode[] = [];
     const inlineTocs: MdNode[] = [];
+    const graphs: GraphRequest[] = [];
     let tryIt = false;
 
     walk(tree, (node) => {
@@ -230,6 +252,17 @@ export class MarkdownRenderer {
         node.data = { ...node.data, hProperties: { ...node.data?.hProperties, id } };
       } else if (node.type === 'mdxJsxFlowElement' && node.name === 'InlineTOC') {
         inlineTocs.push(node);
+      } else if (node.type === 'mdxJsxFlowElement' && node.name === 'GraphView') {
+        // A marker keeps the graph's place in the HTML and the Markdown copy, for the build to fill in.
+        const props = node.data?.props ?? {};
+        const marker = `${GRAPH_MARKER}${graphs.length}-->`;
+        graphs.push({
+          marker,
+          ...(typeof props.section === 'string' ? { section: props.section } : {}),
+          ...(typeof props.height === 'number' ? { height: props.height } : {}),
+          at: placeOf(node),
+        });
+        node.data = { ...node.data, props: { ...props, marker }, copyProps: { ...node.data?.copyProps, marker } };
       } else if ((node.type === 'link' || node.type === 'image' || node.type === 'definition') && node.url) {
         // A link in an included file is read from that file, so a snippet's links work from any page.
         const source = sources.of(node);
@@ -320,7 +353,7 @@ export class MarkdownRenderer {
     const used = [...sources.used];
     const styles = [...new Set(used.flatMap((component) => component.styles))];
     const scripts = [...new Set(used.flatMap((component) => component.scripts))];
-    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt, math: hasMath, mermaid, javascriptTabs: tabbed > 0, hoverInfo: hovered > 0, styles, scripts };
+    return { html, toc, sections, markdown, ids: pageIds, anchors, external, tryIt, math: hasMath, mermaid, javascriptTabs: tabbed > 0, hoverInfo: hovered > 0, styles, scripts, links, graphs };
   }
 
   /**

@@ -14,6 +14,7 @@ import type { ExpandContext, Expander } from './expand.ts';
 import { decodeReferences, isAddressAttribute, resolveLink, type LinkTargets, type ResolvedLink } from './links.ts';
 import { mathSyntax } from './math-syntax.ts';
 import { expandMcpTools } from './mcp-tools.ts';
+import { HIGHEST, LOWEST } from '../graph/view.ts';
 import type { CalloutType, DataValue, EsNode, MdNode, MdxAttribute, Position, PropValue, Props, TocHeading } from './nodes.ts';
 import { el, mdText, paragraph, strong, text, walk } from './nodes.ts';
 import type { ComponentUse, ComponentValues, OwnComponent } from './own-components.ts';
@@ -68,6 +69,8 @@ export const COMPONENTS: Record<string, ComponentSpec> = {
   AutoTypeTable: { attributes: { path: 'text', name: 'text' }, required: ['path', 'name'], empty: true },
   Schema: { attributes: { src: 'text', title: 'text' }, required: ['src'], empty: true },
   McpTools: { attributes: { src: 'text', depth: 'number' }, required: ['src'], empty: true, expand: expandMcpTools },
+  // A graph of the site's pages, or one section's, drawn once every page's links are known (see `src/graph/view.ts`).
+  GraphView: { attributes: { section: 'text', height: 'number' }, empty: true },
   APIOperation: {
     attributes: { file: 'text', operation: 'text', depth: 'number', tryIt: 'boolean' },
     required: ['file', 'operation'],
@@ -447,6 +450,15 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
       if ((node.children ?? []).length > 0) fail(page, node, `<${name}> holds nothing. Write it as <${name} … />.`);
       const expand = COMPONENTS[name]?.expand;
       if (expand) return expand(props, expandContext(node, where(page, node)));
+      if (name === 'GraphView') {
+        const height = props.height;
+        if (height !== undefined && (typeof height !== 'number' || height < LOWEST || height > HIGHEST)) {
+          fail(page, node, `"height" on <GraphView> is a number of pixels from ${LOWEST} to ${HIGHEST}, such as height={480}, not ${height}.`);
+        }
+        // The renderer leaves a marker in its place, which the build replaces once every page is rendered.
+        node.children = [];
+        return undefined;
+      }
       if (name === 'AutoTypeTable') {
         // Read once TypeScript has started, after the page is ready (see `src/markdown/auto-type-table.ts`).
         for (const key of ['path', 'name']) {
@@ -1206,6 +1218,8 @@ export function componentsToHtml(tree: MdNode, strings: Text = ENGLISH): void {
       }
       case 'TypeTable':
         return typeTableHtml(node, all, strings);
+      case 'GraphView':
+        return raw(String(props.marker ?? ''));
       case 'Schema':
         return content()[0] ?? el('div', {}, [], node);
       default:
@@ -1307,6 +1321,9 @@ export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) =>
       }
       case 'TypeTable':
         return typeTableMarkdown(node, all, strings);
+      case 'GraphView':
+        // The build puts the list of pages and their links here; search leaves it out.
+        return [{ type: 'html', value: String(props.marker ?? ''), data: { notSearched: true } }];
       default:
         return all(node.children);
     }

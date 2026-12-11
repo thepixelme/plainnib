@@ -14,6 +14,7 @@ import {
 import type { TocHeading } from '../markdown/render.ts';
 import { MATH_CSS } from '../markdown/math.ts';
 import { MERMAID_CSS, MERMAID_SCRIPT } from '../markdown/mermaid.ts';
+import { GRAPH_CSS, GRAPH_SCRIPT } from '../graph/view.ts';
 import { formatDay, type FileHistory } from '../content/git.ts';
 import { esc } from '../util.ts';
 import { icons } from './icons.ts';
@@ -64,6 +65,8 @@ export interface PageView {
   titleHtml?: (title: string) => string | undefined;
   /** The page has a Mermaid diagram, so it loads the script that draws it, and its stylesheet. */
   mermaid?: boolean;
+  /** The page draws a graph of the pages, so it loads the graph's script and stylesheet. */
+  graph?: boolean;
   /** A changelog page's RSS feed, linked from its head. */
   feed?: string;
   /** Adds the live-reload script used by `plainnib dev`. */
@@ -160,6 +163,7 @@ export function renderPage(view: PageView): string {
     view.tryIt && `<link rel="stylesheet" href="${esc(urls.href('_plainnib/try-it.css'))}">`,
     (view.math || titleMath) && `<link rel="stylesheet" href="${esc(urls.href(MATH_CSS))}">`,
     view.mermaid && `<link rel="stylesheet" href="${esc(urls.href(MERMAID_CSS))}">`,
+    view.graph && `<link rel="stylesheet" href="${esc(urls.href(GRAPH_CSS))}">`,
     // The layout's stylesheet comes after plainnib's others, so it can change any of them.
     frame && `<link rel="stylesheet" href="${esc(urls.href(frameStylesheet(frame)))}">`,
     config.accent &&
@@ -172,6 +176,7 @@ export function renderPage(view: PageView): string {
     `<script type="module" src="${esc(urls.href('_plainnib/app.js'))}"></script>`,
     view.tryIt && `<script type="module" src="${esc(urls.href('_plainnib/try-it.js'))}"></script>`,
     view.mermaid && `<script type="module" src="${esc(urls.href(MERMAID_SCRIPT))}"></script>`,
+    view.graph && `<script type="module" src="${esc(urls.href(GRAPH_SCRIPT))}"></script>`,
     ...(view.scripts ?? []).map((path) => `<script type="module" src="${esc(urls.href(path))}"></script>`),
   ];
 
