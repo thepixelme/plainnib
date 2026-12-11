@@ -1,7 +1,8 @@
 import { posix } from 'node:path';
 import { compareTitles, humanize, isScriptUrl } from '../util.ts';
-import { isGroupFolder, META_FILE, variantFolderName, type Content, type FolderMeta, type Page } from './load.ts';
+import { isGroupFolder, META_FILE, servedPath, variantFolderName, type Content, type FolderMeta, type Page } from './load.ts';
 import { valueTitle } from './variants.ts';
+import { inFolder } from './versions.ts';
 
 /** An icon from `_meta.json` or frontmatter: text such as an emoji, or an image in the content folder. */
 export type Icon = { kind: 'text'; text: string } | { kind: 'image'; path: string; mask: boolean };
@@ -96,7 +97,7 @@ export function buildTree(content: Content, language = content.i18n?.default): S
   /** The `_meta` file a folder's setting comes from, for messages and for icons written relative to it. */
   const fileOf = (path: string, key: keyof FolderMeta): string => {
     const meta = layersOf(path).findLast((layer) => layer?.[key] !== undefined && layer.file !== undefined) ?? content.metas.get(path);
-    return meta?.file ?? (path ? `${path}/${META_FILE}` : META_FILE);
+    return meta?.file ?? inFolder(content.version?.folder, path ? `${path}/${META_FILE}` : META_FILE);
   };
   /** The folders made for a `[name]` folder's values, such as `next` and `astro` for `[framework]`, among a folder's children, in the values' order. */
   const valueFolders = (parent: TreeFolder, entry: string): TreeFolder[] => {
@@ -121,8 +122,10 @@ export function buildTree(content: Content, language = content.i18n?.default): S
       return (value && groups.get(value.folder)?.shift()) || node;
     });
   };
-  // With translations in language folders, a file in the default language's folder is served without it.
-  const served = (file: string) => content.i18n?.assetPath(file) ?? file;
+  // With translations in language folders, a file in the default language's folder is served without it, and a version's files under its prefix.
+  const served = (file: string) => servedPath(content, file);
+  /** The version's folder in the content folder, which icons starting with `/` are read from: `''` for the content folder. */
+  const top = content.version?.folder ?? '';
 
   const folders = new Map<string, TreeFolder>();
   const getFolder = (path: string): TreeFolder => {
@@ -143,7 +146,7 @@ export function buildTree(content: Content, language = content.i18n?.default): S
       getFolder(dir).index = page;
     } else {
       // An icon is read from the page's own folder, which is its file's, not the sidebar's.
-      const icon = resolveIcon(page.icon, folderOf(page.file), assets, page.file, warn, served);
+      const icon = resolveIcon(page.icon, folderOf(page.file), assets, page.file, warn, served, top);
       getFolder(dir).children.push(icon ? { type: 'page', page, icon } : { type: 'page', page });
     }
   }
@@ -158,7 +161,7 @@ export function buildTree(content: Content, language = content.i18n?.default): S
     folder.description = meta?.description ?? '';
     folder.defaultOpen = meta?.defaultOpen ?? false;
     const iconFile = fileOf(folder.path, 'icon');
-    folder.icon = resolveIcon(meta?.icon, folderOf(iconFile), assets, iconFile, warn, served);
+    folder.icon = resolveIcon(meta?.icon, folderOf(iconFile), assets, iconFile, warn, served, top);
     if (meta?.root) {
       if (folder.path === '' || folder.path.includes('/') || isGroupFolder(name)) {
         warn(`${fileOf(folder.path, 'root')}: only a top-level folder can be a tab, so "root" is ignored here.`);
@@ -174,7 +177,7 @@ export function buildTree(content: Content, language = content.i18n?.default): S
     // A translation is listed by its original's name: `install`, for `install.vi.md` too.
     const key = (node: TreeNode) =>
       node.type === 'page' ? nameOf(node.page.baseFile).replace(/\.mdx?$/i, '') : node.type === 'folder' ? nameOf(node.path) : '';
-    const isHome = (node: TreeNode) => node.type === 'page' && node.page.basePath === '';
+    const isHome = (node: TreeNode) => node.type === 'page' && node.page.basePath === (content.version?.prefix ?? '');
     const byTitle = (a: TreeNode, b: TreeNode) =>
       Number(isHome(b)) - Number(isHome(a)) || compareTitles(label(a), label(b));
 
@@ -269,6 +272,7 @@ function hasPages(folder: TreeFolder): boolean {
 /**
  * Reads an icon setting. A value starting with `/`, `./` or `../` is an image in the content folder;
  * anything else is text. SVG icons take the text colour, unless the file name ends in `.color.svg`.
+ * A value starting with `/` is read from `top`, the version's folder, or else the content folder.
  */
 function resolveIcon(
   value: string | undefined,
@@ -277,10 +281,11 @@ function resolveIcon(
   where: string,
   warn: (message: string) => void,
   served: (file: string) => string,
+  top: string,
 ): Icon | undefined {
   if (!value) return undefined;
   if (!/^\.{0,2}\//.test(value)) return { kind: 'text', text: value };
-  const path = value.startsWith('/') ? posix.normalize(value.slice(1)) : posix.join(fromFolder, value);
+  const path = value.startsWith('/') ? posix.normalize(posix.join(top, value.slice(1))) : posix.join(fromFolder, value);
   if (path.startsWith('..') || !assets.has(path)) {
     warn(`${where}: the icon ${value} isn't a file in the content folder.`);
     return undefined;

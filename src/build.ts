@@ -1,14 +1,16 @@
+import { readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SiteWriter } from './build/writer.ts';
-import { CONFIG_FILE, loadConfig, siteUrls, type NavLink, type SiteConfig, type SiteUrls } from './config.ts';
+import { CONFIG_FILE, loadConfig, siteUrls, VERSIONS_FOLDER, type NavLink, type OpenApiSetting, type SiteConfig, type SiteUrls, type VersionSetting } from './config.ts';
 import { readFrontmatterSchema } from './content/frontmatter.ts';
 import { addUntranslatedPages, Languages } from './content/i18n.ts';
-import { DEFAULT_LANGUAGE, loadContent, slashed, sourceOf, type Page } from './content/load.ts';
+import { DEFAULT_LANGUAGE, loadContent, servedPath, slashed, sourceOf, type Content, type Page } from './content/load.ts';
 import { gitDates, gitHistory, type FileHistory } from './content/git.ts';
 import { editLinks } from './content/github.ts';
 import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, titleWithValues, type SiteTree, type TreeFolder } from './content/tree.ts';
 import { addVariantPages } from './content/variants.ts';
+import { inFolder, Versions, type VersionPlace } from './content/versions.ts';
 import { accentWarnings } from './theme/colour.ts';
 import { buildFeed, feedPath } from './feed/rss.ts';
 import { GRAPH_CSS, GRAPH_SCRIPT, graphHtml, graphMarkdown, graphOf, MOST_PAGES, tooLargeHtml, tooLargeMarkdown, type Graph, type GraphPage } from './graph/view.ts';
@@ -25,7 +27,7 @@ import { TypeScriptService } from './markdown/typescript.ts';
 import { addApiPages, OpenApiFiles } from './openapi/site.ts';
 import { DataFiles } from './schema/files.ts';
 import { buildSearchFile, searchFilePath, type SearchDoc } from './search/index.ts';
-import { notFoundHtml, renderPage, type LanguageVersion } from './theme/page.ts';
+import { notFoundHtml, renderPage, type LanguageVersion, type VersionLink, type VersionView } from './theme/page.ts';
 import { previewPictures } from './theme/social.ts';
 import { loadSocialImages, socialFontFiles } from './theme/social-images.ts';
 import { listOf, readSiteText } from './theme/text.ts';
@@ -76,6 +78,8 @@ export interface PageInfo {
    * `{ "framework": "astro" }`. Left out for other pages.
    */
   props?: Record<string, string>;
+  /** With the `versions` setting, the name of the page's version, such as `1.x`. Left out without it. */
+  version?: string;
 }
 
 /** One of the site's languages, in `/_plainnib/pages.json`. */
@@ -86,6 +90,18 @@ export interface LanguageInfo {
   name: string;
   /** Set on the default language, whose pages' addresses have no prefix. */
   default?: true;
+}
+
+/** One of the docs' versions, in `/_plainnib/pages.json`. */
+export interface VersionInfo {
+  /** Its name, which starts its pages' addresses, after the language's code, unless it is the default. */
+  name: string;
+  /** What the version menu calls it. */
+  label: string;
+  /** Set on the default version, whose pages' addresses have no prefix. */
+  default?: true;
+  /** For a version hosted elsewhere, its address; it has no pages here. */
+  url?: string;
 }
 
 /** `/_plainnib/pages.json`: the list the MCP server reads. */
@@ -101,6 +117,8 @@ export interface PagesFile {
    * before languages were listed, the site has one language: its pages'.
    */
   languages?: LanguageInfo[];
+  /** With the `versions` setting, every version, newest first, as the setting lists them. */
+  versions?: VersionInfo[];
   pages: PageInfo[];
 }
 
@@ -172,27 +190,62 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     notes.push(`The frontmatter schema in ${frontmatter.file} uses ${list}, which plainnib doesn't check, so pages aren't held to ${keywords.length > 1 ? 'them' : 'it'}.`);
   }
   const languages = config.i18n ? new Languages(config.i18n) : undefined;
-  const content = await loadContent(root, { ignore: options.ignore, frontmatter, i18n: languages });
+  const versions = config.versions ? new Versions(config.versions, languages) : undefined;
   // The fonts for preview pictures aren't part of the site.
   const fonts = new Set(config.socialImages ? socialFontFiles(config.socialImages, dataFiles) : []);
-  if (fonts.size > 0) content.assets = content.assets.filter((file) => !fonts.has(file));
-  // A page in `[name]` folders becomes a page for each value, before API pages and copies of untranslated pages take their addresses.
-  addVariantPages(content);
-  const warnings = content.warnings;
+  /**
+   * The content of each version built here, the default first: each is a site within the site,
+   * read from its own folder, with its own sidebar, home page and components. Without versions, the
+   * content folder's.
+   */
+  const parts: Content[] = [];
+  for (const version of versions?.local ?? [undefined]) {
+    const part = await loadContent(root, { ignore: options.ignore, frontmatter, i18n: languages, ...(version ? { version: versions?.place(version.name) } : {}) });
+    if (fonts.size > 0) part.assets = part.assets.filter((file) => !fonts.has(file));
+    // A page in `[name]` folders becomes a page for each value, before API pages and copies of untranslated pages take their addresses.
+    addVariantPages(part);
+    parts.push(part);
+  }
+  // The versions share one list of warnings, in the order they are read.
+  const warnings = (parts[0] as Content).warnings;
+  for (const part of parts.slice(1)) {
+    warnings.push(...part.warnings);
+    part.warnings = warnings;
+  }
+  notes.push(...(await unlistedVersions(root, versions)));
   // The words plainnib writes into pages, in each language.
   const textIn = readSiteText(config.i18n, dataFiles, (message) => warnings.push(message), config);
   const apis = new OpenApiFiles(dataFiles, config.openapi, (message) => warnings.push(message));
-  // API pages are made before the sidebar, so they take their place in it like written pages.
-  addApiPages(content, config.openapi, apis);
-  // Then each page not yet translated into a language is shown there as it is, so every language has every page.
-  addUntranslatedPages(content);
+  for (const part of parts) {
+    // API pages are made before the sidebar, so they take their place in it like written pages.
+    addApiPages(part, versions ? openApiIn(config.openapi, versions, part) : config.openapi, apis);
+    // Then each page not yet translated into a language is shown there as it is, so every language has every page.
+    addUntranslatedPages(part);
+  }
+  /** The default version's content, the only one without versions. */
+  const main = parts[0] as Content;
+  // The default version's addresses have no prefix, so none may start where another version's pages are.
+  if (versions) {
+    for (const page of main.pages) versions.checkPage(page);
+    for (const file of main.assets) versions.checkAsset(file, servedPath(main, file));
+  }
+  /** Every page, of every version. */
+  const allPages = parts.length === 1 ? main.pages : parts.flatMap((part) => part.pages);
+  /** Every file that isn't a page, of every version. */
+  const allAssets = parts.length === 1 ? main.assets : parts.flatMap((part) => part.assets);
+  /** The content each page is in: its version's. */
+  const partOf = (page: Page) => (page.version === undefined ? main : (parts.find((part) => part.version?.name === page.version) ?? main));
   /** The languages, the default first. */
   const codes = languages?.all ?? [DEFAULT_LANGUAGE];
-  const trees = new Map(codes.map((code) => [code, buildTree(content, code)]));
-  /** The default language's sidebar, which the "not found" page shows. */
-  const tree = trees.get(codes[0] ?? DEFAULT_LANGUAGE) as SiteTree;
-  const treeOf = (page: Page) => trees.get(page.language) ?? tree;
-  const pagesIn = (code: string) => (languages ? content.pages.filter((page) => page.language === code) : content.pages);
+  /** Where a sidebar is kept: by version and language. */
+  const scope = (version: string | undefined, code: string) => (version === undefined ? code : `${version}\n${code}`);
+  const trees = new Map(parts.flatMap((part) => codes.map((code): [string, SiteTree] => [scope(part.version?.name, code), buildTree(part, code)])));
+  /** The default language's sidebar in the default version, which the "not found" page shows. */
+  const tree = trees.get(scope(main.version?.name, codes[0] ?? DEFAULT_LANGUAGE)) as SiteTree;
+  const treeOf = (page: Page) => trees.get(scope(page.version, page.language)) ?? tree;
+  // In a version, the sidebar's links starting with `/` are read from the version's top, as the links in its pages are.
+  if (versions) for (const part of parts) for (const code of codes) versionLinks(trees.get(scope(part.version?.name, code)) as SiteTree, versions, part);
+  const pagesIn = (part: Content, code: string) => (languages ? part.pages.filter((page) => page.language === code) : part.pages);
   warnings.push(...accentWarnings(config.accent));
   let dates = new Map<string, string>();
   let history = new Map<string, FileHistory>();
@@ -207,37 +260,41 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     dates = git.dates;
     if (git.warning) warnings.push(git.warning);
   }
-  // Each language's pages in its sidebar's order, the default language's first.
-  const ordered = codes.flatMap((code) => pagesInOrder(trees.get(code) as SiteTree, pagesIn(code)));
-  // Previous and next links stay inside a page's language and tab; outside the tabs, they skip the tabs' pages.
+  // Each version's pages, the default version's first, and in each, each language's pages in its sidebar's order, the default language's first.
+  const ordered = parts.flatMap((part) => codes.flatMap((code) => pagesInOrder(trees.get(scope(part.version?.name, code)) as SiteTree, pagesIn(part, code))));
+  // Previous and next links stay inside a page's version, language and tab; outside the tabs, they skip the tabs' pages.
   const sequences = new Map<string, Page[]>();
-  const scopeOf = (page: Page) => `${page.language}\n${tabOf(treeOf(page), page)?.path ?? ''}`;
-  for (const code of codes) {
-    for (const page of pagesInOrder(trees.get(code) as SiteTree, [])) {
-      sequences.set(scopeOf(page), [...(sequences.get(scopeOf(page)) ?? []), page]);
+  const scopeOf = (page: Page) => `${scope(page.version, page.language)}\n${tabOf(treeOf(page), page)?.path ?? ''}`;
+  for (const part of parts) {
+    for (const code of codes) {
+      for (const page of pagesInOrder(trees.get(scope(part.version?.name, code)) as SiteTree, [])) {
+        sequences.set(scopeOf(page), [...(sequences.get(scopeOf(page)) ?? []), page]);
+      }
     }
   }
   const sequenceOf = (page: Page) => sequences.get(scopeOf(page)) ?? [];
   // A page made in memory, such as `reference/api/orders.md`, answers links to `.md` and `.mdx` alike.
   const fileKeys = (page: Page, file: string) => (page.generated ? [file, `${file}x`] : [file]);
+  /** A file of a page's version, written inside its folder, as a path in the content folder. */
+  const fileOf = (page: Page, file: string) => inFolder(partOf(page).version?.folder, file);
   const byFile = new Map<string, Page>();
-  for (const page of content.pages) {
+  for (const page of allPages) {
     if (!page.untranslated) for (const key of fileKeys(page, page.file)) byFile.set(key, page);
   }
   // With translations, a link can name a page's file in any language, `install.vi.md` or `vi/install.md`, translated yet or not.
   // A page made for a value is named by the file it is made from, `[framework]/install.vi.md`.
-  for (const page of languages ? content.pages : []) {
-    for (const key of fileKeys(page, languages?.fileIn(page.language, page.variant?.file ?? page.baseFile) ?? page.file)) {
+  for (const page of languages ? allPages : []) {
+    for (const key of fileKeys(page, languages ? fileOf(page, languages.fileIn(page.language, page.variant?.file ?? page.baseFile)) : page.file)) {
       if (!byFile.has(key)) byFile.set(key, page);
     }
   }
-  // With a folder per language, the default language's files are served without its folder.
-  const assetPaths = new Map(content.assets.flatMap((file): [string, string][] => {
-    const served = languages?.assetPath(file) ?? file;
+  // With a folder per language, the default language's files are served without its folder; in a version, under its prefix.
+  const assetPaths = new Map(parts.flatMap((part) => part.assets.flatMap((file): [string, string][] => {
+    const served = servedPath(part, file);
     return served === file ? [] : [[file, served]];
-  }));
+  })));
   // The site's own stylesheets and scripts, at the addresses their files are served at.
-  const servedPaths = new Set(content.assets.map((file) => assetPaths.get(file) ?? file));
+  const servedPaths = new Set(allAssets.map((file) => assetPaths.get(file) ?? file));
   const siteFile = (key: 'styles' | 'scripts') =>
     config[key].map((file) => {
       const served = assetPaths.get(file) ?? file;
@@ -246,20 +303,54 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
       }
       return served;
     });
+  /**
+   * The settings as pages show them. With versions, the current docs' files are served where their
+   * version's are, under its prefix when it isn't the default, so the logo, a file of the current
+   * docs, is shown from there.
+   */
+  const logo = config.logo;
+  const shown: SiteConfig = versions && logo ? { ...config, logo: { light: assetPaths.get(logo.light) ?? logo.light, dark: assetPaths.get(logo.dark) ?? logo.dark } } : config;
   const siteStyles = siteFile('styles');
   const siteScripts = siteFile('scripts');
   // The site's own components, from `_components/`, and the stylesheets and scripts of those a page uses, which come first, so the site's own can change them.
-  const components = await loadOwnComponents(root, { languages, assets: content.assets, files: dataFiles, math: math !== undefined, warn: (message) => warnings.push(message) });
+  // Each version has its own, in its folder.
+  const componentsIn = new Map<string | undefined, Awaited<ReturnType<typeof loadOwnComponents>>>();
+  for (const part of parts) {
+    const folder = part.version?.folder;
+    componentsIn.set(
+      part.version?.name,
+      await loadOwnComponents(root, { languages, assets: allAssets, files: dataFiles, math: math !== undefined, ...(folder ? { folder } : {}), warn: (message) => warnings.push(message) }),
+    );
+  }
   const withOwn = (own: string[], site: string[]) => (own.length === 0 ? site : [...new Set([...own.map((file) => assetPaths.get(file) ?? file), ...site])]);
   const targets: LinkTargets = {
     byFile,
-    byPath: new Map(content.pages.map((page) => [page.path, page])),
-    assets: new Set(content.assets),
+    byPath: new Map(allPages.map((page) => [page.path, page])),
+    assets: new Set(allAssets),
     ...(assetPaths.size > 0 ? { assetPaths } : {}),
     urls,
   };
-  /** Each page's version in each language, by language and address without the prefix. */
-  const versions = new Map(content.pages.map((page) => [`${page.language}\n${page.basePath}`, page]));
+  /**
+   * What links in a version's pages go to: with versions, a link starting with `/` is read from the
+   * version's top, its folder for files and its first address for pages, so a copied version keeps
+   * working as it was. The current docs, when they are the default version, need nothing more.
+   */
+  const versionTargets = new Map<string | undefined, LinkTargets>();
+  const targetsOfVersion = (page: Page): LinkTargets => {
+    if (!versions) return targets;
+    let found = versionTargets.get(page.version);
+    if (!found) {
+      const place = partOf(page).version as VersionPlace;
+      const name = place.name;
+      found = place.folder || place.prefix ? { ...targets, top: { folder: place.folder, address: (path) => versions.address(name, path), outside: (path) => versions.outside(path) } } : targets;
+      versionTargets.set(page.version, found);
+    }
+    return found;
+  };
+  /** Each page in each language, by language and address without the language's prefix: its translations, in its version. */
+  const translations = new Map(allPages.map((page) => [`${page.language}\n${page.basePath}`, page]));
+  /** The address of the home page of a page's version, without the language's prefix: `''` in the default version, else the version's name. */
+  const homeBase = (page: Page) => partOf(page).version?.prefix ?? '';
   /**
    * With more than one language, a page in each, for the language menu and the links for search
    * engines: its version, or where it has none, such as a page written only in Vietnamese, the
@@ -268,13 +359,53 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   const languageVersions = (page: Page): LanguageVersion[] | undefined => {
     if (!languages || languages.all.length < 2) return undefined;
     return languages.all.flatMap((code): LanguageVersion[] => {
-      const version = versions.get(`${code}\n${page.basePath}`);
+      const version = translations.get(`${code}\n${page.basePath}`);
       if (version) return [{ code, path: version.path, translated: !version.untranslated }];
-      const home = versions.get(`${code}\n`);
+      const home = translations.get(`${code}\n${homeBase(page)}`);
       return home ? [{ code, path: home.path, translated: false }] : [];
     });
   };
+  /** Each page by its version, language and file inside its version, for the version menu: the same page in another version has the same file. */
+  const byPlace = new Map(allPages.map((page) => [`${scope(page.version, page.language)}\n${page.baseFile}`, page]));
+  /**
+   * With versions, what a page shows of its version: the menu, with this page in each version, or
+   * that version's home page where it isn't; the notice; and whether search engines may list it.
+   * On the "not found" page, only the default version's name and home page.
+   */
+  const versionView = (page: Page | undefined): VersionView | undefined => {
+    if (!versions) return undefined;
+    const language = page?.language ?? codes[0] ?? DEFAULT_LANGUAGE;
+    const current = versions.get(page?.version) ?? versions.default;
+    const labelOf = (version: VersionSetting) => version.labels?.[language] ?? version.label;
+    /** A version's home page in the page's language: the page at its first address, or else the first page in its sidebar. */
+    const homeIn = (name: string): string => {
+      const prefix = versions.place(name).prefix;
+      const home = translations.get(`${language}\n${prefix}`) ?? pagesInOrder(trees.get(scope(name, language)) ?? tree, [])[0];
+      return home ? home.path : (languages?.address(language, prefix) ?? prefix);
+    };
+    const sameIn = (name: string) => (page ? byPlace.get(`${scope(name, language)}\n${page.baseFile}`) : undefined);
+    const menu = page
+      ? versions.all.map((version): VersionLink => {
+          const label = labelOf(version);
+          if (version.url !== undefined) return { name: version.name, label, href: version.url, samePage: false };
+          const same = sameIn(version.name);
+          return { name: version.name, label, href: urls.pageHref(same?.path ?? homeIn(version.name)), samePage: same !== undefined };
+        })
+      : [];
+    const kind = page ? versions.notice(current.name) : undefined;
+    const main = versions.default;
+    return {
+      name: current.name,
+      label: labelOf(current),
+      home: urls.pageHref(homeIn(current.name)),
+      menu,
+      ...(kind ? { notice: { kind, label: labelOf(main), href: urls.pageHref(sameIn(main.name)?.path ?? homeIn(main.name)) } } : {}),
+      noIndex: current.noIndex,
+    };
+  };
   const idsByPath = new Map<string, Set<string>>();
+  /** For each language other than the default, what links name its pages written only in it by, besides their own. */
+  const ownTargets = new Map<string, { byFile: Map<string, Page>; byPath: Map<string, Page> }>();
   const languageTargets = new Map<string, LinkTargets>();
   /**
    * What links in a page go to: in another language than the default, a link to a default-language
@@ -282,29 +413,35 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
    * a page in another language stays as written.
    */
   const languageTargetsFor = (page: Page): LinkTargets => {
-    if (!languages || page.language === languages.default) return targets;
+    const base = targetsOfVersion(page);
+    if (!languages || page.language === languages.default) return base;
     const copy = page.untranslated === true;
-    const key = `${page.language}\n${copy}`;
+    const key = `${scope(page.version, page.language)}\n${copy}`;
     let found = languageTargets.get(key);
     if (!found) {
       const language = page.language;
-      // A page written only in this language also answers to its address without the prefix, and
-      // with translations beside their pages, to its file's name without the language: `tips.md` for `tips.vi.md`.
-      const ownFiles = new Map(byFile);
-      const ownPaths = new Map(targets.byPath);
-      for (const each of pagesIn(language)) {
-        if (each.untranslated || versions.has(`${languages.default}\n${each.basePath}`)) continue;
-        if (!ownPaths.has(each.basePath)) ownPaths.set(each.basePath, each);
-        if (languages.parser !== 'dot') continue;
-        for (const key of fileKeys(each, each.variant?.file ?? each.baseFile)) if (!ownFiles.has(key)) ownFiles.set(key, each);
+      let own = ownTargets.get(language);
+      if (!own) {
+        // A page written only in this language also answers to its address without the prefix, and
+        // with translations beside their pages, to its file's name without the language: `tips.md` for `tips.vi.md`.
+        own = { byFile: new Map(byFile), byPath: new Map(targets.byPath) };
+        for (const part of parts) {
+          for (const each of pagesIn(part, language)) {
+            if (each.untranslated || translations.has(`${languages.default}\n${each.basePath}`)) continue;
+            if (!own.byPath.has(each.basePath)) own.byPath.set(each.basePath, each);
+            if (languages.parser !== 'dot') continue;
+            for (const key of fileKeys(each, fileOf(each, each.variant?.file ?? each.baseFile))) if (!own.byFile.has(key)) own.byFile.set(key, each);
+          }
+        }
+        ownTargets.set(language, own);
       }
       found = {
-        ...targets,
-        byFile: ownFiles,
-        byPath: ownPaths,
+        ...base,
+        byFile: own.byFile,
+        byPath: own.byPath,
         localize: (target, fragment) => {
           if (target.language !== languages.default) return target;
-          const version = versions.get(`${language}\n${target.basePath}`);
+          const version = translations.get(`${language}\n${target.basePath}`);
           if (!version) return target;
           // In a copy, a `#` part the translation lacks goes to the original: the copy's readers can't fix it.
           // Copies are built last, so every translation's ids are known by then.
@@ -316,11 +453,12 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     }
     return found;
   };
-  /** The pages made from each file in `[name]` folders, by language and that file, in the order of their values. */
+  /** The pages made from each file in `[name]` folders, by version, language and that file, in the order of their values. */
   const madeFrom = new Map<string, Page[]>();
-  for (const page of content.pages) {
+  const madeKey = (page: Page) => `${scope(page.version, page.language)}\n${page.variant?.file}`;
+  for (const page of allPages) {
     if (!page.variant) continue;
-    const key = `${page.language}\n${page.variant.file}`;
+    const key = madeKey(page);
     madeFrom.set(key, [...(madeFrom.get(key) ?? []), page]);
   }
   for (const made of madeFrom.values()) made.sort((a, b) => (a.variant?.index ?? 0) - (b.variant?.index ?? 0));
@@ -338,7 +476,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     return {
       ...base,
       variant: (found, fragment) => {
-        const made = madeFrom.get(`${found.language}\n${found.variant?.file}`) ?? [found];
+        const made = madeFrom.get(madeKey(found)) ?? [found];
         const names = Object.keys(found.props ?? {});
         const missing = names.filter((name) => !has(name));
         const agree = made.filter((each) => names.every((name) => !has(name) || each.props?.[name] === own[name]));
@@ -368,7 +506,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
           urls,
           folder: root,
           files: dataFiles,
-          assets: content.assets,
+          assets: allAssets,
           assetPaths,
           warn: (message) => warnings.push(message),
           note: (message) => notes.push(message),
@@ -387,7 +525,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     else copied.delete(path);
     sink.add(path, file);
   };
-  for (const asset of content.assets) output(assetPaths.get(asset) ?? asset, { source: join(root, ...asset.split('/')) });
+  for (const asset of allAssets) output(assetPaths.get(asset) ?? asset, { source: join(root, ...asset.split('/')) });
   const generated = (path: string, file: OutputFile) => {
     if (copied.has(path)) {
       warnings.push(`${path} in the content folder is replaced by a file plainnib makes.`);
@@ -409,8 +547,9 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   const navLinks = [...settingsLinks(config), ...folderLinks(tree)];
   // Another language's sidebar repeats the default's `_meta.json` links where it has no `_meta` file of its own.
   const seen = new Set(navLinks.map((link) => `${link.where}\n${link.url}`));
-  for (const code of codes.slice(1)) {
-    for (const link of folderLinks(trees.get(code) as SiteTree)) {
+  for (const other of trees.values()) {
+    if (other === tree) continue;
+    for (const link of folderLinks(other)) {
       const key = `${link.where}\n${link.url}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -450,7 +589,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     // A page without an `image` of its own gets a picture drawn for it, which names a variant's values.
     const drawn = social?.imageFor(page, titleWithValues(pageTree, page));
     const html = renderPage({
-      config,
+      config: shown,
       urls,
       tree: pageTree,
       page,
@@ -475,6 +614,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
       dev: options.dev,
       text: textIn(page.language),
       languages: languageVersions(page),
+      versions: versionView(page),
       styles: withOwn(rendered.styles, siteStyles),
       scripts: withOwn(rendered.scripts, siteScripts),
     });
@@ -503,6 +643,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
       ...(lastUpdated ? { lastUpdated } : {}),
       ...(page.fields ? { fields: page.fields } : {}),
       ...(page.props ? { props: page.props } : {}),
+      ...(page.version !== undefined ? { version: page.version } : {}),
     };
     pages.push(info);
     // Search results and llms.txt name the values of a page made for each, so its pages can be told apart: "Install (Astro)".
@@ -530,6 +671,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
       const fromPage: string[] = [];
       // A copy's content is its original's, so the words plainnib adds to it, such as a callout's label, are too.
       const contentLanguage = copy && languages ? languages.default : page.language;
+      const components = componentsIn.get(page.version);
       const renderOptions = { codeCopy: config.codeCopy, files: dataFiles, apis, language: contentLanguage, text: textIn(contentLanguage), math, mermaid: config.mermaid, typescript, typeFiles, components };
       const rendered = await renderer
         .render(page, pageTargets, (message) => fromPage.push(message), renderOptions)
@@ -572,8 +714,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
 
   // Pages with a graph are finished last, now that every page's links are known.
   if (held.length > 0) {
-    /** The site's sections: the folders at the top of the content folder, by name. */
-    const sections = [...new Set(content.pages.map(sectionNameOf).filter((name) => name !== ''))];
+    /** Each version's sections: the folders at the top of its folder, by name. Without versions, the content folder's. */
+    const sectionsIn = new Map(parts.map((part) => [part.version?.name, [...new Set(part.pages.map(sectionNameOf).filter((name) => name !== ''))]]));
     /** Each graph, laid out once for every page that shows it; or, when it has too many pages to draw, how many. */
     const graphs = new Map<string, Graph | number>();
     const graphPage = (each: Page): GraphPage => ({
@@ -586,6 +728,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     });
     for (const { page, rendered, actions, lastUpdated } of held) {
       const copy = page.untranslated === true;
+      const sections = sectionsIn.get(page.version) ?? [];
       // A graph's words are those of the page's content, which in a copy is its original's.
       const words = textIn(copy && languages ? languages.default : page.language);
       let drawn = false;
@@ -593,17 +736,22 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
         const { section } = request;
         if (section !== undefined && !sections.includes(section)) {
           const named = sections.map((name) => `"${name}"`);
+          // In a version, the sections are its own: a graph shows its version's pages only.
+          const folder = partOf(page).version?.folder;
+          const [site, top] = folder ? [`the version "${page.version}"`, `${folder}/`] : ['the site', 'the content folder'];
           throw new Error(
-            `${request.at}: "section" on <GraphView> is "${section}", but the site has no section by that name. ` +
-              (named.length > 0 ? `Its sections, the folders at the top of the content folder, are ${listOf(named, 'en')}.` : 'It has no sections, which are the folders at the top of the content folder.') +
+            `${request.at}: "section" on <GraphView> is "${section}", but ${site} has no section by that name. ` +
+              (named.length > 0 ? `Its sections, the folders at the top of ${top}, are ${listOf(named, 'en')}.` : `It has no sections, which are the folders at the top of ${top}.`) +
               ' Leave "section" out to draw every page.',
           );
         }
-        // A graph draws the pages in the page's language: every one, or one section's.
-        const key = `${page.language}\n${section ?? ''}`;
+        // A graph draws the pages in the page's version and language: every one, or one section's.
+        const key = `${scope(page.version, page.language)}\n${section ?? ''}`;
         let graph = graphs.get(key);
         if (graph === undefined) {
-          const shown = ordered.filter((each) => each.language === page.language && (section === undefined || sectionNameOf(each) === section));
+          const shown = ordered.filter(
+            (each) => each.version === page.version && each.language === page.language && (section === undefined || sectionNameOf(each) === section),
+          );
           graph = shown.length > MOST_PAGES ? shown.length : graphOf(shown.map(graphPage));
           graphs.set(key, graph);
         }
@@ -653,7 +801,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     const own = target && (anchor.where.startsWith(`${target.file}:`) || anchor.where === sourceOf(target));
     let which = own ? 'this page' : target?.generated ? `the page /${target.path}/ (made from ${target.generated.from})` : (target?.file ?? 'that page');
     // When some of the pages made from a file in `[name]` folders have the id, such as by <show>, the one that doesn't is named by its address.
-    const made = target?.variant ? (madeFrom.get(`${target.language}\n${target.variant.file}`) ?? []) : [];
+    const made = target?.variant ? (madeFrom.get(madeKey(target)) ?? []) : [];
     if (made.some((each) => idsByPath.get(each.path)?.has(anchor.fragment))) {
       which = own ? `this page at /${target?.path}/` : `the page /${target?.path}/ (made from ${target?.file})`;
     }
@@ -666,7 +814,18 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   // One "not found" page, in the default language.
   const notFoundText = textIn(codes[0] ?? DEFAULT_LANGUAGE);
   generated('404.html', {
-    data: renderPage({ config, urls, tree, html: notFoundHtml(urls, notFoundText), toc: [], dev: options.dev, text: notFoundText, styles: siteStyles, scripts: siteScripts }),
+    data: renderPage({
+      config: shown,
+      urls,
+      tree,
+      html: notFoundHtml(urls, notFoundText),
+      toc: [],
+      dev: options.dev,
+      text: notFoundText,
+      versions: versionView(undefined),
+      styles: siteStyles,
+      scripts: siteScripts,
+    }),
   });
   generated('.nojekyll', { data: '' });
   generated('_plainnib/style.css', { source: join(ASSETS_DIR, 'style.css') });
@@ -706,6 +865,18 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     ...(languages
       ? { languages: languages.all.map((code): LanguageInfo => ({ code, name: languages.name(code), ...(code === languages.default ? { default: true } : {}) })) }
       : {}),
+    ...(versions
+      ? {
+          versions: versions.all.map(
+            (version): VersionInfo => ({
+              name: version.name,
+              label: version.label,
+              ...(version.default ? { default: true as const } : {}),
+              ...(version.url !== undefined ? { url: version.url } : {}),
+            }),
+          ),
+        }
+      : {}),
     pages,
   };
   generated('_plainnib/pages.json', { data: JSON.stringify(pagesFile, null, 2) });
@@ -717,7 +888,10 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   }
   // With translations, each language has its own llms files: `llms.txt` for the default language, `vi/llms.txt` for Vietnamese.
   const llmsLanguages = languages?.all.map((code) => ({ code, name: languages.name(code), home: languages.address(code, '') }));
-  for (const [path, data] of llmsFiles(config, urls, llmsPages, llmsLanguages)) generated(path, { data });
+  // With versions, the llms files list the default version's pages, for now.
+  // The two lists have an entry for each page, in the same order.
+  const llmsShown = versions ? llmsPages.filter((_, i) => pages[i]?.version === versions.default.name) : llmsPages;
+  for (const [path, data] of llmsFiles(config, urls, llmsShown, llmsLanguages)) generated(path, { data });
 
   // Header, banner and folder-file links are site paths such as `/status/`; check them against every file made.
   for (const link of navLinks) {
@@ -744,9 +918,9 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
 
 const isWeb = (url: string) => /^https?:\/\//i.test(url);
 
-/** Links in the settings: header links, the banner and GitHub. */
+/** Links in the settings: header links, the banner, GitHub and the versions hosted elsewhere. */
 function settingsLinks(config: SiteConfig): ExternalLink[] {
-  const hrefs = [...config.links.map((link) => link.href), config.banner?.href, config.github?.href];
+  const hrefs = [...config.links.map((link) => link.href), config.banner?.href, config.github?.href, ...(config.versions ?? []).map((version) => version.url)];
   return hrefs.filter((href): href is string => !!href).map((url) => ({ url, where: CONFIG_FILE }));
 }
 
@@ -757,6 +931,70 @@ function folderLinks(folder: TreeFolder): ExternalLink[] {
     if (node.type !== 'link') return [];
     return [{ url: node.href, where: node.where }];
   });
+}
+
+/**
+ * The `openapi` entries whose pages are in a version: those whose file is in the version's folder,
+ * and for the current docs, those whose file is in no version's. Each makes its pages in that same
+ * version, so its `folder` must be inside the version's folder too.
+ */
+function openApiIn(settings: OpenApiSetting[], versions: Versions, content: Content): OpenApiSetting[] {
+  const place = content.version as VersionPlace;
+  const folders = versions.local.map((version) => versions.place(version.name).folder).filter((folder) => folder !== '');
+  const inside = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
+  const versionOf = (path: string) => folders.find((folder) => inside(path, folder)) ?? '';
+  return settings.filter((setting) => {
+    if (versionOf(setting.file) !== place.folder) return false;
+    if (versionOf(setting.folder) !== place.folder) {
+      const where = place.folder ? `in ${place.folder}/, the version "${place.name}"` : 'in the current docs, outside the versions\' folders';
+      const example = inFolder(place.folder, 'reference/api');
+      throw new Error(
+        `${CONFIG_FILE}: the "openapi" entry for ${setting.file} makes its pages in ${setting.folder}, but its file is ${where}. ` +
+          `An OpenAPI file's pages are made in its own version, so write a folder there, such as "${example}".`,
+      );
+    }
+    return true;
+  });
+}
+
+/**
+ * Notes for the folders in `versions/` that no entry of the `versions` setting names: they are
+ * copies of the docs' versions, read only as the versions the setting lists, and never as pages.
+ */
+async function unlistedVersions(root: string, versions: Versions | undefined): Promise<string[]> {
+  let names: string[];
+  try {
+    const entries = await readdir(join(root, VERSIONS_FOLDER), { withFileTypes: true });
+    names = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith('.')).map((entry) => entry.name).sort();
+  } catch {
+    return [];
+  }
+  const listed = new Set(versions?.local.map((version) => version.name));
+  const unlisted = names.filter((name) => !listed.has(name));
+  if (unlisted.length === 0) return [];
+  const folders = listOf(unlisted.map((name) => `${VERSIONS_FOLDER}/${name}/`), 'en');
+  return [
+    `${folders} ${unlisted.length > 1 ? 'are' : 'is'} left out of the site: the folder ${VERSIONS_FOLDER}/ holds copies of the docs' versions, ` +
+      `built only when the "versions" setting in ${CONFIG_FILE} lists them, such as {"name": "${unlisted[0]}"}.`,
+  ];
+}
+
+/**
+ * Reads the sidebar links starting with `/` in a version's `_meta.json` files from the version's
+ * top, as the links in its pages are: `/guides/` in 1.x goes to `/1.x/guides/`.
+ */
+function versionLinks(folder: TreeFolder, versions: Versions, content: Content): void {
+  const name = content.version?.name;
+  if (name === undefined || !content.version?.prefix) return;
+  for (const node of folder.children) {
+    if (node.type === 'folder') versionLinks(node, versions, content);
+    if (node.type !== 'link' || node.external || !node.href.startsWith('/') || node.href.startsWith('//')) continue;
+    const [, path = '', rest = ''] = /^\/([^?#]*)(.*)$/.exec(node.href) ?? [];
+    const trailing = path.endsWith('/') || path === '' ? '/' : '';
+    const bare = path.replace(/\/+$/, '');
+    if (versions.outside(bare)) continue;
+    node.href = `/${versions.address(name, bare)}${trailing}${rest}`;
+  }
 }
 
 function htmlPath(page: Page): string {

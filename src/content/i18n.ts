@@ -1,5 +1,6 @@
 import type { I18nSetting } from '../config.ts';
 import { addressKey, isGroupFolder, META_FILE, PAGE_FILE, type Content, type Page } from './load.ts';
+import { inFolder } from './versions.ts';
 
 /*
  * Translated content, from the `i18n` setting. With `"parser": "dot"`, a translation sits beside its
@@ -126,15 +127,15 @@ export class Languages {
     throw new Error(`${where}: its address /${page.basePath}/ would start with /${first}/, where the "${code}" pages are. Rename the folder "${first}".${hint}`);
   }
 
-  /** Like `checkPage`, for a file that isn't a page, such as an image. */
-  checkAsset(file: string): void {
+  /** Like `checkPage`, for a file that isn't a page, such as an image. `shown` is the file as messages name it, when it is in a version's folder. */
+  checkAsset(file: string, shown = file): void {
     const inFolder = this.parser === 'dir' && this.#codes.has(file.split('/')[0] ?? '');
     const base = inFolder ? file.slice(file.indexOf('/') + 1) : file;
     const code = this.#codeAt(base);
     if (code === undefined) return;
     const first = base.split('/')[0] ?? '';
     const what = base.includes('/') ? `the folder "${first}"` : 'the file';
-    throw new Error(`${file}: it would be served at /${this.assetPath(file)}, among the "${code}" pages. Rename ${what}.`);
+    throw new Error(`${shown}: it would be served at /${this.assetPath(file)}, among the "${code}" pages. Rename ${what}.`);
   }
 
   /** The language whose code the first part of a path is, compared without capitals. */
@@ -172,7 +173,7 @@ export function addUntranslatedPages(content: Content): void {
         const original = page.generated ? `${page.generated.what} (made from ${page.generated.from})` : page.file;
         throw new Error(
           `${clash.file} would be the page at /${clash.path}/, where ${original} is shown until it is translated into "${language}". ` +
-            `If it is that translation, name it ${languages.fileIn(language, page.baseFile)}; if not, rename it or change its "slug".`,
+            `If it is that translation, name it ${inFolder(content.version?.folder, languages.fileIn(language, page.baseFile))}; if not, rename it or change its "slug".`,
         );
       }
       taken.set(addressKey(copy.path), copy);

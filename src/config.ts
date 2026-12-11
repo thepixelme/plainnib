@@ -1,6 +1,7 @@
-import { statSync } from 'node:fs';
+import { lstatSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, posix, resolve } from 'node:path';
+import { addressPartProblem } from './content/load.ts';
 import { encodePath, isScriptUrl } from './util.ts';
 
 export const CONFIG_FILE = 'plainnib.json';
@@ -76,6 +77,11 @@ export interface SiteConfig {
   frontmatter?: string | Record<string, unknown>;
   /** The languages the content is written in, and how files say theirs. Default: none, one language. */
   i18n?: I18nSetting;
+  /**
+   * The docs' versions, newest first: the current docs, then each copy in `versions/`, and versions
+   * hosted elsewhere. Default: none, one version.
+   */
+  versions?: VersionSetting[];
   /**
    * Draw TeX between dollar signs, and in `math` code blocks, as math, at build time. Needs the
    * `temml` package, which the site installs. Default: false, because dollar signs are common in docs.
@@ -166,6 +172,30 @@ export interface I18nSetting {
    */
   text?: string | Record<string, unknown>;
 }
+
+/** One entry of the `versions` setting, read. */
+export interface VersionSetting {
+  /** Its name, which starts its pages' addresses unless it is the default: `1.x`. */
+  name: string;
+  /** What the menu and the notices call it: `label`, in the default language when it gives one for each, or else its name. */
+  label: string;
+  /** With translations, what the menu and the notices call it in each language, when `label` gives one for each, by language code. */
+  labels?: Record<string, string>;
+  /** For a version built and hosted elsewhere, its address: it is in the menu, and nothing more. */
+  url?: string;
+  /** Set on the default version, whose pages' addresses have no prefix: the entry marked `default`, or else the first. */
+  default: boolean;
+  /**
+   * The notice on its pages. Unset, it follows its place: before the default version, it isn't
+   * released yet, and after it, it is no longer maintained. `none` turns the notice off.
+   */
+  banner?: 'none' | 'unreleased' | 'unmaintained';
+  /** Ask search engines to leave its pages out. Default: false. */
+  noIndex: boolean;
+}
+
+/** The folder in the content folder that holds the copies of the docs' versions, each in a folder named after it. */
+export const VERSIONS_FOLDER = 'versions';
 
 /**
  * A language code, which becomes part of page addresses: a language in 2 or 3 small letters, then
@@ -279,6 +309,8 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
   };
   const i18n = readI18n(input.i18n);
   if (i18n) config.i18n = i18n;
+  const versions = readVersions(input.versions, folder, i18n);
+  if (versions) config.versions = versions;
   const socialImages = readSocialImages(input.socialImages);
   if (socialImages) config.socialImages = socialImages;
   const webmcp = readWebMcp(input.webmcp);
@@ -687,6 +719,157 @@ function readI18n(value: unknown): I18nSetting | undefined {
     }
   }
   return setting;
+}
+
+const VERSION_KEYS = ['name', 'label', 'url', 'default', 'banner', 'noIndex'];
+
+/**
+ * Reads a version's `label`: the name the menu and the notices show, or with translations, an
+ * object of one for each language, by its code, such as {"en": "Next", "vi": "Bản tiếp theo"}.
+ * A language without one shows the default language's, or else the version's name.
+ */
+function readVersionLabel(value: unknown, at: string, i18n: I18nSetting | undefined): string | Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === 'string' && value.trim() !== '') return value.trim();
+  if (i18n && isObject(value)) {
+    const labels: Record<string, string> = {};
+    for (const [code, label] of Object.entries(value)) {
+      if (!i18n.languages.includes(code)) {
+        throw new Error(`${CONFIG_FILE}: ${at} has "${code}", which isn't one of the codes in "i18n.languages": ${i18n.languages.map((each) => `"${each}"`).join(', ')}.`);
+      }
+      if (typeof label !== 'string' || label.trim() === '') throw new Error(`${CONFIG_FILE}: ${at}."${code}" must be the name the version menu shows in that language, such as "Next".`);
+      labels[code] = label.trim();
+    }
+    return labels;
+  }
+  const each = i18n ? `, or an object with one for each language, such as {"${i18n.languages[0]}": "Next"}` : '';
+  throw new Error(`${CONFIG_FILE}: ${at} must be the name the version menu shows, such as "Next"${each}.`);
+}
+const VERSIONS_EXAMPLE = '[{"name": "2.0"}, {"name": "1.x"}]';
+
+/**
+ * Reads `versions`: the docs' versions, newest first. The first is the current docs, the content
+ * folder's own pages; each other one is a copy in `versions/<name>/`, which must be there, or is
+ * hosted elsewhere, at its `url`. Names become part of page addresses, so they are checked as a
+ * `slug` is, and against the language codes and each other.
+ */
+function readVersions(value: unknown, folder: string, i18n: I18nSetting | undefined): VersionSetting[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(`${CONFIG_FILE}: "versions" must be a list of the docs' versions, newest first, the current docs first, such as ${VERSIONS_EXAMPLE}.`);
+  }
+  const read = value.map((item, i): VersionSetting & { marked: boolean } => {
+    const at = `"versions[${i}]"`;
+    if (!isObject(item)) throw new Error(`${CONFIG_FILE}: ${at} must be an object, such as {"name": "1.x"}.`);
+    for (const key of Object.keys(item)) {
+      if (!VERSION_KEYS.includes(key)) {
+        throw new Error(`${CONFIG_FILE}: ${at} has "${key}", which isn't one of its settings: ${VERSION_KEYS.map((k) => `"${k}"`).join(', ')}.`);
+      }
+    }
+    const name = item.name;
+    if (typeof name !== 'string' || name.trim() === '') throw new Error(`${CONFIG_FILE}: ${at} needs "name", the version's name, such as "1.x".`);
+    const problem = addressPartProblem(name);
+    if (problem) {
+      throw new Error(`${CONFIG_FILE}: ${at}."name" ${problem}. A version's name starts its pages' addresses, so use letters, digits, "-", "_" and ".", such as "1.x".`);
+    }
+    if (name.toLowerCase() === '_plainnib') {
+      throw new Error(`${CONFIG_FILE}: ${at}."name" can't be "${name}": its pages' addresses would start with /${name}/, where plainnib keeps its own files. Choose another name.`);
+    }
+    const code = i18n?.languages.find((each) => each.toLowerCase() === name.toLowerCase());
+    if (code !== undefined) {
+      throw new Error(
+        `${CONFIG_FILE}: ${at}."name" is "${name}", the code of a language in "i18n.languages", so its pages' addresses, /${name}/…, would be those of the "${code}" pages. Choose another name.`,
+      );
+    }
+    const labels = readVersionLabel(item.label, `${at}."label"`, i18n);
+    for (const key of ['default', 'noIndex'] as const) {
+      if (item[key] !== undefined && typeof item[key] !== 'boolean') throw new Error(`${CONFIG_FILE}: ${at}."${key}" must be true or false.`);
+    }
+    const banner = item.banner;
+    if (banner !== undefined && banner !== 'none' && banner !== 'unreleased' && banner !== 'unmaintained') {
+      throw new Error(
+        `${CONFIG_FILE}: ${at}."banner" must be "unreleased", "unmaintained" or "none", for no notice, not ${JSON.stringify(banner)}. ` +
+          'Leave it out to have the notice follow the version\'s place: before the default version it is "unreleased", after it "unmaintained".',
+      );
+    }
+    const setting: VersionSetting & { marked: boolean } = {
+      name,
+      label: (typeof labels === 'string' ? labels : labels?.[i18n?.defaultLanguage ?? '']) ?? name,
+      ...(typeof labels === 'object' ? { labels } : {}),
+      default: false,
+      noIndex: item.noIndex === true,
+      marked: item.default === true,
+      ...(banner === undefined ? {} : { banner }),
+    };
+    if (item.url !== undefined) {
+      const url = typeof item.url === 'string' ? URL.canParse(item.url.trim()) && new URL(item.url.trim()) : undefined;
+      if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) {
+        throw new Error(`${CONFIG_FILE}: ${at}."url" must be the full address of the site where the version is, such as "https://v1.example.com/", not ${JSON.stringify(item.url)}.`);
+      }
+      if (i === 0) {
+        throw new Error(`${CONFIG_FILE}: ${at} is the current docs, the pages in the content folder, so it can't have "url". List the current docs first, then the other versions.`);
+      }
+      // Only a version built here has pages, for a notice, a tag for search engines or the addresses without a prefix.
+      const own = ['default', 'banner', 'noIndex'].find((key) => item[key] !== undefined && item[key] !== false);
+      if (own) {
+        throw new Error(`${CONFIG_FILE}: ${at} is hosted elsewhere, at its "url", so "${own}" means nothing for it: only the versions built here have pages. Leave "${own}" out.`);
+      }
+      setting.url = url.href;
+    }
+    return setting;
+  });
+
+  const seen = new Map<string, string>();
+  for (const { name } of read) {
+    // Compared as a Mac or Windows disk compares folder names, since names start addresses.
+    const key = name.normalize('NFC').toLowerCase();
+    const earlier = seen.get(key);
+    if (earlier !== undefined) {
+      const twice = earlier === name ? `"${name}" twice` : `"${earlier}" and "${name}", which differ only in capitals or in how accented letters are written, so their pages' addresses would be one`;
+      throw new Error(`${CONFIG_FILE}: "versions" has ${twice}. Name each version once.`);
+    }
+    seen.set(key, name);
+  }
+  const marked = read.filter((version) => version.marked);
+  if (marked.length > 1) {
+    throw new Error(`${CONFIG_FILE}: "versions" marks ${marked.map((version) => `"${version.name}"`).join(' and ')} as "default". Mark only one of them, the version whose pages' addresses have no prefix.`);
+  }
+  const chosen = marked[0] ?? read[0];
+  if (chosen?.banner === 'unreleased' || chosen?.banner === 'unmaintained') {
+    throw new Error(
+      `${CONFIG_FILE}: the version "${chosen.name}" is the default, so its pages have no notice to point readers to another version, and "banner": "${chosen.banner}" means nothing for it. ` +
+        'Leave "banner" out, or set it on the version it describes.',
+    );
+  }
+  // Each version after the first is a copy of the docs in its folder, unless it is hosted elsewhere.
+  for (const [i, version] of read.entries()) {
+    if (i === 0 || version.url !== undefined) continue;
+    const path = `${VERSIONS_FOLDER}/${version.name}`;
+    let link: string | undefined;
+    let isFolder = false;
+    try {
+      // As everywhere in the content folder, a link isn't followed, so no folder outside it can reach the site through one.
+      if (lstatSync(join(folder, VERSIONS_FOLDER)).isSymbolicLink()) {
+        link = VERSIONS_FOLDER;
+      } else {
+        const stat = lstatSync(join(folder, VERSIONS_FOLDER, version.name));
+        if (stat.isSymbolicLink()) link = path;
+        isFolder = stat.isDirectory();
+      }
+    } catch {
+      // Said below.
+    }
+    if (link) {
+      throw new Error(`${CONFIG_FILE}: the version "${version.name}" is read from ${path}/, but ${link} is a link, which plainnib doesn't follow. Put the folder itself there, not a link to it.`);
+    }
+    if (!isFolder) {
+      throw new Error(
+        `${CONFIG_FILE}: "versions[${i}]" is the version "${version.name}", whose pages are read from the folder ${path}/ in the content folder, but there is no such folder. ` +
+          'Copy the docs of that version there, or give its "url" if it is hosted elsewhere.',
+      );
+    }
+  }
+  return read.map(({ marked: _, ...version }) => ({ ...version, default: version.name === chosen?.name }));
 }
 
 const FEEDBACK_EXAMPLE ='{"url": "https://example.com/docs-feedback"} or {"github": true}';
