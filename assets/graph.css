@@ -1,0 +1,103 @@
+/* plainnib graph of the pages. Loaded after style.css on pages with a <GraphView>. The drawing is
+   SVG, made when the site is built; assets/graph.js moves and zooms it, and lights up a page's
+   neighbours. Colours come from the theme, so the graph follows dark mode and the accent colour. */
+
+.prose .graph { position: relative; margin: 1.25em 0; }
+.graph-drawing {
+  display: block;
+  /* As wide as the text, and as high as that makes it: the height asked for at the width the
+     drawing is made for, less on a phone. It leaves room above and below to scroll the page by. */
+  width: 100%;
+  height: auto;
+  max-height: 70vh;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-soft);
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* With the script, the drawing takes the pointer to move and zoom. */
+:root.js .graph-drawing { touch-action: none; cursor: grab; }
+/* A click on the drawing can focus it, but only its dots are reached by the keyboard, so it shows no ring. */
+.graph-drawing:focus { outline: none; }
+:root.js .graph-moving .graph-drawing { cursor: grabbing; }
+
+.graph-lines line {
+  stroke: color-mix(in srgb, var(--muted) 45%, transparent);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+.graph-dot circle {
+  fill: color-mix(in srgb, var(--accent) 70%, var(--bg-soft));
+  stroke: var(--bg-soft);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+.graph-dot text {
+  /* Labels keep their size as the drawing zooms: assets/graph.js sets how much it is zoomed. */
+  font-size: calc(var(--graph-label, 11px) / var(--graph-zoom, 1));
+  font-family: var(--font);
+  fill: var(--fg);
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: var(--bg-soft);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+/* The page the graph is on. */
+.graph-dot[aria-current="page"] circle { fill: var(--accent); stroke: var(--fg); stroke-width: 2px; }
+.graph-dot[aria-current="page"] text { font-weight: 600; }
+.graph-dot:hover circle { fill: var(--accent); }
+.graph-dot:focus { outline: none; }
+.graph-dot:focus-visible circle { fill: var(--accent); stroke: var(--fg); stroke-width: 3px; }
+.graph-dot:focus-visible text { font-weight: 600; text-decoration: underline; }
+/* Labels there isn't room for, at this zoom, until their page is lit up. */
+.graph-quiet:not(.is-lit) text { display: none; }
+
+/* A page pointed at or focused, its neighbours and the lines between them; the rest fade. */
+.graph-dot, .graph-lines line { transition: opacity 0.15s; }
+.graph-lit .graph-dot:not(.is-lit) { opacity: 0.25; }
+.graph-lit .graph-lines line:not(.is-lit) { opacity: 0.2; }
+.graph-lines line.is-lit { stroke: var(--accent); stroke-width: 1.5px; }
+.graph-dot.is-lit circle { fill: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  .graph-dot, .graph-lines line { transition: none; }
+}
+
+/* The title and description of the page lit up, over the top left corner of the drawing. */
+.graph-info {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 0;
+  margin: 8px 0 0;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.graph-info strong { color: var(--fg); }
+.graph-info[hidden] { display: none; }
+
+.prose .graph-list { margin-top: 0.5em; }
+.prose .graph-list > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+.prose .graph-list > ul { font-size: 14px; }
+
+/* On a phone the drawing is about half as wide as it was made for, so without the script, which
+   sizes labels for the width it finds, they are drawn larger. */
+@media (max-width: 40rem) {
+  .graph-drawing { --graph-zoom: 0.6; }
+}
+
+@media print {
+  .graph-drawing { max-height: none; break-inside: avoid; }
+  .graph-info { display: none; }
+}

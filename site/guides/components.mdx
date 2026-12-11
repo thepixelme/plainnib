@@ -1,6 +1,6 @@
 ---
 title: Components
-description: Callouts, cards, steps, tabs, accordions, file trees, an inline table of contents, type tables, JSON Schemas and components of your own, in .mdx pages.
+description: Callouts, cards, steps, tabs, accordions, file trees, an inline table of contents, type tables, JSON Schemas, a graph of the pages and components of your own, in .mdx pages.
 ---
 
 A page whose file ends in `.mdx` can use the components on this page as well as everything Markdown does. `.md` pages stay plain Markdown, so a `<` or `{` in them is just text.
@@ -315,6 +315,31 @@ Two more components show reference docs made from files:
 - `APIOperation` shows one operation of an OpenAPI file. See [API reference pages](api-reference.md#one-operation-in-any-page).
 - `McpTools` shows the tools an MCP server lists. See [MCP tool pages](mcp-tools.mdx).
 
+## A graph of the pages
+
+`GraphView` draws the site's pages as dots, with a line between two pages when one links to the other. A page with more links has a bigger dot, and the page showing the graph has a ring around its dot.
+
+```mdx
+<GraphView />
+
+<GraphView section="guides" height={480} />
+```
+
+- `section` draws one section's pages. It is the name of a folder at the top of the content folder, such as `guides`. Without it, the graph has every page.
+- `height` is the drawing's height in pixels, from 160 to 1600. It is 400 if left out, and less on a narrow screen.
+
+Each dot links to its page. Point at a dot, or reach it with the Tab key, to see the page's title and description and light up the pages it is joined to. Drag to move the drawing, zoom with the wheel or two fingers, and double-click away from the dots to see it whole again.
+
+A graph shows the pages in the page's language. The links the [link check](checking-links.md) follows in a page make its lines: Markdown links, cards, `<a href>`, links in included files and in your own components, and home page buttons. Links to other sites, to missing pages and to the page itself make none.
+
+The drawing is laid out when the site is built, so it comes out the same each time, shows without JavaScript and prints. Under it, a closed list, "Pages and their links", names each page and the pages it links to. Screen readers can use the list, and it is what the Markdown copy has in place of the drawing. Search leaves the graph and the list out.
+
+A graph draws up to 2,000 pages. With more, the build warns and the page shows a note in its place, so draw one section with `section`. Past 300 pages, only the 300 with the most links have their titles written under their dots; the rest show theirs when you point at them.
+
+This site's pages:
+
+<GraphView />
+
 ## Your own components
 
 A site can have components of its own. Each `.mdx` file in `_components/`, at the top of the content folder, is a component named after its file: `_components/Badge.mdx` is `<Badge>`. A name starts with a capital letter, then has letters and digits, and can't be one of the components on this page.
@@ -403,5 +428,6 @@ AI tools, search and the MCP server read each page as Markdown, so every compone
 | Schema | its title or type in bold, then a nested list of its fields |
 | APIOperation | headings, tables and lists, with the curl sample |
 | McpTools | a heading for each tool, its description and hints, and its input and output as nested lists |
+| GraphView | a list of the pages, each with a nested list of the pages it links to |
 | show | its content, on the pages that show it; nothing on the others |
 | your own | what it expands to, or its Markdown form when it has one |
