@@ -6,6 +6,12 @@
  * `[name]` folders can make, and how large math can grow.
  */
 
+/**
+ * The largest data file read, in bytes: an OpenAPI, AsyncAPI or GraphQL file, a file a `$ref`
+ * reaches, or a data file a page shows. The largest real API files are around 10 MB, such as
+ * GitHub's own; a file far past that is a mistake, or would stall the build parsing it.
+ */
+export const MAX_DATA_FILE_BYTES = 50 * 1024 * 1024;
 /** The largest file a page can include, in bytes. */
 export const MAX_INCLUDE_BYTES = 1024 * 1024;
 /** How deeply includes can nest: a page including a file that includes another counts 2. */

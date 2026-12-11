@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { MAX_DATA_FILE_BYTES } from '../src/limits.ts';
 import { loadOpenApi } from '../src/openapi/load.ts';
 import type { ApiModel, ApiOperation } from '../src/openapi/model.ts';
 import { findOperation, planPages } from '../src/openapi/pages.ts';
@@ -269,6 +270,10 @@ test('refuses Swagger 2.0, other versions and files that are not OpenAPI, naming
   assert.throws(read('none.yaml'), /^Error: The OpenAPI file none\.yaml doesn't say its version/);
   assert.throws(read('bad.yaml'), /^Error: The OpenAPI file bad\.yaml isn't valid YAML/);
   assert.throws(read('missing.yaml'), { message: "The OpenAPI file missing.yaml isn't there." });
+  // A file past the size limit is refused before it is read; the file is sparse, so it takes no room on disk.
+  await writeFile(join(dir, 'huge.yaml'), 'openapi: 3.1.0\n');
+  await truncate(join(dir, 'huge.yaml'), MAX_DATA_FILE_BYTES + 1);
+  assert.throws(read('huge.yaml'), { message: 'The OpenAPI file huge.yaml is larger than 50 MB, the most a data file read here can be.' });
 });
 
 test('refuses an OpenAPI file or a $ref outside the content folder; broken $refs are warnings naming the file and line', async () => {
