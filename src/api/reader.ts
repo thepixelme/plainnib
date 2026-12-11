@@ -38,7 +38,8 @@ export interface ReaderPages {
   /**
    * Leave that file out of the site, which otherwise serves it like any other file of the content
    * folder: for a file that holds what readers aren't meant to see, such as griffe's JSON, which
-   * names the folder on the computer it was made on.
+   * names the folder on the computer it was made on. It is left out under every name it has in
+   * the content folder, however the settings name it (see `ApiFiles.hide`), in every version.
    */
   hideFile?: boolean;
   /** The pages, in the sidebar's order, unless a `_meta.json` in their folder orders them. */
@@ -74,6 +75,13 @@ export interface ReaderPage {
   description: string;
   /** What it is, for messages, such as `the API page for the tag "Orders"`. */
   what: string;
+  /**
+   * What its edit link opens, when the site has them (`"edit": true` in `github`): a file by its
+   * path from the top of the repository, such as `src/geometry/shapes.py` for a page made from
+   * that file's source, or `null` for no edit link. Without it, the link opens the file the
+   * pages are made from, as a written page's opens its own file.
+   */
+  edit?: string | null;
   /**
    * Makes its content when the page is rendered: the blocks of its Markdown tree, as an expanding
    * component makes them (see src/markdown/expand.ts). A heading made with `madeHeading` gets an

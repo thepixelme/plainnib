@@ -143,7 +143,8 @@ It copies the files the build reads from the content folder: pages, `_meta.json`
 Then it changes the settings, and says what it changed:
 
 - It adds `{ "name": "2.0" }` to `versions`, after the first entry, the current docs. A site without versions gets the setting, with the current docs first as `{ "name": "latest", "label": "Latest" }`, which you can rename.
-- Each [`openapi` entry](api-reference.md) whose file it copied gets a copy, with its `file` and its `folder` in the version's folder, so the version keeps the API it had.
+- Each [`openapi`](api-reference.md), [`asyncapi`](asyncapi.md), [`graphql`](graphql.md) and [`python`](python.md) entry whose file it copied gets a copy, with its `file` and its `folder` in the version's folder, so the version keeps the API it had. An entry that names its file through a link, which isn't copied, or in other capitals gets a copy that names the file copied. A `graphql` entry's `examples` file points at its copy too, and a `python` entry keeps its `source`, a folder of the repository.
+- Each [`html` folder](html-pages.md) whose files it copied is added to `html` again, in the version's folder, so its HTML files are pages in the version too.
 - It writes `plainnib.json` back with two spaces for each level, keeping the other settings and their order.
 
 `--default` makes the new version the default one, whose addresses have no prefix, for sites whose current docs are for a release that isn't out yet. A site without versions then names the current docs `next`, at `/next/`.

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants, rmdirSync, rmSync } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { fileOnDisk } from '../api/files.ts';
 import { addApiPages } from '../api/pages.ts';
 import { fontsLeftOut } from '../build.ts';
 import { API_SETTING_NAMES, API_SETTINGS, CONFIG_FILE, loadConfig, versionNameProblem, VERSIONS_FOLDER, type ApiEntry, type SiteConfig, type VersionSetting } from '../config.ts';
@@ -101,7 +102,6 @@ export async function makeVersion(folder: string, name: string, options: MakeVer
 
   const ignore = new Set((options.ignore ?? []).map((path) => resolve(path)));
   const { files, builds } = await docsFiles(root, ignore);
-  const copied = new Set(files);
   await checkDefaultVersion(root, config, name, options.makeDefault === true, [...ignore, ...builds.map((build) => join(root, ...build.split('/')))]);
 
   // The version's place in the setting: after the first entry, the current docs.
@@ -124,16 +124,21 @@ export async function makeVersion(folder: string, name: string, options: MakeVer
   if (!config.versions) settings.versions = versions;
 
   // Each API entry whose file was copied makes its pages in the new version too, from the copy, as do the files it names besides.
+  // A file named through a link, or in other capitals, is the file copied that it leads to, so a reader
+  // that keeps its file out of the site, such as the `python` one, keeps the copy out too.
+  const copiedAs = sameFileIn(root, files);
   for (const name of API_SETTING_NAMES) {
     const rules = API_SETTINGS[name];
     const added: Settings[] = [];
     for (const [i, api] of (config[name] as ApiEntry[]).entries()) {
-      if (!copied.has(api.file)) continue;
+      const file = copiedAs(api.file);
+      if (file === undefined) continue;
       const raw = (settings[name] as Settings[])[i] as Settings;
-      const copy: Settings = { ...raw, file: `${place}/${api.file}`, folder: `${place}/${api.folder}` };
+      const copy: Settings = { ...raw, file: `${place}/${file}`, folder: `${place}/${api.folder}` };
       for (const key of rules.paths) {
         const path = (api as unknown as Record<string, unknown>)[key];
-        if (typeof path === 'string' && copied.has(path)) copy[key] = `${place}/${path}`;
+        const copiedPath = typeof path === 'string' ? copiedAs(path) : undefined;
+        if (copiedPath !== undefined) copy[key] = `${place}/${copiedPath}`;
       }
       added.push(copy);
       changes.push(`Added ${rules.article} "${name}" entry for ${copy.file}, with its pages in ${copy.folder}.`);
@@ -223,6 +228,27 @@ async function checkDefaultVersion(root: string, config: SiteConfig, name: strin
 
   for (const page of content.pages) versions.checkPage(page);
   for (const file of content.assets) versions.checkAsset(file, servedPath(content, file));
+}
+
+/**
+ * Finds, for a file a setting names, the file of `files`, those copied, that it is on disk: itself
+ * when it was copied, or for a name through a link (which the copy leaves out) or in other
+ * capitals, the file copied that it leads to. Nothing when it leads to none of them.
+ */
+function sameFileIn(root: string, files: string[]): (file: string) => string | undefined {
+  const copied = new Set(files);
+  /** The files copied, by what each is on disk, found only once a name isn't one of them. */
+  let byIdentity: Map<string, string> | undefined;
+  return (file) => {
+    if (copied.has(file)) return file;
+    const wanted = fileOnDisk(root, file);
+    if (wanted === undefined) return undefined;
+    byIdentity ??= new Map(files.flatMap((each): [string, string][] => {
+      const identity = fileOnDisk(root, each);
+      return identity === undefined ? [] : [[identity, each]];
+    }));
+    return byIdentity.get(wanted);
+  };
 }
 
 /**

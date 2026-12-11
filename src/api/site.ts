@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import {
   API_SETTING_NAMES,
@@ -60,6 +60,12 @@ export interface ApiSite {
   /** The content before the API pages are made: no pages, no other files, and the warnings about the settings file. */
   content: Content;
   /**
+   * The settings file the site's settings are read from: the one beside the first file, `beside`,
+   * both relative to the folder the site is read from, such as `api/plainnib.json` beside
+   * `api/shop.yaml`, and whether it is there.
+   */
+  settings: { file: string; beside: string; found: boolean };
+  /**
    * Once the API pages are made (see `addApiPages`): orders the sidebar, makes the tabs and the
    * home page that lists them, and gives the site the first file's title and description where
    * neither `--title` nor the settings file gives one.
@@ -72,6 +78,9 @@ export const API_FILE_NAME = /\.(?:json|ya?ml|graphql|gql)$/i;
 
 /** A schema in GraphQL's own language, told by its name. */
 const GRAPHQL_LANGUAGE = /\.(?:graphql|gql)$/i;
+
+/** The API settings whose files a site can be made from (see `kindOf`). Any other, such as `python`, needs a content folder. */
+const SITE_KINDS: readonly ApiSettingName[] = ['openapi', 'asyncapi', 'graphql'];
 
 /**
  * The files a site is made from, given as paths, relative to the current folder or absolute: the
@@ -121,6 +130,7 @@ export async function readApiSite(input: ApiSiteFiles): Promise<ApiSite> {
   const settingsFile = beside ? `${beside}/${CONFIG_FILE}` : CONFIG_FILE;
   const config = await loadConfig(join(root, ...beside.split('/')));
   const written = await writtenKeys(join(root, ...settingsFile.split('/')));
+  const found = await stat(join(root, ...settingsFile.split('/'))).then((info) => info.isFile(), () => false);
   const warnings = leaveOutOtherFiles(config, settingsFile);
 
   const kinds = input.files.map((file) => kindOf(file, files));
@@ -142,6 +152,7 @@ export async function readApiSite(input: ApiSiteFiles): Promise<ApiSite> {
     config,
     files,
     content,
+    settings: { file: settingsFile, beside: first, found },
     finish(made) {
       const overviews = folders.map((folder) => made.pages.find((page) => page.generated && page.file === (folder ? `${folder}/index.md` : 'index.md')));
       const firstOverview = overviews[0];
@@ -192,7 +203,9 @@ async function writtenKeys(file: string): Promise<Set<string>> {
 function leaveOutOtherFiles(config: SiteConfig, settingsFile: string): string[] {
   const warnings: string[] = [];
   const quoted = (names: string[]) => listOf(names.map((name) => `"${name}"`), 'en');
-  const entries = API_SETTING_NAMES.filter((name) => config[name].length > 0);
+  const entries = SITE_KINDS.filter((name) => config[name].length > 0);
+  // The entries of a setting whose files can't be named in place of a folder need a content folder, as the settings below do.
+  const ignored: string[] = API_SETTING_NAMES.filter((name) => !SITE_KINDS.includes(name) && config[name].length > 0);
   if (entries.length > 0) {
     warnings.push(
       `${settingsFile}: ${quoted(entries)} ${entries.length === 1 ? 'is' : 'are'} ignored, since this site is made from the API files named, not from the settings' entries.`,
@@ -201,7 +214,6 @@ function leaveOutOtherFiles(config: SiteConfig, settingsFile: string): string[] 
   // Every API setting, including any added later, is emptied; the files named fill them in again.
   for (const name of API_SETTING_NAMES) Object.assign(config, { [name]: [] });
 
-  const ignored: string[] = [];
   const isWeb = (value: string) => /^https?:\/\//i.test(value);
   if (config.logo && !(isWeb(config.logo.light) && isWeb(config.logo.dark))) {
     delete config.logo;
@@ -211,7 +223,7 @@ function leaveOutOtherFiles(config: SiteConfig, settingsFile: string): string[] 
     delete config.image;
     ignored.push('image');
   }
-  for (const key of ['styles', 'scripts', 'typeSources'] as const) {
+  for (const key of ['styles', 'scripts', 'typeSources', 'html'] as const) {
     if (config[key].length === 0) continue;
     config[key] = [];
     ignored.push(key);
@@ -307,6 +319,14 @@ function homePage(config: SiteConfig, items: HomeItem[], from: string): Page {
   };
 }
 
+/**
+ * Whether files are those of a site made from API files, which are named on the command line
+ * rather than in the settings, for messages that would otherwise name a settings entry.
+ */
+export function namedOnCommandLine(files: DataFiles): boolean {
+  return files instanceof ApiSiteDataFiles;
+}
+
 /** A file named on the command line, and its folder, relative to the folder the site is read from. */
 interface Named {
   file: string;
@@ -315,13 +335,27 @@ interface Named {
 
 /**
  * The files of a site made from API files: only the files named, and the files their `$ref`s
- * reach, each of which must be inside the folder that holds the file it is reached from, whether
- * through `..` or a link (symlink). The rules of `DataFiles` hold as well.
+ * reach. Each `$ref` must stay inside the folder that holds the file named that it started from,
+ * at every step, whether it leaves through `..` or a link (symlink): a file reached through a
+ * `$ref` keeps the folder of the file named that it was reached from, so naming a second file in
+ * a folder above the first doesn't let the first one's `$ref`s reach further. A file reached from
+ * two files named keeps both folders, and its `$ref`s must stay inside each. The rules of
+ * `DataFiles` hold as well.
  */
 class ApiSiteDataFiles extends DataFiles {
   readonly #named: Named[];
   /** Each folder of a file named, after following links, by the folder. */
   readonly #realFolders = new Map<string, string | undefined>();
+  /** Each file's path after following links, by its path relative to the folder the site is read from. */
+  readonly #realFiles = new Map<string, string | undefined>();
+  /** The paths each file's `$ref`s name, without their `#…` part. */
+  readonly #refPaths = new Map<string, string[]>();
+  /**
+   * The folders each file the files named reach is kept inside: for a file named, its own folder,
+   * and for every file, the folder of each file named whose `$ref`s reach it. Found once, the
+   * first time a file other than the settings file is read or followed from (see `#bounds`).
+   */
+  #reached: Map<string, string[]> | undefined;
 
   constructor(root: string, files: string[]) {
     super(root);
@@ -337,11 +371,15 @@ class ApiSiteDataFiles extends DataFiles {
       }
       return located;
     }
-    const owners = this.#ownersOf(fromFile);
+    const folders = this.#bounds(fromFile);
     const target = 'file' in located ? located.file : plainPath(path, fromFile);
-    if (owners.length > 0 && target !== undefined && !owners.some((owner) => isWithin(target, owner.folder))) {
-      return { problem: `points outside the folder that holds ${owners[0]?.file}, and a site made from API files reads nothing outside it` };
+    if (target === undefined) return located;
+    const outside = folders.find((folder) => !isWithin(target, folder));
+    if (outside !== undefined) {
+      return { problem: `points outside the folder that holds ${this.#namedIn(outside)}, and a site made from API files reads nothing outside it` };
     }
+    const leaves = 'file' in located ? this.#leavesThrough(located.file, folders) : undefined;
+    if (leaves !== undefined) return { problem: `points to ${target}, which is a link to a file outside the folder that holds ${this.#namedIn(leaves)}` };
     return located;
   }
 
@@ -360,30 +398,112 @@ class ApiSiteDataFiles extends DataFiles {
     return super.readStart(file, maxBytes);
   }
 
-  /** The files named whose folder holds a file. */
-  #ownersOf(file: string): Named[] {
-    return this.#named.filter((named) => isWithin(file, named.folder));
+  /**
+   * The folders a file, and so each `$ref` in it, must stay inside: those of the files named that
+   * reach it. A file none of them reaches, such as a page's own file, must stay inside the folder
+   * of every file named that holds it, which is the deepest of them.
+   */
+  #bounds(file: string): string[] {
+    return this.#reach().get(file) ?? this.#named.filter((named) => isWithin(file, named.folder)).map((named) => named.folder);
   }
 
   /**
-   * Stops a link (symlink) from leading out of the folder of the files named that holds a file.
-   * Throws an error worded to follow the path, as `DataFiles` does; a file that isn't there is
-   * left for `DataFiles` to say so.
+   * Follows the `$ref`s of each file named, file to file, as far as they stay inside its folder,
+   * and notes, for every file reached, the folder of each file named that reaches it. Every `$ref`
+   * found in a file counts, wherever it is, so a page can follow none that this didn't, and the
+   * folders don't depend on the order the pages are made in.
+   */
+  #reach(): Map<string, string[]> {
+    if (this.#reached) return this.#reached;
+    const reached = new Map<string, Set<string>>();
+    for (const named of this.#named) {
+      const left = [named.file];
+      const seen = new Set(left);
+      while (left.length > 0) {
+        const file = left.pop() as string;
+        const folders = reached.get(file) ?? new Set<string>();
+        reached.set(file, folders.add(named.folder));
+        for (const path of this.#refsIn(file)) {
+          const located = super.locate(path, file);
+          if (!('file' in located) || seen.has(located.file) || !isWithin(located.file, named.folder)) continue;
+          if (this.#leavesThrough(located.file, [named.folder]) !== undefined) continue;
+          seen.add(located.file);
+          left.push(located.file);
+        }
+      }
+    }
+    this.#reached = new Map([...reached].map(([file, folders]) => [file, [...folders]]));
+    return this.#reached;
+  }
+
+  /** The paths of the other files a file's `$ref`s name, each once. A file that can't be read names none. */
+  #refsIn(file: string): string[] {
+    let paths = this.#refPaths.get(file);
+    if (paths) return paths;
+    const found = new Set<string>();
+    let data: unknown;
+    try {
+      // A schema in GraphQL's own language has no $refs.
+      if (!GRAPHQL_LANGUAGE.test(file)) data = super.read(file).data;
+    } catch {
+      // Reading it for a page says why it can't be read.
+    }
+    // Its own list of what is left to look at, so a file of any depth can be searched.
+    const seen = new Set<object>();
+    const left: unknown[] = [data];
+    while (left.length > 0) {
+      const value = left.pop();
+      if (typeof value !== 'object' || value === null || seen.has(value)) continue;
+      seen.add(value);
+      const ref = isObject(value) ? value.$ref : undefined;
+      if (typeof ref === 'string') {
+        const hash = ref.indexOf('#');
+        const path = hash === -1 ? ref : ref.slice(0, hash);
+        if (path !== '') found.add(path);
+      }
+      for (const inner of Object.values(value)) left.push(inner);
+    }
+    paths = [...found];
+    this.#refPaths.set(file, paths);
+    return paths;
+  }
+
+  /**
+   * Stops a link (symlink) from leading out of the folders a file must stay inside. Throws an
+   * error worded to follow the path, as `DataFiles` does; a file that isn't there is left for
+   * `DataFiles` to say so.
    */
   #checkLinks(file: string): void {
-    const owners = this.#ownersOf(file);
-    if (owners.length === 0) return;
-    let real: string;
-    try {
-      real = realpathSync(join(this.root, ...file.split('/')));
-    } catch {
-      return;
-    }
-    const inside = owners.some((owner) => {
-      const folder = this.#realFolder(owner.folder);
-      return folder !== undefined && (real === folder || inFolder(folder, real));
+    const leaves = this.#leavesThrough(file, this.#bounds(file));
+    if (leaves !== undefined) throw new Error(`points to ${file}, which is a link to a file outside the folder that holds ${this.#namedIn(leaves)}`);
+  }
+
+  /** The first of `folders` that a file, after following links, is outside of. Nothing for a file that isn't there. */
+  #leavesThrough(file: string, folders: string[]): string | undefined {
+    const real = this.#realFile(file);
+    if (real === undefined) return undefined;
+    return folders.find((folder) => {
+      const top = this.#realFolder(folder);
+      return top === undefined || !(real === top || inFolder(top, real));
     });
-    if (!inside) throw new Error(`points to ${file}, which is a link to a file outside the folder that holds ${owners[0]?.file}`);
+  }
+
+  /** The first file named in a folder, for messages. */
+  #namedIn(folder: string): string {
+    return this.#named.find((named) => named.folder === folder)?.file ?? folder;
+  }
+
+  #realFile(file: string): string | undefined {
+    if (!this.#realFiles.has(file)) {
+      let real: string | undefined;
+      try {
+        real = realpathSync(join(this.root, ...file.split('/')));
+      } catch {
+        real = undefined;
+      }
+      this.#realFiles.set(file, real);
+    }
+    return this.#realFiles.get(file);
   }
 
   #realFolder(folder: string): string | undefined {

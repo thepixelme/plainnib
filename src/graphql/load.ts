@@ -1,5 +1,6 @@
 import type { ApiFiles } from '../api/files.ts';
 import { readApiFile } from '../api/files.ts';
+import { namedOnCommandLine } from '../api/site.ts';
 import { CONFIG_FILE } from '../config.ts';
 import { MAX_DATA_FILE_BYTES } from '../limits.ts';
 import { readIntrospection, type GqlSchema, type LineOf } from './model.ts';
@@ -172,7 +173,11 @@ function readLanguageFile(apis: ApiFiles, file: string): LoadedSchema {
     const prefix = `points to ${path}, which `;
     throw new Error(`The GraphQL file ${path} ${message.startsWith(prefix) ? message.slice(prefix.length) : `can't be read: ${message}`}.`);
   }
-  const graphql = loadGraphQl(graphQlNeed(apis.files.root, `the "graphql" entry in ${CONFIG_FILE} names ${path}, a schema in GraphQL's own language`));
+  // A site made from API files has no settings entry to name: the file was named on the command line.
+  const why = namedOnCommandLine(apis.files)
+    ? `${path} is a schema in GraphQL's own language`
+    : `the "graphql" entry in ${CONFIG_FILE} names ${path}, a schema in GraphQL's own language`;
+  const graphql = loadGraphQl(graphQlNeed(apis.files.root, why));
 
   let document;
   try {

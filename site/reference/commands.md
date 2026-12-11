@@ -127,7 +127,7 @@ npx plainnib releases example/private-project -o docs/changelog.md --token-env G
 
 ## version
 
-Copies the current docs into `versions/<name>/` and adds the version to the `versions` setting in `plainnib.json`, after the current docs, as [Versions](../guides/versions.md) describes. It copies the files the build reads, and leaves out what the build leaves out: names starting with `.`, `node_modules` and links, and at the top of the content folder, `versions/`, `plainnib.json`, `package.json`, lock files and the output folder. Each `openapi` entry whose file it copied gets a copy that points at the copied file. It prints how many files it copied and what it changed in the settings.
+Copies the current docs into `versions/<name>/` and adds the version to the `versions` setting in `plainnib.json`, after the current docs, as [Versions](../guides/versions.md) describes. It copies the files the build reads, and leaves out what the build leaves out: names starting with `.`, `node_modules` and links, and at the top of the content folder, `versions/`, `plainnib.json`, `package.json`, lock files and the output folder. Each entry of `openapi`, `asyncapi`, `graphql` and `python` whose file it copied gets a copy that points at the copied file, and each `html` folder whose files it copied is added again in the version's folder. It prints how many files it copied and what it changed in the settings.
 
 ```bash
 npx plainnib version 2.0

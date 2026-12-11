@@ -1,6 +1,6 @@
 import { API_SETTING_NAMES, API_SETTINGS, CONFIG_FILE, type ApiEntry, type ApiSettingName, type ApiSettings } from '../config.ts';
 import type { Languages } from '../content/i18n.ts';
-import { addressKey, DEFAULT_LANGUAGE, pathOfFile, sameFolder, type Content, type Page } from '../content/load.ts';
+import { addressKey, DEFAULT_LANGUAGE, pathOfFile, sameFolder, type Content, type GeneratedPage, type Page } from '../content/load.ts';
 import { inFolder, withPrefix, type VersionPlace, type Versions } from '../content/versions.ts';
 import { encodePath } from '../util.ts';
 import type { ApiFiles } from './files.ts';
@@ -16,6 +16,21 @@ import { API_READERS } from './readers.ts';
  * `pages.json`, the MCP server and the link check, like pages written by hand, each with its
  * Markdown copy. Each reader only reads its files and says which pages they make (see reader.ts).
  */
+
+/**
+ * What the edit link of each page made here opens, when its reader says (see `ReaderPage.edit`),
+ * by the page's `generated`, which a copy of the page in another language shares.
+ */
+const edits = new WeakMap<GeneratedPage, string | null>();
+
+/**
+ * What a page's edit link opens, when it was made from an API file by a reader that says: a file
+ * by its path from the top of the repository, or `null` for none. For any other page, nothing,
+ * and the link opens the page's file, or the file it was made from.
+ */
+export function apiEditFile(page: Page): string | null | undefined {
+  return page.generated && edits.get(page.generated);
+}
 
 /**
  * Makes the pages of every API setting's entries in `content`'s version (all of them, without
@@ -73,6 +88,8 @@ export function addApiPages(content: Content, settings: ApiSettings & ReaderSite
     const entries = versions ? apiEntriesIn(all, name, versions, content.version as VersionPlace) : all;
     for (const entry of entries) addEntryPages(content, name, entry, reader, apis, site, claim, ordered);
   }
+  // The files a reader keeps out of the site, under any name the content folder has for them.
+  apis.leaveOutHidden(content);
 }
 
 /** Makes the pages of one entry. */
@@ -98,7 +115,7 @@ function addEntryPages(
     );
   }
   const made = reader.pages(entry, apis, site);
-  if (made.hideFile) content.assets = content.assets.filter((file) => file !== made.from);
+  if (made.hideFile) apis.hide(made.from);
   const folder = tidyFolder(entry.folder);
   // A site made from one API file has its pages at the top, in the folder `''` (see site.ts).
   const within = (path: string) => (folder ? `${folder}/${path}` : path);
@@ -112,8 +129,11 @@ function addEntryPages(
   const links: ReaderLinks = {
     to: (slug, anchor) => encodePath(`/${slug === '' && written ? written.file : fileOf(slug)}`) + (anchor ? `#${encodeURIComponent(anchor)}` : ''),
   };
-  const page = (file: string, spec: Omit<ReaderPage, 'slug'>) =>
-    generatedPage(languages, version, file, spec.title, spec.description, { from: made.from, what: spec.what, expand: (context) => spec.blocks(context, links) });
+  const page = (file: string, spec: Omit<ReaderPage, 'slug'>) => {
+    const generated: GeneratedPage = { from: made.from, what: spec.what, expand: (context) => spec.blocks(context, links) };
+    if (spec.edit !== undefined) edits.set(generated, spec.edit);
+    return generatedPage(languages, version, file, spec.title, spec.description, generated);
+  };
   const pages = made.pages.map((spec) => page(fileOf(spec.slug), spec));
   if (!written && made.overview) pages.unshift(page(indexFile, made.overview));
 

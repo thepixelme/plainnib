@@ -1,4 +1,7 @@
+import { realpathSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { CONFIG_FILE } from '../config.ts';
+import type { Content } from '../content/load.ts';
 import { MAX_DATA_FILE_BYTES } from '../limits.ts';
 import { firstLineOf, hasHtml } from '../markdown/expand.ts';
 import type { DataFile, DataFiles } from '../schema/files.ts';
@@ -29,6 +32,10 @@ export class ApiFiles {
   readonly #html = new Map<string, boolean>();
   /** Each API file's descriptions with HTML in them, without the spaces at either end. */
   readonly #withHtml = new Map<string, Set<string>>();
+  /** The files kept out of the site, each by what it is on disk (see `#identity`). */
+  readonly #hidden = new Set<string>();
+  /** What each file of the content folder is on disk, by its path there, found once per build. */
+  readonly #identities = new Map<string, string | undefined>();
 
   constructor(files: DataFiles, warn: (message: string) => void) {
     this.files = files;
@@ -67,6 +74,33 @@ export class ApiFiles {
   located(file: string): string {
     const located = this.files.locate(file, CONFIG_FILE);
     return 'problem' in located ? file : located.file;
+  }
+
+  /**
+   * Keeps a file a reader read out of the site, such as griffe's JSON, under every name the
+   * content folder has for it: the one the settings give, and any other that leads to the same
+   * file, such as a link (symlink) to it, the same name in other capitals on a disk that doesn't
+   * tell them apart (a Mac's or Windows'), or a second name for it (a hard link). The files are
+   * compared by what they are on disk, not by their names. `leaveOutHidden` takes them out.
+   */
+  hide(file: string): void {
+    const identity = this.#identity(this.located(file));
+    if (identity !== undefined) this.#hidden.add(identity);
+  }
+
+  /** Takes the files `hide` was given out of the files a version of the site serves. */
+  leaveOutHidden(content: Content): void {
+    if (this.#hidden.size === 0) return;
+    content.assets = content.assets.filter((file) => {
+      const identity = this.#identity(file);
+      return identity === undefined || !this.#hidden.has(identity);
+    });
+  }
+
+  /** What a file of the content folder is on disk (see `fileOnDisk`), found once per build. */
+  #identity(file: string): string | undefined {
+    if (!this.#identities.has(file)) this.#identities.set(file, fileOnDisk(this.files.root, file));
+    return this.#identities.get(file);
   }
 
   /**
@@ -123,6 +157,23 @@ export class ApiFiles {
     const starts = new Set([...descriptions].map((description) => description.split('\n')[0]?.trim() ?? '').filter((start) => start !== ''));
     const at = text.split('\n').findIndex((line) => starts.has(line.trim().replace(/^"{1,3}|"{1,3}$/g, '').trim()));
     return at === -1 ? undefined : at + 1;
+  }
+}
+
+/**
+ * What a file in `root`, written relative to it with `/`, is on disk, after following links: its
+ * disk and its number there (device and inode), which every name for the file shares, so two
+ * names for one file, such as a link and the file it leads to, or a name in other capitals on a
+ * disk that doesn't tell them apart, give the same. On a disk that gives files no numbers, its real
+ * path instead. Nothing for a file that isn't there.
+ */
+export function fileOnDisk(root: string, file: string): string | undefined {
+  try {
+    const full = join(root, ...file.split('/'));
+    const stat = statSync(full, { bigint: true });
+    return stat.ino === 0n ? `path ${realpathSync.native(full)}` : `${stat.dev}:${stat.ino}`;
+  } catch {
+    return undefined;
   }
 }
 
