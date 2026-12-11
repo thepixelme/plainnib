@@ -128,6 +128,25 @@ test('every example plainnib makes is a valid operation for its schema', () => {
   assert.equal(checked, 11);
 });
 
+test('a large schema in GraphQL\'s own language builds quickly, and its made examples, cut short, are still valid operations', async () => {
+  // A type of 350 fields, each of a type of 350 fields, and input types that each require two fields of the next, 34 deep.
+  const fields = (prefix: string, count: number, type: string) => Array.from({ length: count }, (_, i) => `  ${prefix}${i}: ${type}`).join('\n');
+  let sdl = `type Query {\n  wide: T\n  chain(in: I0!): String\n}\n\ntype T {\n${fields('u', 350, 'U')}\n}\n\ntype U {\n${fields('s', 350, 'String')}\n}\n`;
+  for (let i = 0; i < 34; i++) sdl += `\ninput I${i} {\n  a: ${i < 33 ? `I${i + 1}` : 'String'}!\n  b: ${i < 33 ? `I${i + 1}` : 'String'}!\n}\n`;
+  const dir = await project({ 'api/schema.graphql': sdl }, { file: 'api/schema.graphql', folder: 'gql' });
+  const started = performance.now();
+  const made = await buildSite(dir, { renderer });
+  const took = performance.now() - started;
+  assert.deepEqual(made.warnings, []);
+  assert.ok(took < 3000, `built in ${Math.round(took)} ms`);
+  const schema = buildSchema(sdl);
+  for (const path of ['gql/queries/wide.md', 'gql/queries/chain.md']) {
+    const request = /\*\*Request\*\*\n\n```graphql\n([^]*?)\n```/.exec(text(made, path))?.[1] ?? '';
+    assert.deepEqual(validate(schema, parse(request)).map((error) => error.message), [], path);
+  }
+  assert.match(text(made, 'gql/queries/wide.md'), /\n {6}s298\n {6}# … more fields left out\n {4}\}\n {4}# … more fields left out\n {2}\}\n\}\n```/);
+});
+
 test('a mistake in the examples file or the schema stops the build, naming the file and the line', async () => {
   const sdl = await readFile(SDL, 'utf8');
   const withExamples = (examples: string) =>

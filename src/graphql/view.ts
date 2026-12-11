@@ -266,12 +266,14 @@ export function operationBlocks(page: OperationPage, view: View): MdNode[] {
 
   const first = page.examples[0];
   if (page.tryIt !== undefined && kind !== 'subscription' && first) {
+    // A query or variables cut short to show them wouldn't run, so the panel starts with them empty instead.
+    const cut: Cut = {};
+    const variables = first.variables === undefined ? '' : printed(first.variables, cut);
     const data: GraphQlTryIt = {
       kind: 'graphql',
       url: page.tryIt,
-      // A query cut short to show it wouldn't run, so the panel starts empty instead.
       query: first.text.length <= MAX_PRINTED ? first.text : '',
-      variables: first.variables === undefined ? '' : printed(first.variables),
+      variables: cut.long || cut.deep ? '' : variables,
     };
     // Hidden until the panel's script fills it; text inside <script> is written as it is, and the JSON escapes every `<`.
     const script = el('script', { type: 'application/json', className: ['try-it-data'] }, [text(tryItJson(data))]);

@@ -42,7 +42,7 @@ The pages are made in memory each time the site is built, so they never fall beh
 - a page for each query in `queries/`, each mutation in `mutations/` and each subscription in `subscriptions/`, named after the field in lower case, such as `reference/graphql/queries/book/`, in the schema's order;
 - with `"types": true`, a page for each type in `types/`, such as `reference/graphql/types/book/`, by name.
 
-The scalars every schema has (`String`, `Int`, `Float`, `Boolean` and `ID`) get no page, and nor do `Query`, `Mutation` and `Subscription`: their fields are the operations' pages. Two names that differ only in case, such as `Book` and `BOOK`, get `book` and `book-1`.
+The scalars every schema has (`String`, `Int`, `Float`, `Boolean` and `ID`) get no page, and nor do `Query`, `Mutation` and `Subscription`: their fields are the operations' pages. Two names that differ only in case, such as `Book` and `BOOK`, get `book` and `book-1`. A query named `index`, or a type named `Index`, gets `index-1`, since `index` is the folder's own page.
 
 The pages are like pages written by hand: they are in the sidebar, search, `llms.txt`, the Markdown copies and the [MCP server](ai-agents.md), and links to them are checked. An `index.md` or a `_meta.json` in the folder works as it does for [API reference pages](api-reference.md#pages-of-your-own-in-the-folder).
 
@@ -79,6 +79,8 @@ A type's page starts with how GraphQL writes it, such as `type Book implements N
 ### Examples plainnib makes
 
 Without an examples file, plainnib makes one for each operation. It selects the fields of the type the operation returns, two levels deep, with scalars and enums at the last level. It leaves out deprecated fields and fields with required arguments. For a union, it selects `__typename` and the fields of each member. Required arguments become variables, with sample values.
+
+So that a large schema still makes short examples, a made request selects at most 300 fields, with a `# … more fields left out` line where it leaves some out. Made variables hold at most 300 values, 8 levels deep, and leave out the fields past that.
 
 ### An examples file
 
@@ -126,7 +128,7 @@ Answers are always made up from the types, the same on every build: `"1"` for an
 With `tryIt`, each query and mutation has a Try it panel. It sends the request from the reader's browser and shows the answer. It has:
 
 - the address, or "Another address";
-- the query and its variables, filled in with the page's example;
+- the query and its variables, filled in with the page's example. A query or variables longer than 20 KB start empty, since the page shows them cut short;
 - headers to send, such as `Authorization`, which starts empty. A header with no value isn't sent.
 
 The panel sends a POST with `{"query": …, "variables": …}` as JSON, with `Content-Type: application/json`. The answer shows its status, the headers the API lets the browser read, and the body, cut short past 512 KB.
@@ -141,9 +143,9 @@ The server must allow requests from your docs site's address (this is called COR
 
 Text from the schema is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, and only links to web pages, to pages of the site and to `#` anchors are kept.
 
-Parts of an introspection result that can't be read, such as a field without a type or a type the file doesn't define, are warnings naming the file, and the line where it can say, so `--strict` catches them. The rest of the pages are still made.
+Parts of an introspection result that can't be read, such as a field without a type or a type the file doesn't define, are warnings naming the file, and the line where it can say, so `--strict` catches them. The rest of the pages are still made. A type, field, argument or enum value listed twice is a warning too, and only the first is read.
 
-A schema can't make the build slow or huge. A type written more than 64 lists deep is left out, an example or a sample answer longer than 20 KB is cut short with a note under it, and a schema or examples file larger than 50 MB stops the build.
+A schema can't make the build slow or huge. A type written more than 64 lists deep is left out, a made example selects at most 300 fields, an example or a sample answer longer than 20 KB is cut short with a note under it, and a schema or examples file larger than 50 MB stops the build.
 
 ## For AI agents
 

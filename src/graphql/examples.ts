@@ -1,8 +1,8 @@
 import type { ApiFiles } from '../api/files.ts';
 import { CONFIG_FILE } from '../config.ts';
-import { MAX_DATA_FILE_BYTES, MAX_NESTING } from '../limits.ts';
+import { MAX_DATA_FILE_BYTES, MAX_MADE_DEPTH, MAX_MADE_FIELDS, MAX_MADE_VALUES, MAX_NESTING } from '../limits.ts';
 import type { LoadedSchema } from './load.ts';
-import { isLeaf, isRequired, namedType, typeText, type GqlField, type GqlSchema, type GqlType, type GqlTypeRef, type OperationKind } from './model.ts';
+import { isLeaf, isRequired, namedType, typeText, type GqlField, type GqlInputValue, type GqlSchema, type GqlType, type GqlTypeRef, type OperationKind } from './model.ts';
 import {
   errorLine,
   errorLines,
@@ -24,10 +24,12 @@ import {
  * it uses. The file is read and checked against the schema with the `graphql` package, and a
  * mistake in it stops the build, naming its line. An operation no example uses gets one made
  * here: the fields of the type it returns, two levels deep, with scalars and enums only at the
- * last level, and no field that has required arguments past the top.
+ * last level, and no field that has required arguments past the top. It selects at most
+ * `MAX_MADE_FIELDS` fields, with a `# …` line where it leaves some out.
  *
  * Variables and answers are made up from the types: the first value of an enum, and a fixed value
- * for each scalar, so builds stay the same.
+ * for each scalar, so builds stay the same. Made variables hold at most `MAX_MADE_VALUES` values,
+ * `MAX_MADE_DEPTH` levels deep; the fields past that are left out.
  */
 
 /** One example of an operation. */
@@ -47,10 +49,14 @@ export interface GqlExample {
   fields: string[];
 }
 
-/** What is selected: a field, under its response key, or the fields of a fragment, on the type it names. */
-type Pick = { kind: 'field'; key: string; name: string; picks: Pick[] } | { kind: 'on'; type?: string; picks: Pick[] };
+/**
+ * What is selected: a field, under its response key, or the fields of a fragment, on the type it
+ * names. In a made request, `more` stands where fields are left out to keep it short.
+ */
+type Pick = { kind: 'field'; key: string; name: string; picks: Pick[] } | { kind: 'on'; type?: string; picks: Pick[] } | { kind: 'more' };
 
 const TYPENAME: Pick = { kind: 'field', key: '__typename', name: '__typename', picks: [] };
+const MORE: Pick = { kind: 'more' };
 /** How many levels of a type's fields a made example selects. */
 const LEVELS = 2;
 /** How many fields an examples file's operation may select, fragments counted each time they are used, so a few nested fragments can't make a huge answer. */
@@ -77,11 +83,16 @@ export function madeExample(schema: GqlSchema, kind: OperationKind, field: GqlFi
   const name = `${field.name.charAt(0).toUpperCase()}${field.name.slice(1)}`;
   const variables = required.map((arg) => `$${arg.name}: ${typeText(arg.type)}`).join(', ');
   const args = required.map((arg) => `${arg.name}: $${arg.name}`).join(', ');
-  const picks = selectionOf(schema, namedType(field.type), 1);
+  const picks = within(selectionOf(schema, namedType(field.type), 1), { left: MAX_MADE_FIELDS });
   const lines = [`${kind} ${name}${variables ? `(${variables})` : ''} {`];
   const top = `  ${field.name}${args ? `(${args})` : ''}`;
-  if (picks.length === 0) lines.push(top);
-  else lines.push(`${top} {`, ...printPicks(picks, 4), '  }');
+  if (picks.length === 0) {
+    lines.push(top);
+  } else {
+    lines.push(`${top} {`);
+    printPicks(picks, 4, lines);
+    lines.push('  }');
+  }
   lines.push('}');
   const example: GqlExample = {
     name,
@@ -90,54 +101,117 @@ export function madeExample(schema: GqlSchema, kind: OperationKind, field: GqlFi
     response: { data: Object.fromEntries([[field.name, outputSample(schema, field.type, picks, 0)]]) },
     fields: [field.name],
   };
-  if (required.length > 0) example.variables = Object.fromEntries(required.map((arg) => [arg.name, inputSample(schema, arg.type, 0, new Set())]));
+  if (required.length > 0) {
+    const budget = { left: MAX_MADE_VALUES };
+    const values: [string, unknown][] = [];
+    for (const arg of required) {
+      const value = inputSample(schema, arg.type, 0, new Set(), budget);
+      if (value === LEFT_OUT) break;
+      values.push([arg.name, value]);
+    }
+    // fromEntries keeps a name such as `__proto__` an ordinary key.
+    example.variables = Object.fromEntries(values);
+  }
   return example;
+}
+
+/**
+ * Each schema's made selections, by level and type, before they are cut to `MAX_MADE_FIELDS`. A
+ * type's fields are looked at once for each level, however many examples select them, and each
+ * selection is kept once however many fields have its type, so a schema whose types each have
+ * hundreds of fields of a type with hundreds more makes them quickly, and in little memory.
+ */
+const selections = new WeakMap<GqlSchema, Map<string, Pick[]>>();
+
+/** A selection of `selections`, made the first time it is asked for. */
+function cached(schema: GqlSchema, key: string, make: () => Pick[]): Pick[] {
+  let made = selections.get(schema);
+  if (!made) selections.set(schema, (made = new Map()));
+  let picks = made.get(key);
+  if (!picks) made.set(key, (picks = make()));
+  return picks;
 }
 
 /** The fields a made example selects of a type, at `level` (the top's own fields are level 1). */
 function selectionOf(schema: GqlSchema, typeName: string, level: number): Pick[] {
-  const type = schema.byName.get(typeName);
-  if (!type || isLeaf(type)) return [];
-  if (type.kind === 'UNION') {
-    const picks: Pick[] = [TYPENAME];
-    for (const member of type.possibleTypes) {
-      const inner = fieldsOf(schema, member, level);
-      if (inner.length > 0) picks.push({ kind: 'on', type: member, picks: inner });
+  return cached(schema, `selection ${level} ${typeName}`, () => {
+    const type = schema.byName.get(typeName);
+    if (!type || isLeaf(type)) return [];
+    if (type.kind === 'UNION') {
+      const picks: Pick[] = [TYPENAME];
+      for (const member of type.possibleTypes) {
+        const inner = fieldsOf(schema, member, level);
+        if (inner.length > 0) picks.push({ kind: 'on', type: member, picks: inner });
+      }
+      return picks;
     }
-    return picks;
-  }
-  const picks = fieldsOf(schema, typeName, level);
-  return picks.length > 0 ? picks : [TYPENAME];
+    const picks = fieldsOf(schema, typeName, level);
+    return picks.length > 0 ? picks : [TYPENAME];
+  });
 }
 
 /** An object's or interface's fields that a made example selects: those without required arguments, and not deprecated. */
 function fieldsOf(schema: GqlSchema, typeName: string, level: number): Pick[] {
-  const type = schema.byName.get(typeName);
-  if (!type || (type.kind !== 'OBJECT' && type.kind !== 'INTERFACE')) return [];
-  const picks: Pick[] = [];
-  for (const field of type.fields) {
-    if (field.deprecated || field.args.some(isRequired)) continue;
-    const inner = schema.byName.get(namedType(field.type));
-    if (!inner) continue;
-    if (isLeaf(inner)) {
-      picks.push({ kind: 'field', key: field.name, name: field.name, picks: [] });
-    } else if (level < LEVELS) {
-      const sub = selectionOf(schema, inner.name, level + 1);
-      // A selection of `__typename` alone says little, so the field is left out.
-      if (sub.some((pick) => pick !== TYPENAME)) picks.push({ kind: 'field', key: field.name, name: field.name, picks: sub });
+  return cached(schema, `fields ${level} ${typeName}`, () => {
+    const type = schema.byName.get(typeName);
+    if (!type || (type.kind !== 'OBJECT' && type.kind !== 'INTERFACE')) return [];
+    const picks: Pick[] = [];
+    for (const field of type.fields) {
+      if (field.deprecated || field.args.some(isRequired)) continue;
+      const inner = schema.byName.get(namedType(field.type));
+      if (!inner) continue;
+      if (isLeaf(inner)) {
+        picks.push({ kind: 'field', key: field.name, name: field.name, picks: [] });
+      } else if (level < LEVELS) {
+        const sub = selectionOf(schema, inner.name, level + 1);
+        // A selection of `__typename` alone says little, so the field is left out.
+        if (sub.some((pick) => pick !== TYPENAME)) picks.push({ kind: 'field', key: field.name, name: field.name, picks: sub });
+      }
     }
-  }
-  return picks;
+    return picks;
+  });
 }
 
-/** A selection as GraphQL writes it, indented by `indent` spaces. */
-function printPicks(picks: Pick[], indent: number): string[] {
+/**
+ * A made selection cut to the fields `budget` has left, each field counting one, with `MORE`
+ * where some are left out. A field or fragment whose own fields are all left out goes with them,
+ * as GraphQL can't select an object without naming one of its fields.
+ */
+function within(picks: Pick[], budget: { left: number }): Pick[] {
+  const chosen: Pick[] = [];
+  for (const pick of picks) {
+    if (budget.left <= 0) return [...chosen, MORE];
+    if (pick.kind === 'more') continue;
+    if (pick.kind === 'field') budget.left--;
+    if (pick.picks.length === 0) {
+      chosen.push(pick);
+      continue;
+    }
+    const inner = within(pick.picks, budget);
+    if (inner.some((each) => each.kind === 'on' || (each.kind === 'field' && each !== TYPENAME))) chosen.push({ ...pick, picks: inner });
+    else if (budget.left <= 0) return [...chosen, MORE];
+  }
+  return chosen;
+}
+
+/** Adds a selection to `lines` as GraphQL writes it, indented by `indent` spaces. */
+function printPicks(picks: Pick[], indent: number, lines: string[]): void {
   const pad = ' '.repeat(indent);
-  return picks.flatMap((pick) => {
-    if (pick.kind === 'on') return [`${pad}... on ${pick.type} {`, ...printPicks(pick.picks, indent + 2), `${pad}}`];
-    if (pick.picks.length === 0) return [`${pad}${pick.name}`];
-    return [`${pad}${pick.name} {`, ...printPicks(pick.picks, indent + 2), `${pad}}`];
-  });
+  for (const pick of picks) {
+    if (pick.kind === 'more') {
+      lines.push(`${pad}# … more fields left out`);
+    } else if (pick.kind === 'on') {
+      lines.push(`${pad}... on ${pick.type} {`);
+      printPicks(pick.picks, indent + 2, lines);
+      lines.push(`${pad}}`);
+    } else if (pick.picks.length === 0) {
+      lines.push(`${pad}${pick.name}`);
+    } else {
+      lines.push(`${pad}${pick.name} {`);
+      printPicks(pick.picks, indent + 2, lines);
+      lines.push(`${pad}}`);
+    }
+  }
 }
 
 // ---- Made-up values --------------------------------------------------------------------------
@@ -150,25 +224,46 @@ function leafSample(type: GqlType): unknown {
   return Object.hasOwn(NAMED_SCALARS, lower) ? structuredClone(NAMED_SCALARS[lower]) : 'string';
 }
 
+/** Stands for a value left out of made variables, past `MAX_MADE_VALUES` or `MAX_MADE_DEPTH`. */
+const LEFT_OUT = Symbol('left out');
+
+const requiredFields = new WeakMap<GqlType, GqlInputValue[]>();
+
+/** An input type's required fields that aren't deprecated, found once for each type, as made variables may fill one type many times. */
+function requiredOf(type: GqlType): GqlInputValue[] {
+  let fields = requiredFields.get(type);
+  if (!fields) requiredFields.set(type, (fields = type.inputFields.filter((field) => !field.deprecated && isRequired(field))));
+  return fields;
+}
+
 /**
  * A value to send for an argument or a variable: for an input object, its fields two levels
  * deep, then only the required ones, leaving out those with a default and any that would lead
- * back into a type being filled in.
+ * back into a type being filled in. Each value made, objects and lists included, takes one from
+ * `budget`. Once it is spent, or past `MAX_MADE_DEPTH`, `LEFT_OUT` comes back, and the object being
+ * filled in stops there.
  */
-function inputSample(schema: GqlSchema, ref: GqlTypeRef, depth: number, open: Set<string>): unknown {
-  if (depth > MAX_NESTING) return null;
-  if (ref.kind !== 'NAMED') return ref.kind === 'NON_NULL' ? inputSample(schema, ref.of, depth, open) : [inputSample(schema, ref.of, depth + 1, open)];
+function inputSample(schema: GqlSchema, ref: GqlTypeRef, depth: number, open: Set<string>, budget: { left: number }): unknown {
+  if (ref.kind === 'NON_NULL') return inputSample(schema, ref.of, depth, open, budget);
+  if (depth > MAX_MADE_DEPTH || budget.left <= 0) return LEFT_OUT;
+  budget.left--;
+  if (ref.kind !== 'NAMED') {
+    // A list, of one item.
+    const item = inputSample(schema, ref.of, depth + 1, open, budget);
+    return item === LEFT_OUT ? [] : [item];
+  }
   const type = schema.byName.get(ref.name);
   if (!type) return null;
   if (isLeaf(type)) return leafSample(type);
   if (type.kind !== 'INPUT_OBJECT') return null;
   open.add(type.name);
   const entries: [string, unknown][] = [];
-  for (const field of type.inputFields) {
+  for (const field of depth >= LEVELS - 1 ? requiredOf(type) : type.inputFields) {
     if (field.deprecated) continue;
-    const required = isRequired(field);
-    if (!required && (field.defaultValue !== undefined || depth >= LEVELS - 1 || open.has(namedType(field.type)))) continue;
-    entries.push([field.name, inputSample(schema, field.type, depth + 1, open)]);
+    if (!isRequired(field) && (field.defaultValue !== undefined || open.has(namedType(field.type)))) continue;
+    const value = inputSample(schema, field.type, depth + 1, open, budget);
+    if (value === LEFT_OUT) break;
+    entries.push([field.name, value]);
     // `@oneOf` takes exactly one field.
     if (type.oneOf) break;
   }
@@ -196,6 +291,7 @@ function objectSample(schema: GqlSchema, concrete: GqlType, declared: GqlType, p
   const values = new Map<string, unknown>();
   const add = (key: string, value: unknown) => values.set(key, values.has(key) ? merged(values.get(key), value) : value);
   for (const pick of picks) {
+    if (pick.kind === 'more') continue;
     if (pick.kind === 'on') {
       if (!applies(schema, pick.type, concrete) && pick.type !== declared.name) continue;
       for (const [key, value] of Object.entries(objectSample(schema, concrete, declared, pick.picks, depth + 1))) add(key, value);
@@ -313,13 +409,15 @@ function readExamples(apis: ApiFiles, loaded: LoadedSchema, examples: string): G
     if (description?.trim()) example.description = description;
     const variables = operation.variableDefinitions ?? [];
     if (variables.length > 0) {
-      example.variables = Object.fromEntries(
-        variables.map((definition) => {
-          const value = definition.defaultValue === undefined ? undefined : graphql.valueFromASTUntyped(definition.defaultValue);
-          const ref = refOf(definition.type, 0);
-          return [definition.variable.name.value, value !== undefined ? value : ref ? inputSample(schema, ref, 0, new Set()) : null];
-        }),
-      );
+      const budget = { left: MAX_MADE_VALUES };
+      const values: [string, unknown][] = [];
+      for (const definition of variables) {
+        const given = definition.defaultValue === undefined ? undefined : graphql.valueFromASTUntyped(definition.defaultValue);
+        const ref = refOf(definition.type, 0);
+        const value = given !== undefined ? given : ref ? inputSample(schema, ref, 0, new Set(), budget) : null;
+        if (value !== LEFT_OUT) values.push([definition.variable.name.value, value]);
+      }
+      example.variables = Object.fromEntries(values);
     }
     return example;
   });
@@ -351,7 +449,7 @@ function picksOf(set: SelectionSetNode, fragments: Map<string, FragmentNode>, de
 
 /** The fields an operation selects at its top, through fragments there. */
 function topFields(picks: Pick[]): string[] {
-  return picks.flatMap((pick) => (pick.kind === 'on' ? topFields(pick.picks) : pick.name === '__typename' ? [] : [pick.name]));
+  return picks.flatMap((pick) => (pick.kind === 'on' ? topFields(pick.picks) : pick.kind === 'more' || pick.name === '__typename' ? [] : [pick.name]));
 }
 
 /** An operation as written in the file, then each fragment it uses, in the file's order. */
