@@ -1,0 +1,75 @@
+/* plainnib's flux layout, for "frame": "flux". Loaded after style.css, and changes only the frame
+   around the page: no header or sidebar on screen, only the page, and a small panel fixed at the
+   bottom that holds the site's name, search, the language and theme menus, and a button that opens
+   the sidebar over the page. The sidebar is a popover (the `popover` attribute), which the button
+   opens without a script. In a browser without popovers, the button is hidden and the sidebar
+   follows the page. */
+
+:root { --panel-h: 52px; --panel-gap: 16px; }
+html { scroll-padding: 16px 0 calc(var(--panel-h) + var(--panel-gap) * 2); }
+
+/* One column at every width; the table of contents is the box at the top of the page. */
+.layout { grid-template-columns: minmax(0, 1fr); }
+.toc { display: none; }
+.toc-inline { display: block; }
+.content { padding-bottom: calc(var(--panel-h) + var(--panel-gap) * 2 + 24px); }
+
+/* The panel: the header, as a small bar at the bottom of the screen, centred. */
+.topbar {
+  position: fixed; top: auto; bottom: var(--panel-gap); left: 0; right: 0;
+  gap: 6px; width: fit-content; max-width: calc(100vw - 24px); height: var(--panel-h); margin: 0 auto; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 16px;
+  background: color-mix(in srgb, var(--bg) 86%, transparent); box-shadow: 0 12px 32px -10px var(--shadow);
+}
+.brand { min-width: 0; margin-right: 4px; padding: 0 4px; }
+.brand span { max-width: 14rem; }
+.topbar-end { gap: 6px; }
+.search-btn { min-width: 0; }
+/* The header's links and the GitHub link are in the sidebar, with the language menu on phones. */
+.nav-links, .github-link { display: none !important; }
+.sidebar ul.sidebar-extra { display: block; }
+/* The panel is at the bottom, so the language menu opens upwards. */
+.topbar .language-menu ul { top: auto; bottom: calc(100% + 12px); }
+@media (min-width: 768px) {
+  .sidebar .sidebar-languages { display: none; }
+}
+@media (max-width: 639.98px) {
+  .brand span { max-width: 9rem; }
+}
+
+/* The button that opens the sidebar. It needs no script, so it shows without JavaScript too. */
+.sidebar-btn { color: var(--fg); }
+
+@supports selector(:popover-open) {
+  /* The sidebar, opened: a sheet over the page, just above the panel. */
+  :root[data-frame="flux"] .sidebar:popover-open {
+    display: block; position: fixed; inset: auto 0 calc(var(--panel-h) + var(--panel-gap) + 10px);
+    width: min(360px, calc(100vw - 24px)); height: auto; max-height: min(640px, calc(100dvh - var(--panel-h) - var(--panel-gap) * 2 - 24px));
+    margin: 0 auto; padding: 0; overflow-y: auto;
+    border: 1px solid var(--border); border-radius: 16px;
+    background: var(--bg); color: var(--fg); box-shadow: 0 20px 50px var(--shadow);
+    transform: none; visibility: visible; transition: none;
+  }
+  .sidebar::backdrop { background: rgb(0 0 0 / 0.2); }
+  .sidebar nav { padding: 14px 10px 18px; }
+  @media (prefers-reduced-motion: no-preference) {
+    :root[data-frame="flux"] .sidebar:popover-open { transition: opacity 0.15s, translate 0.15s; }
+    @starting-style {
+      :root[data-frame="flux"] .sidebar:popover-open { opacity: 0; translate: 0 8px; }
+    }
+  }
+}
+@supports not selector(:popover-open) {
+  .sidebar-btn { display: none; }
+  :root[data-frame="flux"] .sidebar {
+    position: static; order: 2; width: auto; height: auto;
+    border: 0; border-top: 1px solid var(--border); background: none;
+    transform: none; visibility: visible;
+  }
+  :root[data-frame="flux"] .layout.home .sidebar { display: block; }
+}
+
+/* On paper the panel would be printed on every page, and there is nothing to press. */
+@media print {
+  .topbar { display: none; }
+}

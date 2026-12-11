@@ -1,6 +1,6 @@
 ---
 title: Home page and look
-description: A landing page, header links, a banner, a logo, an accent colour, your own styles and scripts, and link previews with a picture drawn for each page.
+description: A landing page, header links, a banner, a logo, an accent colour, layouts, your own styles and scripts, and link previews with a picture drawn for each page.
 ---
 
 ## A landing page
@@ -66,6 +66,40 @@ The logo shows before the site's title and is the browser tab's icon. For a diff
 The accent colours links, the current page in the sidebar, focus rings and buttons. A single colour, such as `"accent": "#0b6bcb"`, is used in both modes.
 
 The build warns when an accent is hard to read on the page's background: below 4.5 to 1, the minimum contrast the web's accessibility guidelines set for text. A single colour often fails in one of the two modes; `#0b6bcb` is 5.3 to 1 on white, but 3.6 to 1 on the dark background, so give a lighter colour for dark mode.
+
+## Layouts
+
+The frame around every page, its header, sidebar and table of contents, comes in five layouts. Choose one with `frame`:
+
+```json
+{ "frame": "notebook" }
+```
+
+| Layout | What it looks like |
+|---|---|
+| `docs` | The default, as on this site: the header across the top, the sidebar on the left, and the table of contents on the right on wide screens |
+| `notebook` | A more compact frame. The header always shows across the top, and the sidebar sits on a tinted panel beside the page |
+| `spacious` | A tinted background, with the page on a raised panel with rounded corners, about 760 pixels wide. The table of contents is a box at the top of the page, open to start with, at every width |
+| `glass` | The header and the sidebar float over the page as rounded, see-through panels. On phones the site's name stays at the top, and the header's buttons sit at the bottom of the screen |
+| `flux` | No header or sidebar on screen: a small panel at the bottom of the screen holds the site's name, search, the language and theme menus, and a button that opens the sidebar over the page. It suits small sites that readers move through by search |
+
+A layout changes only the frame. Each page's content, its address, its Markdown copy, search and the [MCP server](ai-agents.md#the-mcp-server) are the same in every one, and so are dark mode, the accent colour, the banner and the language menu.
+
+With `notebook`, the sidebar's [tabs](sidebar.md#tabs) can move into a second row of the header, the current one underlined. The sidebar then drops its switcher and its links to the tabs, and shows the current tab's pages:
+
+```json
+{ "frame": { "name": "notebook", "tabs": "header" } }
+```
+
+On phones the row is hidden, and the tabs are in the menu, as in `docs`. `"tabs": "header"` works with `notebook` only; with another layout, it stops the build.
+
+Every layout works without JavaScript. On phones, where the menu needs JavaScript, the sidebar follows the page instead, as in `docs`. In `flux`, the panel's button opens the sidebar with the browser's own popovers, which need no script; a browser without them shows the sidebar after the page, and hides the button.
+
+Each layout is a stylesheet of its own, which pages link after plainnib's, at `/_plainnib/frames/notebook.css` and so on; `docs` needs none. The page's `<html>` element names the layout, as `data-frame="notebook"`, so [your own styles](#your-own-styles-and-scripts) can change one layout and not the others:
+
+```css
+[data-frame="notebook"] { --sidebar-w: 300px; }
+```
 
 ## Your own styles and scripts
 

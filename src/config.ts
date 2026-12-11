@@ -106,6 +106,28 @@ export interface SiteConfig {
    * loaded on every page as modules, after plainnib's own, in this order. Default: none.
    */
   scripts: string[];
+  /**
+   * How the frame around every page looks: the header, the sidebar and the table of contents. It
+   * changes nothing in the pages' content. Default: `{"name": "docs", "tabs": "sidebar"}`, the look
+   * of plainnib's own docs.
+   */
+  frame: FrameSetting;
+}
+
+/** The layouts `frame` can name. `docs` is the default, and adds nothing to the pages. */
+export const FRAMES = ['docs', 'notebook', 'spacious', 'glass', 'flux'] as const;
+
+/** A layout of the frame around every page. */
+export type FrameName = (typeof FRAMES)[number];
+
+/** The `frame` setting: `"notebook"`, or `{"name": "notebook", "tabs": "header"}`. */
+export interface FrameSetting {
+  name: FrameName;
+  /**
+   * Where the sidebar's tabs are: in the sidebar (the default), or with `notebook`, in a second row
+   * of the header.
+   */
+  tabs: 'sidebar' | 'header';
 }
 
 /** The `socialImages` setting: `true`, or `{"font": …}`. */
@@ -239,6 +261,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     typeSources: readTypeSources(input.typeSources, folder),
     styles: readSiteFiles(input.styles, 'styles', /\.css$/i, 'CSS files', 'theme/site.css'),
     scripts: readSiteFiles(input.scripts, 'scripts', /\.m?js$/i, 'JavaScript files (.js or .mjs)', 'theme/site.js'),
+    frame: readFrame(input.frame),
   };
   const i18n = readI18n(input.i18n);
   if (i18n) config.i18n = i18n;
@@ -369,6 +392,37 @@ function readSiteFiles(value: unknown, key: 'styles' | 'scripts', pattern: RegEx
     if (!files.includes(normal)) files.push(normal);
   }
   return files;
+}
+
+const FRAME_KEYS = ['name', 'tabs'];
+const FRAME_NAMES = FRAMES.map((name) => `"${name}"`).join(', ');
+
+/**
+ * Reads `frame`: a layout's name, or `{"name": …, "tabs": …}`. Tabs in the header are a part of the
+ * `notebook` layout only, so asking for them with another stops the build.
+ */
+function readFrame(value: unknown): FrameSetting {
+  if (value === undefined) return { name: 'docs', tabs: 'sidebar' };
+  const example = '"notebook", or {"name": "notebook", "tabs": "header"}';
+  if (!isObject(value) && typeof value !== 'string') throw new Error(`${CONFIG_FILE}: "frame" must be the name of a layout, such as ${example}.`);
+  const setting: Record<string, unknown> = isObject(value) ? value : { name: value };
+  for (const key of Object.keys(setting)) {
+    if (!FRAME_KEYS.includes(key)) {
+      throw new Error(`${CONFIG_FILE}: "frame" has "${key}", which isn't one of its settings: ${FRAME_KEYS.map((k) => `"${k}"`).join(', ')}.`);
+    }
+  }
+  const at = isObject(value) ? '"frame.name"' : '"frame"';
+  if (setting.name === undefined) throw new Error(`${CONFIG_FILE}: "frame" needs "name", the layout: one of ${FRAME_NAMES}.`);
+  const name = FRAMES.find((frame) => frame === setting.name);
+  if (!name) throw new Error(`${CONFIG_FILE}: ${at} must be one of the layouts ${FRAME_NAMES}, not ${JSON.stringify(setting.name)}.`);
+  const tabs = setting.tabs ?? 'sidebar';
+  if (tabs !== 'sidebar' && tabs !== 'header') {
+    throw new Error(`${CONFIG_FILE}: "frame.tabs" must be "sidebar" (the default) or "header", not ${JSON.stringify(setting.tabs)}.`);
+  }
+  if (tabs === 'header' && name !== 'notebook') {
+    throw new Error(`${CONFIG_FILE}: "frame.tabs": "header" works with the notebook layout only. Write {"name": "notebook", "tabs": "header"}, or leave "tabs" out.`);
+  }
+  return { name, tabs };
 }
 
 /** Reads `frontmatter`: a path, or a schema written as an object. The schema itself is read at build time. */

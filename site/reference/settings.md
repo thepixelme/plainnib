@@ -43,6 +43,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `links` | none | Links in the header, and in the menu on phones: a list of `{"text": …, "href": …}` |
 | `banner` | none | A message above the header on every page: `{"text": …}`, with an optional `href`, and an `id` that lets readers close it |
 | `theme.accent` | `#2350c8`, and `#86a8ff` in dark mode | The colour of links, the current page and buttons: `"#0b6bcb"`, or `{"light": …, "dark": …}` |
+| `frame` | `docs` | The layout of the frame around every page: `"docs"`, `"notebook"`, `"spacious"`, `"glass"` or `"flux"`. `{"name": "notebook", "tabs": "header"}` puts the sidebar's tabs in the header. See [Layouts](../guides/home-and-look.md#layouts) |
 | `styles` | none | Stylesheets of your own, linked from every page after plainnib's: a list of CSS files in the content folder, such as `["theme/site.css"]`. See [Your own styles and scripts](../guides/home-and-look.md#your-own-styles-and-scripts) |
 | `scripts` | none | Scripts of your own, loaded as modules on every page after plainnib's: a list of `.js` or `.mjs` files in the content folder, such as `["theme/site.js"]` |
 | `lastUpdated` | `false` | Shows the day each page was last committed to git |

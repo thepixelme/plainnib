@@ -1,0 +1,56 @@
+/* plainnib's notebook layout, for "frame": "notebook". Loaded after style.css, and changes only the
+   frame around the page: a more compact one, with the header always across the top and the sidebar
+   on a tinted panel beside the page, reaching the window's left edge. With "tabs": "header", the
+   sidebar's tabs are a second row of the header on wide screens. */
+
+:root {
+  --header-h: 52px;
+  --sidebar-w: 256px;
+  --toc-w: 216px;
+  /* The header's first row, which the row of tabs sits under. */
+  --header-row: 52px;
+  --tabs-row: 39px;
+}
+
+.topbar { padding: 0 14px; background: var(--bg); backdrop-filter: none; }
+.brand { font-size: 15px; }
+
+/* The sidebar's panel goes to the window's edge, so the frame isn't centred on very wide screens. */
+.layout { max-width: none; }
+.sidebar { background: var(--bg-soft); }
+.sidebar nav { padding: 14px 10px 32px; font-size: 14px; }
+.sidebar a, .sidebar summary > span { padding: 5px 8px; }
+.sidebar a:hover, .sidebar summary:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.sidebar a[aria-current="page"] { background: var(--bg); box-shadow: 0 0 0 1px var(--border); }
+.sidebar .tab-switcher { background: var(--bg); }
+
+h1 { font-size: 1.85rem; }
+.lead { margin-bottom: 20px; font-size: 1.0625rem; }
+.toc { padding: 28px 16px 28px 4px; }
+
+@media (min-width: 768px) {
+  .content { padding: 28px 32px 44px; }
+}
+@media (max-width: 767.98px) {
+  .js .sidebar { background: var(--bg-soft); }
+}
+
+/* Tabs in the header: a second row of links, the current one underlined. On phones the row is
+   hidden, and the sidebar's tab switcher, in the menu, does its work, as in the default layout. */
+.header-tabs { display: none; }
+@media (min-width: 768px) {
+  :root[data-frame-tabs="header"] { --header-h: calc(var(--header-row) + var(--tabs-row) + 1px); }
+  [data-frame-tabs="header"] .topbar { flex-wrap: wrap; align-content: flex-start; column-gap: 8px; row-gap: 0; }
+  [data-frame-tabs="header"] .topbar > :not(.header-tabs) { height: var(--header-row); }
+  .header-tabs { display: block; flex: 0 0 auto; width: calc(100% + 28px); height: var(--tabs-row); margin: 0 -14px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
+  .header-tabs ul { display: flex; gap: 2px; height: 100%; margin: 0; padding: 0; list-style: none; }
+  .header-tab { display: flex; align-items: center; height: 100%; padding: 0 10px; border-bottom: 2px solid transparent; color: var(--muted); font-size: 14px; text-decoration: none; white-space: nowrap; }
+  .header-tab:hover { color: var(--fg); }
+  .header-tab:focus-visible { outline-offset: -2px; }
+  .header-tab[aria-current] { border-bottom-color: var(--accent); color: var(--fg); }
+  .header-tab .tab-text { color: inherit; font-weight: 550; }
+  .header-tab .tab-text small { display: none; }
+  .header-tab .icon { margin-right: 6px; }
+  /* The tabs are in the header, so the sidebar shows only the current tab's pages. */
+  [data-frame-tabs="header"] .sidebar :is(.tab-switcher, li:has(> .tab-link)) { display: none; }
+}

@@ -1,4 +1,4 @@
-import type { NavLink, SiteConfig, SiteUrls } from '../config.ts';
+import type { FrameName, NavLink, SiteConfig, SiteUrls } from '../config.ts';
 import { languageName } from '../content/i18n.ts';
 import { DEFAULT_LANGUAGE, type Page } from '../content/load.ts';
 import {
@@ -136,6 +136,7 @@ export function renderPage(view: PageView): string {
     titleMath = true;
     return html;
   };
+  const frame = config.frame.name === 'docs' ? undefined : config.frame.name;
   const heading = home ? renderHero(view, title, show) : renderTitle(view, title, show);
   const sidebar = renderSidebar(view, show);
   const pager = home ? '' : renderPager(view, show);
@@ -159,6 +160,8 @@ export function renderPage(view: PageView): string {
     view.tryIt && `<link rel="stylesheet" href="${esc(urls.href('_plainnib/try-it.css'))}">`,
     (view.math || titleMath) && `<link rel="stylesheet" href="${esc(urls.href(MATH_CSS))}">`,
     view.mermaid && `<link rel="stylesheet" href="${esc(urls.href(MERMAID_CSS))}">`,
+    // The layout's stylesheet comes after plainnib's others, so it can change any of them.
+    frame && `<link rel="stylesheet" href="${esc(urls.href(frameStylesheet(frame)))}">`,
     config.accent &&
       `<style>:root{--accent:light-dark(${config.accent.light},${config.accent.dark});--accent-soft:color-mix(in srgb,var(--accent) 14%,var(--bg))}</style>`,
     // The site's own stylesheets come after plainnib's and the accent colour, so they can change either.
@@ -174,6 +177,9 @@ export function renderPage(view: PageView): string {
 
   const tocList = home ? '' : renderToc(view.toc);
   const languageMenu = renderLanguageMenu(view);
+  const headerTabs = renderHeaderTabs(view);
+  // In `flux`, the sidebar is a popover, opened by the panel's button without a script.
+  const flux = frame === 'flux';
   const extras = [
     ...config.links.map((link) => `<li><a href="${esc(urls.link(link.href))}">${esc(link.text)}</a></li>`),
     config.github ? `<li><a href="${esc(config.github.href)}"${starsAttribute(config)}>GitHub</a></li>` : '',
@@ -187,16 +193,17 @@ export function renderPage(view: PageView): string {
   const body = [
     `<a class="skip" href="#content">${esc(t['header.skip'])}</a>`,
     renderBanner(view),
-    renderHeader(view, languageMenu),
+    renderHeader(view, languageMenu, headerTabs),
     `<div class="layout${home ? ' home' : ''}">`,
-    `<aside class="sidebar" id="sidebar"><nav aria-label="${esc(t['sidebar.label'])}">${sidebar}`,
+    `<aside class="sidebar" id="sidebar"${flux ? ' popover' : ''}><nav aria-label="${esc(t['sidebar.label'])}">${sidebar}`,
     extras ? `<ul class="sidebar-extra">${extras}</ul>` : '',
     '</nav></aside>',
-    '<div class="backdrop" data-menu-close></div>',
+    flux ? '' : '<div class="backdrop" data-menu-close></div>',
     '<main id="content" class="content">',
     '<article>',
     heading,
-    tocList ? `<details class="toc-inline"><summary>${esc(t['toc.title'])}</summary>${tocList}</details>` : '',
+    // In `spacious`, this is the only table of contents, a box at the top of the page, open to start with.
+    tocList ? `<details class="toc-inline"${frame === 'spacious' ? ' open' : ''}><summary>${esc(t['toc.title'])}</summary>${tocList}</details>` : '',
     `<div class="prose"${contentLang(view)}>${renderUntranslated(view)}${view.html}</div>`,
     home ? '' : renderFeedback(view),
     editLink || lastUpdated ? `<div class="page-meta">${editLink}${lastUpdated}</div>` : '',
@@ -214,12 +221,27 @@ export function renderPage(view: PageView): string {
   return [
     '<!doctype html>',
     // `data-search-server` has the browser ask the search endpoint, and tells `serve` to answer it.
-    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${config.search.server ? ' data-search-server' : ''}>`,
+    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${config.search.server ? ' data-search-server' : ''}${frameAttributes(frame, headerTabs)}>`,
     `<head>\n${head.filter(Boolean).join('\n')}\n</head>`,
     `<body>\n${body.filter(Boolean).join('\n')}\n</body>`,
     '</html>',
     '',
   ].join('\n');
+}
+
+/** Where a layout's stylesheet is served: `_plainnib/frames/notebook.css`. The build copies it from assets/frames/. */
+export function frameStylesheet(name: Exclude<FrameName, 'docs'>): string {
+  return `_plainnib/frames/${name}.css`;
+}
+
+/**
+ * The attributes the page's `<html>` carries for its layout, for the layout's stylesheet and the
+ * site's own: `data-frame="notebook"`, and `data-frame-tabs="header"` when the header has a row of
+ * tabs. The default layout, `docs`, has none.
+ */
+function frameAttributes(frame: FrameName | undefined, headerTabs: string): string {
+  if (!frame) return '';
+  return ` data-frame="${frame}"${headerTabs ? ' data-frame-tabs="header"' : ''}`;
 }
 
 /**
@@ -359,7 +381,7 @@ function renderBanner({ config, urls, text: t = ENGLISH }: PageView): string {
   return `<div class="banner"${banner.id ? ` data-banner="${esc(banner.id)}"` : ''}><p>${text}</p>${close}</div>`;
 }
 
-function renderHeader(view: PageView, languageMenu: string): string {
+function renderHeader(view: PageView, languageMenu: string, headerTabs: string): string {
   const { config, urls } = view;
   const t = view.text ?? ENGLISH;
   const logo = config.logo;
@@ -370,9 +392,15 @@ function renderHeader(view: PageView, languageMenu: string): string {
       : `<img class="logo-light" src="${esc(assetHref(logo.light, urls))}" alt=""><img class="logo-dark" src="${esc(assetHref(logo.dark, urls))}" alt="">`;
   const themeButton = (choice: 'light' | 'system' | 'dark', label: string, icon: string) =>
     `<button type="button" data-theme-choice="${choice}" aria-pressed="false" aria-label="${esc(label)}" title="${esc(label)}">${icon}</button>`;
+  // The menu button opens the drawer on phones, with the browser script; in `flux`, it opens the
+  // sidebar at every width, as a popover, which needs no script.
+  const menuButton =
+    config.frame.name === 'flux'
+      ? `<button class="icon-btn sidebar-btn" type="button" popovertarget="sidebar" aria-label="${esc(t['menu.open'])}">${icons.menu}</button>`
+      : `<button class="icon-btn menu-btn" type="button" data-menu aria-controls="sidebar" aria-expanded="false" aria-label="${esc(t['menu.open'])}">${icons.menu}</button>`;
   return [
     '<header class="topbar">',
-    `<button class="icon-btn menu-btn" type="button" data-menu aria-controls="sidebar" aria-expanded="false" aria-label="${esc(t['menu.open'])}">${icons.menu}</button>`,
+    menuButton,
     `<a class="brand" href="${esc(homeOf(view))}">${logoHtml}<span>${esc(config.title)}</span></a>`,
     '<div class="topbar-end">',
     config.links.length
@@ -387,8 +415,23 @@ function renderHeader(view: PageView, languageMenu: string): string {
     themeButton('dark', t['theme.dark'], icons.moon),
     '</div>',
     '</div>',
+    headerTabs,
     '</header>',
   ].join('');
+}
+
+/**
+ * With `{"name": "notebook", "tabs": "header"}`, the sidebar's tabs as a second row of the header:
+ * a link to each, the page's own marked. On wide screens the sidebar then hides its tab switcher
+ * and its links to tabs; on phones the row is hidden and they show, in the menu, as in `docs`.
+ */
+function renderHeaderTabs(view: PageView): string {
+  const { config, tree, page, urls } = view;
+  if (config.frame.tabs !== 'header') return '';
+  const tabs = tabsOf(tree);
+  if (tabs.length === 0) return '';
+  const current = page ? tabOf(tree, page) : undefined;
+  return `<nav class="header-tabs"><ul>${tabs.map((tab) => `<li>${tabLink(tab, urls, 'header-tab', tab === current)}</li>`).join('')}</ul></nav>`;
 }
 
 /** With `"stars": true` in `github`, the GitHub links name the repository, and the browser script adds its star count to them. */

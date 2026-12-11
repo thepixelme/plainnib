@@ -539,6 +539,9 @@ export async function buildSite(folder: string, options: BuildOptions = {}): Pro
   generated('.nojekyll', { data: '' });
   generated('_plainnib/style.css', { source: join(ASSETS_DIR, 'style.css') });
   generated('_plainnib/app.js', { source: join(ASSETS_DIR, 'app.js') });
+  // The stylesheet of the layout named in `frame`, which every page links (see src/theme/page.ts). The default, `docs`, has none.
+  const frame = config.frame.name;
+  if (frame !== 'docs') generated(`_plainnib/frames/${frame}.css`, { source: join(ASSETS_DIR, 'frames', `${frame}.css`) });
   // The "Try it" panel's script and styles: only pages with a panel load them.
   generated('_plainnib/try-it.css', { source: join(ASSETS_DIR, 'try-it.css') });
   generated('_plainnib/try-it.js', { source: join(ASSETS_DIR, 'try-it.js') });
