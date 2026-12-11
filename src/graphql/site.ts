@@ -87,20 +87,26 @@ export const graphQlReader: ApiReader<GraphQlSetting> = {
 /**
  * Each page's slug: an operation's in the folder of its kind, a type's in `types/`, made from
  * their names. Two names that differ only in case, such as `Book` and `BOOK`, get `book` and
- * `book-1`, in the order of the schema's fields and of the types' names.
+ * `book-1`, in the order of the schema's fields and of the types' names. `index` is the folder's
+ * own page, so a query named `index`, or a type named `Index`, gets `index-1`.
  */
 function slugsOf(schema: GqlSchema, types: boolean): Slugs {
+  const slugger = () => {
+    const slug = createSlugger();
+    slug('index');
+    return slug;
+  };
   const operations = new Map<OperationKind, Map<string, string>>();
   for (const kind of OPERATION_KINDS) {
     const root = schema.byName.get(schema.roots[kind] ?? '');
     if (!root) continue;
-    const slug = createSlugger();
+    const slug = slugger();
     operations.set(kind, new Map(root.fields.map((field) => [field.name, `${KIND_WORDS[kind].folder}/${slug(field.name)}`])));
   }
   const typeSlugs = new Map<string, string>();
   if (types) {
     const roots = new Set(Object.values(schema.roots));
-    const slug = createSlugger();
+    const slug = slugger();
     for (const type of schema.types) {
       if (BUILT_IN_SCALARS.has(type.name) || roots.has(type.name)) continue;
       typeSlugs.set(type.name, `types/${slug(type.name)}`);

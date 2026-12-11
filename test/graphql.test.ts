@@ -1,7 +1,8 @@
 // GraphQL pages from an introspection result, which plainnib reads without the graphql package:
 // the pages and their Markdown copies, type pages, deprecations, untrusted descriptions, the
-// "Try it" panel and a query it sends, problems in the file, MCP, and versions. What needs the
-// package (schemas and examples in GraphQL's own language) is tested in test/extras/graphql.extras.ts.
+// "Try it" panel and a query it sends, problems in the file, limits on what a schema can make,
+// MCP, and versions. What needs the package (schemas and examples in GraphQL's own language) is
+// tested in test/extras/graphql.extras.ts.
 
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -16,6 +17,7 @@ import * as tryIt from '../assets/try-it.js';
 import { buildSite, type SiteBuild } from '../src/build.ts';
 import { makeVersion } from '../src/content/make-version.ts';
 import type { GraphQlTryIt } from '../src/graphql/view.ts';
+import { MAX_MADE_DEPTH, MAX_MADE_FIELDS, MAX_MADE_VALUES } from '../src/limits.ts';
 import { MarkdownRenderer } from '../src/markdown/render.ts';
 import { createDocsMcpHandler, type DocsMcpHandler } from '../src/mcp/http.ts';
 import { buildSource } from '../src/mcp/source.ts';
@@ -83,6 +85,17 @@ const named = (name: string, kind = 'SCALAR') => ({ kind, name, ofType: null });
 const nonNull = (ofType: unknown) => ({ kind: 'NON_NULL', name: null, ofType });
 const field = (name: string, type: unknown, extra: Record<string, unknown> = {}) => ({ name, description: null, args: [], type, isDeprecated: false, deprecationReason: null, ...extra });
 const object = (name: string, fields: unknown[], extra: Record<string, unknown> = {}) => ({ kind: 'OBJECT', name, description: null, fields, interfaces: [], ...extra });
+/** An argument, or an input type's field. */
+const input = (name: string, type: unknown) => ({ name, description: null, type, defaultValue: null, isDeprecated: false, deprecationReason: null });
+/** The line of a file where `wanted` is a whole line, the `nth` time (from 1), with its spaces. */
+const lineWith = (file: string, wanted: string, nth = 1) => {
+  let seen = 0;
+  const found = file.split('\n').findIndex((line) => line === wanted && ++seen === nth);
+  assert.ok(found >= 0, `the file has ${wanted} ${nth} times`);
+  return found + 1;
+};
+/** The request of an operation's example, in its Markdown copy. */
+const requestOf = (copy: string) => /\*\*Request\*\*\n\n```graphql\n([^]*?)\n```/.exec(copy)?.[1] ?? '';
 
 // ---- The pages -------------------------------------------------------------------------------------------
 
@@ -316,6 +329,134 @@ test('a schema or an examples file in GraphQL\'s own language needs the graphql 
   );
 });
 
+// ---- What a schema can make ---------------------------------------------------------------------------------
+
+test('a made example stays short however large the types are: it selects at most 300 fields, and its variables hold at most 300 values', async () => {
+  // A type of 350 fields, each of a type of 350 fields: a request of every field would be 122,500 lines.
+  const many = (prefix: string, count: number, type: unknown) => Array.from({ length: count }, (_, i) => field(`${prefix}${i}`, type));
+  const wide = introspection([object('Query', [field('q', named('T', 'OBJECT'))]), object('T', many('u', 350, named('U', 'OBJECT'))), object('U', many('s', 350, named('String'))), named('String')]);
+  // Input types that each require two fields of the next, 34 deep: variables of every required field would hold 2^34 values.
+  const inputs = Array.from({ length: 34 }, (_, i) => {
+    const next = nonNull(i < 33 ? named(`I${i + 1}`, 'INPUT_OBJECT') : named('String'));
+    return { kind: 'INPUT_OBJECT', name: `I${i}`, description: null, inputFields: [input('a', next), input('b', next)] };
+  });
+  const chain = introspection([object('Query', [field('q', named('String'), { args: [input('in', nonNull(named('I0', 'INPUT_OBJECT')))] })]), named('String'), ...inputs]);
+  const dir = await writeSite({ 'api/wide.json': wide, 'api/chain.json': chain }, [
+    { file: 'api/wide.json', folder: 'wide' },
+    { file: 'api/chain.json', folder: 'chain' },
+  ]);
+  const started = performance.now();
+  const site = await buildSite(dir, { renderer });
+  const took = performance.now() - started;
+  assert.deepEqual(site.warnings, []);
+  assert.ok(took < 3000, `built in ${Math.round(took)} ms`);
+  const bytes = [...site.files].filter(([path]) => /^(wide|chain)\//.test(path)).reduce((sum, [, file]) => sum + file.data.length, 0);
+  assert.ok(bytes < 400_000, `the pages hold ${bytes} bytes`);
+
+  // The first field of T, with as many of U's fields as fit, and a line saying more are left out, at each level.
+  const shown = [`    u0 {`, ...Array.from({ length: MAX_MADE_FIELDS - 1 }, (_, i) => `      s${i}`), '      # … more fields left out', '    }', '    # … more fields left out'];
+  assert.equal(requestOf(text(site, 'wide/queries/q.md')), ['query Q {', '  q {', ...shown, '  }', '}'].join('\n'));
+  const answer = JSON.parse(/\*\*Sample response\*\*\n\n```json\n([^]*?)\n```/.exec(text(site, 'wide/queries/q.md'))?.[1] ?? '') as { data: { q: Record<string, Record<string, unknown>> } };
+  assert.deepEqual(Object.keys(answer.data.q), ['u0']);
+  assert.equal(Object.keys(answer.data.q.u0 ?? {}).length, MAX_MADE_FIELDS - 1);
+
+  // The variables are whole JSON, not cut short, with at most 300 values, 8 levels deep at most.
+  const copy = text(site, 'chain/queries/q.md');
+  assert.doesNotMatch(copy, /Cut short/);
+  const variables = JSON.parse(/\*\*Variables\*\*\n\n```json\n([^]*?)\n```/.exec(copy)?.[1] ?? '') as { in: unknown };
+  const count = (value: unknown): number => (typeof value === 'object' && value !== null ? 1 + Object.values(value).reduce((sum: number, inner) => sum + count(inner), 0) : 1);
+  const depth = (value: unknown): number => (typeof value === 'object' && value !== null ? 1 + Math.max(0, ...Object.values(value).map(depth)) : 0);
+  assert.equal(count(variables.in), MAX_MADE_VALUES);
+  assert.equal(depth(variables.in), MAX_MADE_DEPTH + 1);
+});
+
+test('a field, argument, input field, enum value or type listed twice warns, naming its line, and only the first is read', async () => {
+  const types = [
+    object('Query', [
+      field('book', named('Book', 'OBJECT'), { args: [input('id', named('ID')), input('id', named('String'))] }),
+      field('book', named('String')),
+      field('genre', named('Genre', 'ENUM'), { args: [input('filter', named('Filter', 'INPUT_OBJECT'))] }),
+    ]),
+    object('Book', [field('title', named('String'))]),
+    object('Book', [field('other', named('String'))]),
+    { kind: 'ENUM', name: 'Genre', description: null, enumValues: ['FICTION', 'FICTION', 'HISTORY'].map((name) => ({ name, description: null, isDeprecated: false, deprecationReason: null })) },
+    { kind: 'INPUT_OBJECT', name: 'Filter', description: null, inputFields: [input('text', named('String')), input('text', named('Int'))] },
+    named('ID'),
+    named('String'),
+    named('Int'),
+  ];
+  const file = introspection(types);
+  const site = await build({ 'api/schema.json': file }, [{ file: 'api/schema.json', folder: 'gql', types: true }]);
+  // Each line is where the one left out starts: the line before its name, or a type's kind.
+  assert.deepEqual(site.warnings, [
+    `api/schema.json:${lineWith(file, '                "name": "id",', 2) - 1}: the argument Query.book(id:) is listed twice, so the second is left out.`,
+    `api/schema.json:${lineWith(file, '            "name": "book",', 2) - 1}: the field Query.book is listed twice, so the second is left out.`,
+    `api/schema.json:${lineWith(file, '        "name": "Book",', 2) - 2}: the type "Book" is listed twice, so the second is left out.`,
+    `api/schema.json:${lineWith(file, '            "name": "FICTION",', 2) - 1}: the value Genre.FICTION is listed twice, so the second is left out.`,
+    `api/schema.json:${lineWith(file, '            "name": "text",', 2) - 1}: the input field Filter.text is listed twice, so the second is left out.`,
+  ]);
+  assert.deepEqual(
+    site.pages.map((page) => page.path).filter((path) => path.startsWith('gql/')),
+    ['gql/queries/book', 'gql/queries/genre', 'gql/types/book', 'gql/types/filter', 'gql/types/genre'],
+  );
+  assert.match(text(site, 'gql/queries/book.md'), /Query: `book\(id: ID\): Book`/);
+  assert.match(text(site, 'gql/types/book.md'), /## Fields\n\n- `title`: `String`\n\n## Used by/);
+  assert.match(text(site, 'gql/types/genre.md'), /## Values\n\n- `FICTION`\n- `HISTORY`\n\n## Used by/);
+  assert.match(text(site, 'gql/types/filter.md'), /## Fields\n\n- `text`: `String`\n\n## Used by/);
+});
+
+test('a query named index, and a type named Index, get index-1, so each is listed by its name and the folders keep their own pages', async () => {
+  const types = [object('Query', [field('index', named('Index', 'OBJECT')), field('book', named('String'))]), object('Index', [field('id', named('String'))]), named('String')];
+  const site = await build({ 'api/schema.json': introspection(types) }, [{ file: 'api/schema.json', folder: 'gql', types: true }]);
+  assert.deepEqual(site.warnings, []);
+  assert.deepEqual(
+    site.pages.map((page) => page.path).filter((path) => path.startsWith('gql')),
+    ['gql', 'gql/queries/index-1', 'gql/queries/book', 'gql/types/index-1'],
+  );
+  const nav = sidebar(site);
+  assert.match(nav, /<a href="\/gql\/queries\/index-1\/"[^>]*>index<\/a>/);
+  assert.match(nav, /<a href="\/gql\/types\/index-1\/"[^>]*>Index<\/a>/);
+  const llms = text(site, 'llms.txt');
+  assert.match(llms, /- \[index\]\(https:\/\/docs\.example\.com\/gql\/queries\/index-1\.md\)/);
+  assert.match(llms, /- \[Index\]\(https:\/\/docs\.example\.com\/gql\/types\/index-1\.md\)/);
+  assert.match(text(site, 'gql/types/index-1.md'), /- \[`Query\.index`\]\(https:\/\/docs\.example\.com\/gql\/queries\/index-1\.md\) \(query\)/);
+});
+
+test('a warning in a large introspection result costs little: its line is found without parsing the file again', async () => {
+  const description = 'A field with some words in its description, as real schemas have.';
+  const types: unknown[] = [object('Query', [field('t0', named('T0', 'OBJECT'))]), named('String')];
+  for (let i = 0; i < 1000; i++) types.push(object(`T${i}`, Array.from({ length: 20 }, (_, j) => field(`f${j}`, named('String'), { description }))));
+  const good = introspection(types);
+  const bad = introspection([...types, { kind: 'WEIRD', name: 'Odd' }]);
+  const entry = [{ file: 'api/schema.json', folder: 'gql' }];
+  const dirs = [await writeSite({ 'api/schema.json': good }, entry), await writeSite({ 'api/schema.json': bad }, entry)];
+  const took: number[] = [];
+  const sites: SiteBuild[] = [];
+  for (const dir of dirs) {
+    const started = performance.now();
+    sites.push(await buildSite(dir, { renderer }));
+    took.push(performance.now() - started);
+  }
+  assert.deepEqual(sites[0]?.warnings, []);
+  assert.deepEqual(sites[1]?.warnings, [`api/schema.json:${lineWith(bad, '        "kind": "WEIRD",') - 1}: the type "Odd" is of the kind "WEIRD", which isn't a kind of named type, so it is left out.`]);
+  // Parsing the file of 5 MB again, to find the line, made the build about forty times as long; scanning it, about three.
+  assert.ok((took[1] ?? 0) < (took[0] ?? 0) * 10, `${Math.round(took[1] ?? 0)} ms with a warning, ${Math.round(took[0] ?? 0)} ms without`);
+
+  // Where a key is given twice, the line is that of the value JSON.parse reads: the last.
+  const twice = [
+    '{"__schema": {"queryType": {"name": "Query"}, "types": [',
+    '{"kind": "OBJECT", "name": "Query", "fields": [],',
+    ' "fields": [',
+    '  {"name": "ok", "args": [], "type": {"kind": "SCALAR", "name": "Int"}},',
+    '  {"name": "bad name", "args": [], "type": {"kind": "SCALAR", "name": "Int"}}',
+    ' ]},',
+    '{"kind": "SCALAR", "name": "Int"}',
+    ']}}',
+  ].join('\n');
+  const read = await build({ 'api/schema.json': twice }, entry);
+  assert.deepEqual(read.warnings, ['api/schema.json:5: a field of Query is named "bad name", which isn\'t a GraphQL name, so it is left out of api/schema.json\'s pages.']);
+});
+
 // ---- Try it ------------------------------------------------------------------------------------------------
 
 test("the panel's request reaches a GraphQL server, as JSON in a POST, with the headers filled in", async () => {
@@ -375,6 +516,18 @@ test("the panel's request reaches a GraphQL server, as JSON in a POST, with the 
   const typed = buildGraphQlRequest(data, { server: -1, address: 'https://api.example.com/graphql?x=1' });
   assert.ok('url' in typed);
   assert.equal(typed.url, 'https://api.example.com/graphql?x=1');
+});
+
+test('the panel starts with no variables when they print past 20 KB, as it does with a query, and the page says they are cut short', async () => {
+  // 200 required fields with long names print about 25 KB of variables.
+  const big = { kind: 'INPUT_OBJECT', name: 'Big', description: null, inputFields: Array.from({ length: 200 }, (_, i) => input(`field_${'x'.repeat(100)}_${i}`, nonNull(named('String')))) };
+  const types = [object('Query', [field('q', named('String'), { args: [input('in', nonNull(named('Big', 'INPUT_OBJECT')))] })]), named('String'), big];
+  const site = await build({ 'api/schema.json': introspection(types) }, [{ file: 'api/schema.json', folder: 'gql', tryIt: 'https://api.example.com/graphql' }]);
+  assert.deepEqual(site.warnings, []);
+  const data = panelData(prose(site, 'gql/queries/q/index.html')) as GraphQlTryIt;
+  assert.equal(data.variables, '');
+  assert.equal(data.query, 'query Q($in: Big!) {\n  q(in: $in)\n}');
+  assert.match(text(site, 'gql/queries/q.md'), /\*\*Variables\*\*\n\n```json\n\{\n {2}"in": \{\n[^]*\n…\n```\n[^]*Cut short: this value is too long to show in full\./);
 });
 
 test('the panel script keeps its promises for GraphQL too: no storage, no reading the address, nothing sent with cookies', async () => {

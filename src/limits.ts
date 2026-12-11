@@ -67,6 +67,21 @@ export const MAX_PRINTED = 20_000;
 /** How many values a copy of an example may hold. */
 const MAX_COPY = 10_000;
 
+/*
+ * The examples plainnib makes for GraphQL operations (see `src/graphql/examples.ts`). A made
+ * request selects a type's fields two levels deep, and its variables fill in every required input
+ * field, so a valid schema of a few kilobytes could make a request of a hundred thousand lines, or
+ * variables of millions of values: a type of hundreds of fields, each of a type of hundreds more,
+ * or input types that each require two fields of the next. What is past these is left out.
+ */
+
+/** How many fields a made GraphQL request selects, `__typename` included. */
+export const MAX_MADE_FIELDS = 300;
+/** How many values the variables of a GraphQL example plainnib makes up hold, objects and lists included. */
+export const MAX_MADE_VALUES = 300;
+/** How many levels deep those variables go, the variable itself being level 0, so they print short enough to show whole. */
+export const MAX_MADE_DEPTH = 8;
+
 /** Hears what was cut from a value: parts nested too deeply, or text too long. */
 export interface Cut {
   deep?: boolean;

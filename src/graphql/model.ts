@@ -10,7 +10,8 @@ import { isObject } from '../schema/resolve.ts';
  *
  * Everything is checked as it is read, since a file may be broken or hostile: a type or a field
  * that isn't the right shape is left out with a warning naming the file, a name that isn't a
- * GraphQL name is refused, and a type written more than `MAX_NESTING` lists deep is cut there.
+ * GraphQL name is refused, a type, field, argument or enum value listed twice is read once, and a
+ * type written more than `MAX_NESTING` lists deep is cut there.
  */
 
 /** The kinds of named type a page is made for. Built-in `__` types are left out. */
@@ -211,17 +212,23 @@ class TypeReader {
     const specifiedBy = text(raw.specifiedByURL) ?? text(raw.specifiedByUrl);
     if (kind === 'SCALAR' && specifiedBy !== undefined) type.specifiedBy = specifiedBy;
     const owner = `the type ${raw.name}`;
+    const name = raw.name;
     if (kind === 'OBJECT' || kind === 'INTERFACE') {
-      type.fields = this.#each(raw.fields, [...path, 'fields'], (item, at) => this.#field(item, at, raw.name as string));
+      const fields = this.#each(raw.fields, [...path, 'fields'], (item, at) => this.#field(item, at, name));
+      type.fields = this.#once(fields, (field) => `the field ${name}.${field}`);
       type.interfaces = this.#names(raw.interfaces, [...path, 'interfaces'], owner);
     }
     if (kind === 'INTERFACE' || kind === 'UNION') type.possibleTypes = this.#names(raw.possibleTypes, [...path, 'possibleTypes'], owner);
-    if (kind === 'INPUT_OBJECT') type.inputFields = this.#each(raw.inputFields, [...path, 'inputFields'], (item, at) => this.#inputValue(item, at, `the input field of ${raw.name}`));
+    if (kind === 'INPUT_OBJECT') {
+      const fields = this.#each(raw.inputFields, [...path, 'inputFields'], (item, at) => this.#inputValue(item, at, `the input field of ${name}`));
+      type.inputFields = this.#once(fields, (field) => `the input field ${name}.${field}`);
+    }
     if (kind === 'ENUM') {
-      type.enumValues = this.#each(raw.enumValues, [...path, 'enumValues'], (item, at) => {
-        if (!isObject(item) || typeof item.name !== 'string' || !this.#named(item.name, `a value of ${raw.name}`, at)) return undefined;
+      const values = this.#each(raw.enumValues, [...path, 'enumValues'], (item, at) => {
+        if (!isObject(item) || typeof item.name !== 'string' || !this.#named(item.name, `a value of ${name}`, at)) return undefined;
         return { name: item.name, ...this.#about(item) };
       });
+      type.enumValues = this.#once(values, (value) => `the value ${name}.${value}`);
     }
     return type;
   }
@@ -234,8 +241,9 @@ class TypeReader {
     if (!this.#named(raw.name, `a field of ${owner}`, path)) return undefined;
     const type = this.#ref(raw.type, [...path, 'type'], `the field ${owner}.${raw.name}`);
     if (!type) return undefined;
-    const args = this.#each(raw.args, [...path, 'args'], (item, at) => this.#inputValue(item, at, `an argument of ${owner}.${raw.name}`));
-    return { name: raw.name, args, type, ...this.#about(raw) };
+    const name = raw.name;
+    const args = this.#each(raw.args, [...path, 'args'], (item, at) => this.#inputValue(item, at, `an argument of ${owner}.${name}`));
+    return { name, args: this.#once(args, (arg) => `the argument ${owner}.${name}(${arg}:)`), type, ...this.#about(raw) };
   }
 
   #inputValue(raw: unknown, path: (string | number)[], what: string): GqlInputValue | undefined {
@@ -284,24 +292,44 @@ class TypeReader {
 
   /** The names in a list of `{ "name": … }`, such as a type's interfaces. */
   #names(raw: unknown, path: (string | number)[], owner: string): string[] {
-    return this.#each(raw, path, (item, at) => {
+    const names = this.#each(raw, path, (item, at) => {
       if (!isObject(item) || typeof item.name !== 'string' || !NAME.test(item.name)) {
         this.#warn(`${this.#where(at)}: a type named by ${owner} can't be read, so it is left out.`);
         return undefined;
       }
       return item.name;
     });
+    return names.map(({ value }) => value);
   }
 
-  /** Each item of a list that reads, in order. Anything but a list is no items. */
-  #each<T>(raw: unknown, path: (string | number)[], read: (item: unknown, at: (string | number)[]) => T | undefined): T[] {
+  /** Each item of a list that reads, in order, with where it is in the file. Anything but a list is no items. */
+  #each<T>(raw: unknown, path: (string | number)[], read: (item: unknown, at: (string | number)[]) => T | undefined): { value: T; at: (string | number)[] }[] {
     if (!Array.isArray(raw)) return [];
-    const found: T[] = [];
+    const found: { value: T; at: (string | number)[] }[] = [];
     raw.forEach((item, i) => {
-      const value = read(item, [...path, i]);
-      if (value !== undefined) found.push(value);
+      const at = [...path, i];
+      const value = read(item, at);
+      if (value !== undefined) found.push({ value, at });
     });
     return found;
+  }
+
+  /**
+   * Items read by `#each`, each name once. GraphQL lists each name once, so one listed again is
+   * left out with a warning, as a type listed twice is: two queries of one name can't share a page.
+   */
+  #once<T extends { name: string }>(items: { value: T; at: (string | number)[] }[], what: (name: string) => string): T[] {
+    const seen = new Set<string>();
+    const kept: T[] = [];
+    for (const { value, at } of items) {
+      if (seen.has(value.name)) {
+        this.#warn(`${this.#where(at)}: ${what(value.name)} is listed twice, so the second is left out.`);
+        continue;
+      }
+      seen.add(value.name);
+      kept.push(value);
+    }
+    return kept;
   }
 
   /** Whether a name is a GraphQL name; one that isn't is refused with a warning. */
