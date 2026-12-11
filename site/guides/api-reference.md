@@ -25,6 +25,7 @@ Put the OpenAPI file in your content folder, and add an `openapi` entry to `plai
 | `folder` | none, required | The folder the pages go in, relative to the content folder |
 | `per` | `"tag"` | `"tag"` makes one page per tag; `"operation"` makes one page per operation |
 | `tryIt` | `true` | `false` leaves out the [Try it](#trying-a-request) panel |
+| `overview` | `false` | `true` adds an [overview page](#an-overview-page) at the top of the folder |
 
 Add an entry for each API, each with its own folder.
 
@@ -41,6 +42,10 @@ The pages are made in memory each time the site is built, so they never fall beh
 An operation with several tags is shown in full on each of their pages. Links to it from the folder's page go to its first tag's page.
 
 With `"per": "operation"`, each operation gets a page of its own, named after its `operationId`, or after its method and path when it has none: `reference/api/getorder/`, `reference/api/delete-orders-orderid/`.
+
+### An overview page
+
+With `"overview": true`, the folder also gets a page called "Overview", at `reference/api/overview/`, first among the API's pages in the sidebar. It shows the API's version, description and servers, and a link to each of its pages with the operations on it, as the [AsyncAPI](asyncapi.md) and [GraphQL](graphql.md) folders' own pages do. The folder's own page stays as it is. If a tag is called "Overview", its page would be at the same address, so the build stops and says to rename the tag or take `overview` out.
 
 The pages are like pages written by hand: they are in the sidebar, search, `llms.txt`, the Markdown copies and the [MCP server](ai-agents.md), and links to them are checked.
 
@@ -78,7 +83,7 @@ The samples use the first server listed for the operation, its path parameters a
 
 `$ref`s work as they do in the [`Schema` component](components.mdx#json-schema): inside the file, or to other files inside the content folder.
 
-Text from the file is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, only links to web pages, to pages of the site and to `#` anchors are kept, and code blocks in them are shown as written, without `[!code …]` marks. A `$ref` that leads nowhere, a sign-in scheme the file doesn't define, and an `operationId` used twice are warnings, so `--strict` catches them.
+Text from the file is shown as text. Descriptions are Markdown, but any HTML in them is shown as written, only links to web pages, to pages of the site and to `#` anchors are kept, and code blocks in them are shown as written, without `[!code …]` marks. A file with HTML in its descriptions outside its schemas gets one warning, naming the first line it is on and how many descriptions have it. A `$ref` that leads nowhere, a sign-in scheme the file doesn't define, and an `operationId` used twice are warnings too, so `--strict` catches them all.
 
 A file can't make the build slow or huge. A schema, an example or a description nested more than 64 levels deep is shown cut short there, and an example or a sample longer than 20 KB is cut short too, each with a note under it and a warning naming the file.
 

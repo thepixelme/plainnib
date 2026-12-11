@@ -11,14 +11,35 @@ plainnib build [folder]   Write the static site to dist/
 plainnib check [folder]   Check the links to other sites, as well as the build's own checks
 plainnib serve [dist]     Serve a built site, with the MCP endpoint at /mcp
 plainnib mcp [source]     MCP server over stdio
+plainnib build <file...>  dev, build, check and mcp also take OpenAPI, AsyncAPI or GraphQL
+                          files in place of a folder, and make a site of their pages alone
 plainnib tools <address>  Save the tools an MCP server lists, as JSON
 plainnib tools -- <command> [args...]
                           The same, from a server that the command starts
 plainnib releases <owner/repo>
                           Save a GitHub repository's releases as a changelog page
+plainnib version <name> [folder]
+                          Copy the current docs into versions/<name>/, as a version
+plainnib search upload [dist] --key-env <VAR>
+                          Replace a search service's index with a built site's records
 ```
 
-The folder defaults to the current folder, except for `tools`, which needs a server, and `releases`, which needs a repository.
+The folder defaults to the current folder, except for `tools`, which needs a server, `releases`, which needs a repository, and `search upload`, which reads `dist`.
+
+## API files in place of a folder
+
+`dev`, `build`, `check` and `mcp` take one or more OpenAPI, AsyncAPI or GraphQL files in place of the folder, and make a site of their pages alone, reading nothing else from the folder they are in. See [Sites from API files](../guides/api-sites.md).
+
+```bash
+npx plainnib dev api/openapi.yaml
+npx plainnib build api/openapi.yaml api/events.yaml --title "Example APIs"
+```
+
+| Option | Meaning |
+|---|---|
+| `--title <text>` | The site's title. Without it, the `title` in a `plainnib.json` beside the first file, or else the first file's title |
+
+A folder and files together are refused, and so is `--only-version`, since such a site has no versions.
 
 ## init
 
@@ -31,10 +52,11 @@ Builds the site in memory and serves it at http://localhost:4180, or the next fr
 | Option | Meaning |
 |---|---|
 | `-p`, `--port <n>` | The first port to try (default 4180) |
+| `--only-version <name>` | Build and serve only that [version](../guides/versions.md) of the docs, at its own addresses, for speed on a large site. Its version menu still lists the others |
 
 ## build
 
-Writes the site to `dist/`. If the output folder already exists, it's replaced, but only if it holds an earlier build: plainnib won't delete a folder it didn't make. Broken links and other problems are printed as warnings, and things worth knowing as notes.
+Writes the site to `dist/`. If the output folder already exists, it's replaced, but only if it holds an earlier build: plainnib won't delete a folder it didn't make. Pages are written as they're made, into a hidden folder beside it, such as `.dist-1a2b3c4d`, that takes its place once the build is done, so a build that fails or is stopped leaves it as it was. When the folder it is in can't be written to, such as `/var/www` for `/var/www/html`, the hidden folder goes inside the output folder instead, and its files are moved out into place once the build is done, with a note saying so. Broken links and other problems are printed as warnings, and things worth knowing as notes.
 
 | Option | Meaning |
 |---|---|
@@ -66,7 +88,8 @@ Runs the [MCP server](../guides/ai-agents.md) over stdio, for agents that start 
 
 - a site's address, such as `https://docs.example.com`;
 - a built site folder, such as `dist`;
-- a content folder, which is built in memory first.
+- a content folder, which is built in memory first;
+- one or more [API files](../guides/api-sites.md), whose site is built in memory first.
 
 ## tools
 
@@ -103,3 +126,40 @@ npx plainnib releases example/private-project -o docs/changelog.md --token-env G
 - Without a token, GitHub allows 60 requests an hour, and with one 5,000. Each request reads 100 releases. When the limit is used up, it says when to try again.
 - A variable named with `--token-env` that isn't set is a note, and GitHub is asked without a token.
 - It waits up to 30 seconds for each answer from GitHub.
+
+## version
+
+Copies the current docs into `versions/<name>/` and adds the version to the `versions` setting in `plainnib.json`, after the current docs, as [Versions](../guides/versions.md) describes. It copies the files the build reads, and leaves out what the build leaves out: names starting with `.`, `node_modules` and links, and at the top of the content folder, `versions/`, `plainnib.json`, `package.json`, lock files and the output folder. Each entry of `openapi`, `asyncapi`, `graphql` and `python` whose file it copied gets a copy that points at the copied file, and each `html` folder whose files it copied is added again in the version's folder. It prints how many files it copied and what it changed in the settings.
+
+```bash
+npx plainnib version 2.0
+npx plainnib version 3.0 docs --default
+```
+
+| Option | Meaning |
+|---|---|
+| `--default` | Make the new version the default one, whose addresses have no prefix |
+| `-o`, `--out <dir>` | The output folder to leave out (default `dist`) |
+
+It refuses, changing nothing, when `versions/<name>/` is already there, when `versions` lists the name already, when the name breaks the rules for a version's name, or when `plainnib.json` is missing or can't be read. A copy that fails partway leaves nothing behind.
+
+## search upload
+
+Reads the search records from a built site, every language and version of it, and replaces the index of the [search service](../guides/search.md#search-services) that `search.service` names. The site must have been built with the setting. Readers keep searching the old index until the new one takes its place, in one step.
+
+```bash
+npx plainnib search upload dist --key-env MEILISEARCH_WRITE_KEY
+npx plainnib search upload dist --dry-run
+```
+
+| Option | Meaning |
+|---|---|
+| `--key-env <VAR>` | The environment variable that holds the service's key that can write. Give the variable's name, not the key |
+| `--dry-run` | Say what it would upload, and where, without a key or asking the service |
+
+- It prints how many records it read, from which languages and versions, each step, and what it replaced.
+- The key is sent only to the service, in a header. It is never printed, and is taken out of the service's answers before they are shown, in whatever form they hold it, such as escaped, percent-encoded or in base64. Only a short part of an answer is shown, without lines that look like headers. The key in `search.service.searchKey` is refused, since every page carries it.
+- It waits for each of the service's tasks, up to 5 minutes, and stops with a message saying where the task can be checked if one takes longer.
+- If a step fails before the swap, the new index is deleted and the live one is left as it was. It says so, or which index to delete by hand if that fails too.
+- If the answer to the swap itself is lost, as when the connection drops, it checks the service before saying anything: whether the alias points at the new collection, the swap's task was queued, or the temporary index has moved. If that can't be known, nothing is deleted, and the message says what may be left and what to look at.
+- Last, it removes what earlier uploads left, such as one stopped half-way: only names it makes itself, an index's name, `-plainnib-` or `_tmp_`, and a time, and only those it can tell are no longer in use. It says what it removed.

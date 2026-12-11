@@ -167,7 +167,7 @@ test('a build in memory works as a source too', async () => {
 
 test('plainnib mcp answers over stdio', async () => {
   const child = spawn(process.execPath, [CLI, 'mcp', dist], { stdio: ['pipe', 'pipe', 'pipe'] });
-  const replies: Record<number, { result?: { content?: { text: string }[]; serverInfo?: { name: string } } }> = {};
+  const replies: Record<number, { result?: { content?: { text: string }[]; serverInfo?: { name: string; websiteUrl?: string } } }> = {};
   let buffer = '';
   const got = new Promise<void>((done) => {
     child.stdout.on('data', (chunk: Buffer) => {
@@ -190,5 +190,6 @@ test('plainnib mcp answers over stdio', async () => {
   child.stdin.end();
   await new Promise((done) => child.on('close', done));
   assert.equal(replies[1]?.result?.serverInfo?.name, 'plainnib');
+  assert.equal(replies[1]?.result?.serverInfo?.websiteUrl, 'https://www.plainnib.com');
   assert.match(replies[2]?.result?.content?.[0]?.text ?? '', /^# Welcome\n/);
 });

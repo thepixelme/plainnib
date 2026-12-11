@@ -11,5 +11,5 @@
     "types": [],
     "skipLibCheck": true
   },
-  "files": ["app.js", "try-it.js", "mermaid.js"]
+  "files": ["app.js", "try-it.js", "mermaid.js", "webmcp.js", "graph.js", "search/algolia.js", "search/meilisearch.js", "search/typesense.js"]
 }

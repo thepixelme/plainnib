@@ -1,8 +1,8 @@
+import { exampleValue, objectFields, schemaFacts } from '../api/values.ts';
 import { MAX_PRINTED, plain } from '../limits.ts';
 import { isObject } from '../schema/resolve.ts';
 import type { ApiModel, ApiOperation, MediaKind, ParameterLocation } from './model.ts';
 import { PARAMETER_LOCATIONS } from './model.ts';
-import { exampleValue, objectFields, schemaFacts } from './values.ts';
 
 /*
  * What the "Try it" panel needs to know about an operation, as plain data the page writes into
@@ -190,7 +190,7 @@ export function tryItData(operation: ApiOperation, model: ApiModel): TryItOperat
  * written as a `\u` escape, so no text from the file can end the script early. Line and
  * paragraph separators are escaped too.
  */
-export function tryItJson(data: TryItOperation): string {
+export function tryItJson(data: object): string {
   return JSON.stringify(plain(data)).replace(/[<\u2028\u2029]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 

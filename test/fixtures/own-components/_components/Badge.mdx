@@ -1,0 +1,12 @@
+---
+# A label that sits inside a sentence.
+attributes:
+  label: text
+  tone: text
+required: [label]
+empty: true
+inline: true
+styles: [./badge.css]
+---
+
+<span className={`badge badge-${props.tone}`} title={props.label}>{props.label}</span>

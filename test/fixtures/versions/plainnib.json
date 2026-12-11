@@ -1,0 +1,50 @@
+{
+  "title": "Acme",
+  "description": "Docs for Acme, in every version.",
+  "url": "https://example.com/docs/",
+  "github": {
+    "repo": "acme/acme",
+    "edit": true,
+    "branch": "main",
+    "folder": "docs"
+  },
+  "i18n": {
+    "defaultLanguage": "en",
+    "languages": [
+      "en",
+      "vi"
+    ],
+    "names": {
+      "en": "English",
+      "vi": "Tiếng Việt"
+    },
+    "text": "i18n/text.json"
+  },
+  "versions": [
+    {
+      "name": "next",
+      "label": {
+        "en": "Next",
+        "vi": "Bản kế tiếp"
+      }
+    },
+    {
+      "name": "2.0",
+      "default": true
+    },
+    {
+      "name": "1.x",
+      "noIndex": true
+    },
+    {
+      "name": "0.9",
+      "url": "https://v0-9.example.com/"
+    }
+  ],
+  "openapi": [
+    {
+      "file": "versions/2.0/api/shop.yaml",
+      "folder": "versions/2.0/reference/api"
+    }
+  ]
+}

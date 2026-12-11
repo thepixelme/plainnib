@@ -13,6 +13,7 @@ import {
   type Page,
   type ValueFolder,
 } from './load.ts';
+import { inFolder } from './versions.ts';
 
 /*
  * Variant folders. A folder named `[name]`, such as `guides/[framework]/`, makes each page inside it
@@ -108,7 +109,7 @@ export function addVariantPages(content: Content): void {
         const folder = paths[i] ?? '';
         const found = valuesOf(folder, name);
         if (found) return found;
-        const meta = content.i18n?.parser === 'dir' ? `${main}/${folder}/${META_FILE}` : `${folder}/${META_FILE}`;
+        const meta = inFolder(content.version?.folder, content.i18n?.parser === 'dir' ? `${main}/${folder}/${META_FILE}` : `${folder}/${META_FILE}`);
         throw new Error(
           `${page.file}: the folder ${folder} has no values, so its pages can't be made. ` +
             `List them in ${meta}, such as { "staticParams": [{ "${name}": "one" }, { "${name}": "two" }] }, or in this page's frontmatter.`,
@@ -134,7 +135,7 @@ export function addVariantPages(content: Content): void {
         if (!places.has(value)) places.set(value, places.size);
       }
     });
-    combos.forEach((props, index) => made.push(pageFor(page, folders, props, index, address, folderTitle)));
+    combos.forEach((props, index) => made.push(pageFor(page, folders, props, index, address, folderTitle, content.version?.prefix)));
   }
 
   // A page written for one value replaces the page made for it. A page written in the default language does so in every
@@ -188,7 +189,7 @@ export function addVariantPages(content: Content): void {
   if (variants.size > 0) content.variants = variants;
 
   for (const page of content.pages) if (page.variant) content.i18n?.checkPage(page);
-  checkAddresses(content.pages);
+  checkAddresses(content.pages, content.version?.prefix);
 }
 
 /** The page a file in `[name]` folders makes for one set of values. */
@@ -199,12 +200,14 @@ function pageFor(
   index: number,
   address: (language: string, basePath: string) => string,
   folderTitle: (language: string, path: string, value: string) => string,
+  prefix: string | undefined,
 ): Page {
   const parts = page.baseFile.split('/');
   for (const { at, name } of folders) parts[at] = props[name] ?? '';
   // The address has the file's folders, less the groups in brackets, and each `[name]` folder's part becomes its value.
+  // In a version, it starts with the version's name, which is one part.
   const path = page.basePath.split('/');
-  let part = 0;
+  let part = prefix ? 1 : 0;
   page.baseFile.split('/').slice(0, -1).forEach((segment, at) => {
     if (isGroupFolder(segment)) return;
     const folder = folders.find((each) => each.at === at);

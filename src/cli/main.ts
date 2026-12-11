@@ -1,18 +1,23 @@
 #!/usr/bin/env node
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { buildSite, writeSite, type SiteBuild } from '../build.ts';
+import { API_FILE_NAME, apiSiteFiles, type ApiSiteFiles } from '../api/site.ts';
+import { buildSite, buildSiteTo, type SiteBuild } from '../build.ts';
+import { SiteWriter } from '../build/writer.ts';
 import { checkLinks } from '../check/links.ts';
+import { CONFIG_FILE } from '../config.ts';
+import { makeVersion } from '../content/make-version.ts';
 import { closeTypeScript } from '../markdown/typescript.ts';
 import { initSite } from './init.ts';
 import { saveReleases } from './releases.ts';
 import { headersFromEnv, labelOf, listTools, type McpTarget } from '../mcp/client.ts';
 import { docsMcpServerFactory } from '../mcp/server.ts';
-import { openSource } from '../mcp/source.ts';
+import { apiSource, openSource } from '../mcp/source.ts';
 import { startDev } from '../server/dev.ts';
 import { startServe } from '../server/serve.ts';
+import { listOf } from '../theme/text.ts';
 import { VERSION, withoutControls } from '../util.ts';
 
 const HELP = `plainnib ${VERSION}: turn a folder of Markdown into a docs website.
@@ -25,28 +30,46 @@ Usage:
   plainnib serve [dist]     Serve a built site, with the MCP endpoint at /mcp
   plainnib mcp [source]     MCP server over stdio; the source is a content folder,
                             a built site folder, or a site's URL
+  plainnib build <file...>  dev, build, check and mcp also take one or more OpenAPI,
+                            AsyncAPI or GraphQL files in place of a folder, and make
+                            a site of their pages alone
   plainnib tools <url>      Save the tools an MCP server lists (tools/list) as JSON
   plainnib tools -- <command> [args...]
                             The same, from a server that command starts (stdio)
   plainnib releases <owner/repo>
                             Save a GitHub repository's releases as a changelog page
+  plainnib version <name> [folder]
+                            Copy the current docs into versions/<name>/ and add the
+                            version to plainnib.json
+  plainnib search upload [dist] --key-env <VAR>
+                            Replace the search service's index with a built site's
+                            search records, as search.service in plainnib.json names it
 
 Options:
-  -o, --out <path>   Output folder for build (default: dist), or the file for tools
-                     and releases (default: standard output)
+  -o, --out <path>   Output folder for build (default: dist), which version leaves out
+                     too, or the file for tools and releases (default: standard output)
   -p, --port <n>     Port for dev and serve (default: 4180, or the next free one)
       --host         Let other machines reach serve (listens on all addresses)
       --strict       Fail build or check on any warning, such as a broken link
+      --title <text> For a site made from API files: its title (default: the
+                     title in plainnib.json beside the first file, or else the file's)
+      --only-version <name>
+                     For dev: build and serve only that version of the docs
+      --default      For version: make the new version the default one
       --header-env <Name=VAR>
                      For tools: send the header Name with the value of the environment
                      variable VAR, so a token stays out of the command line. Repeatable
       --token-env <VAR>
                      For releases: send GitHub the token in the environment variable VAR,
                      for a private repository or a higher rate limit
+      --key-env <VAR>
+                     For search upload: the environment variable that holds the
+                     service's key that can write
+      --dry-run      For search upload: say what would be uploaded, and upload nothing
   -h, --help         Show this help
   -v, --version      Show the version
 
-Settings go in plainnib.json next to the content. Docs: https://github.com/thepixelme/plainnib`;
+Settings go in plainnib.json next to the content. Docs: https://www.plainnib.com`;
 
 async function main(argv: string[]): Promise<number> {
   // What follows `--` is a command for `tools` to start, so its options aren't read as ours.
@@ -60,8 +83,13 @@ async function main(argv: string[]): Promise<number> {
       port: { type: 'string', short: 'p' },
       host: { type: 'boolean' },
       strict: { type: 'boolean' },
+      title: { type: 'string' },
       'header-env': { type: 'string', multiple: true },
       'token-env': { type: 'string' },
+      'key-env': { type: 'string' },
+      'dry-run': { type: 'boolean' },
+      'only-version': { type: 'string' },
+      default: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -75,7 +103,15 @@ async function main(argv: string[]): Promise<number> {
     console.log(HELP);
     return values.help ? 0 : 1;
   }
-  if (extra.length > 0) throw new Error(`Unexpected arguments: ${extra.join(' ')}`);
+  const takesFiles = SITE_COMMANDS.has(command);
+  // `version` takes the version's name, then the folder, and `search` what to do, then the folder. The commands that make a site take files too, read below.
+  const [folderArg, ...rest] = command === 'version' || command === 'search' ? extra : [undefined, ...(takesFiles ? [] : extra)];
+  if (rest.length > 0) throw new Error(`Unexpected arguments: ${rest.join(' ')}`);
+  if (values.title !== undefined && !takesFiles) throw new Error('--title is for a site made from API files, with build, dev, check or mcp.');
+  for (const option of ['key-env', 'dry-run'] as const) {
+    if (values[option] !== undefined && command !== 'search') throw new Error(`--${option} is for plainnib search upload.`);
+  }
+  const site = takesFiles ? await siteOf(positionals.slice(1), values.title) : { folder: '.' };
   if (after && command !== 'tools') throw new Error(`Only tools takes a command after --.`);
   const port = values.port === undefined ? 4180 : Number(values.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port must be a number from 1 to 65535.`);
@@ -84,20 +120,33 @@ async function main(argv: string[]): Promise<number> {
     case 'build': {
       stopOnSignal();
       const started = performance.now();
-      const folder = resolve(target ?? '.');
+      const folder = resolve(site.folder);
       const out = resolve(values.out ?? 'dist');
-      const build = await buildSite(folder, { ignore: [out] });
-      report(build);
-      if (values.strict && build.warnings.length > 0) {
-        console.error(`error: ${count(build.warnings.length, 'warning')} with --strict, so nothing was written.`);
-        return 1;
+      // Each file is written as soon as it is made, into a folder that takes the output folder's place once the build is done.
+      const writer = await SiteWriter.open(out, folder);
+      // Stopped by Ctrl+C, the build leaves nothing half-written behind.
+      const stopped = () => writer.discardNow();
+      process.once('exit', stopped);
+      try {
+        const build = await buildSiteTo(folder, writer, { ignore: [out], ...(site.api ? { api: site.api } : {}) });
+        report(build);
+        if (values.strict && build.warnings.length > 0) {
+          await writer.discard();
+          console.error(`error: ${count(build.warnings.length, 'warning')} with --strict, so nothing was written.`);
+          return 1;
+        }
+        await writer.commit();
+        const ms = Math.round(performance.now() - started);
+        const shown = relative(process.cwd(), out);
+        const where = shown === '' ? '.' : shown.startsWith('..') ? out : shown;
+        console.log(`Built ${build.pages.length} pages into ${where} in ${ms} ms.`);
+        return 0;
+      } catch (error) {
+        await writer.discard();
+        throw error;
+      } finally {
+        process.off('exit', stopped);
       }
-      await writeSite(build, out);
-      const ms = Math.round(performance.now() - started);
-      const shown = relative(process.cwd(), out);
-      const where = shown === '' ? '.' : shown.startsWith('..') ? out : shown;
-      console.log(`Built ${build.pages.length} pages into ${where} in ${ms} ms.`);
-      return 0;
     }
     case 'init': {
       const folder = target ?? '.';
@@ -111,7 +160,7 @@ async function main(argv: string[]): Promise<number> {
     case 'check': {
       stopOnSignal();
       // It writes no pictures, so takumi-js is used only when it is installed, for its warnings about fonts.
-      const build = await buildSite(resolve(target ?? '.'), { pictures: 'check' });
+      const build = await buildSite(resolve(site.folder), { pictures: 'check', ...(site.api ? { api: site.api } : {}) });
       report(build);
       const links = new Set(build.externalLinks.map((link) => link.url.replace(/#.*$/, ''))).size;
       if (links > 0) console.log(`Checking ${count(links, 'link')} to other sites…`);
@@ -135,7 +184,9 @@ async function main(argv: string[]): Promise<number> {
       return values.strict && problems > 0 ? 1 : 0;
     }
     case 'dev': {
-      const server = await startDev(target ?? '.', { port, host: '127.0.0.1' });
+      const onlyVersion = values['only-version'];
+      if (onlyVersion !== undefined && site.api) throw new Error('--only-version builds one version of a content folder, and a site made from API files has no versions.');
+      const server = await startDev(site.folder, { port, host: '127.0.0.1', ...(onlyVersion === undefined ? {} : { onlyVersion }), ...(site.api ? { api: site.api } : {}) });
       console.log(`Previewing at ${server.url} (Ctrl+C to stop)`);
       await untilStopped();
       await server.close();
@@ -154,13 +205,13 @@ async function main(argv: string[]): Promise<number> {
     case 'mcp': {
       // stdout carries the MCP messages, so everything else goes to stderr.
       console.log = console.error;
-      // Reading a content folder builds it; once read, Ctrl+C stops the server as below.
+      // Reading a content folder or API files builds the site; once read, Ctrl+C stops the server as below.
       const reading = stopOnSignal();
-      const source = await openSource(target ?? '.');
-      const { site } = await source.load();
+      const source = site.api ? await apiSource(site.api) : await openSource(site.folder);
+      const docs = await source.load();
       reading.done();
       const handle = serveStdio(docsMcpServerFactory(source));
-      console.error(`plainnib MCP server: ${site.pages.length} pages from ${source.label}`);
+      console.error(`plainnib MCP server: ${docs.site.pages.length} pages from ${source.label}`);
       await untilStopped(true);
       await handle.close();
       return 0;
@@ -195,13 +246,80 @@ async function main(argv: string[]): Promise<number> {
       console.error(`Saved ${count(saved.count, 'release')} from ${saved.repo}${values.out ? ` to ${values.out}` : ''}${drafts}.`);
       return 0;
     }
+    case 'version': {
+      if (target === undefined) throw new Error("Give the version's name, as in plainnib version 2.0");
+      stopOnSignal();
+      const folder = resolve(folderArg ?? '.');
+      // What the build leaves out: the output folder it writes to. Earlier builds, in folders of any name, are left out too.
+      const ignore = [resolve(values.out ?? 'dist')];
+      const made = await makeVersion(folder, target, { ignore, makeDefault: values.default === true });
+      if (made.builds.length > 0) {
+        const one = made.builds.length === 1;
+        console.log(`Left out ${listOf(made.builds.map((build) => `${build}/`), 'en')}, which ${one ? 'holds an earlier build' : 'hold earlier builds'} of the site.`);
+      }
+      console.log(`Copied ${count(made.files, 'file')} into ${made.folder}/.`);
+      console.log(`Changed ${CONFIG_FILE}:`);
+      for (const change of made.changes) console.log(`  ${change}`);
+      return 0;
+    }
+    case 'search': {
+      if (target !== 'upload') {
+        throw new Error('Give what to do with search, as in plainnib search upload dist --key-env MEILISEARCH_WRITE_KEY');
+      }
+      // Loaded only here, as only this command reaches a search service.
+      const { uploadSearch } = await import('../search/upload.ts');
+      const uploaded = await uploadSearch(folderArg ?? 'dist', {
+        keyEnv: values['key-env'],
+        dryRun: values['dry-run'] === true,
+        log: (line) => console.log(withoutControls(line)),
+      });
+      for (const note of uploaded.notes) console.log(`note: ${withoutControls(note)}`);
+      console.log(withoutControls(uploaded.summary));
+      return 0;
+    }
     default:
       throw new Error(`Unknown command "${command}". Run plainnib --help to see the commands.`);
   }
 }
 
+/** The commands that make a site from a content folder, or from one or more API files in its place. */
+const SITE_COMMANDS = new Set(['build', 'dev', 'check', 'mcp']);
+
+/**
+ * What a command that makes a site makes it from: a content folder (for `mcp`, a built site or a
+ * site's address too), or one or more API files, read from the folder that holds them. A file
+ * that isn't there, or a folder and files together, stops the command.
+ */
+async function siteOf(args: string[], title: string | undefined): Promise<{ folder: string; api?: ApiSiteFiles }> {
+  const kinds = await Promise.all(
+    args.map(async (arg) => {
+      if (/^https?:\/\//i.test(arg)) return 'address';
+      const info = await stat(arg).catch(() => undefined);
+      return info === undefined ? 'missing' : info.isFile() ? 'file' : 'folder';
+    }),
+  );
+  const files = args.filter((_, i) => kinds[i] === 'file');
+  const [first] = args;
+  if (files.length === 0 && args.length <= 1) {
+    // A folder that isn't there is said by the build, as before; a file that isn't there is said here.
+    if (first !== undefined && kinds[0] === 'missing' && API_FILE_NAME.test(first)) throw new Error(`${first} isn't there.`);
+    if (title !== undefined) throw new Error('--title is for a site made from API files. For a content folder, set "title" in plainnib.json.');
+    return { folder: first ?? '.' };
+  }
+  const missing = args.find((_, i) => kinds[i] === 'missing');
+  if (missing !== undefined) throw new Error(`${missing} isn't there.`);
+  const other = args.findIndex((_, i) => kinds[i] !== 'file');
+  if (other !== -1) {
+    if (files.length === 0) throw new Error(`Unexpected arguments: ${args.slice(1).join(' ')}. Give one content folder, or one or more API files.`);
+    const what = kinds[other] === 'address' ? "a site's address" : 'a folder';
+    throw new Error(`${args[other]} is ${what} and ${files[0]} is a file. Give one content folder, or one or more API files, not both.`);
+  }
+  const api = apiSiteFiles(files, title);
+  return { folder: api.root, api };
+}
+
 // Warnings and errors can quote a file or a server, so control characters are taken out before they reach the terminal.
-function report(build: SiteBuild): void {
+function report(build: Pick<SiteBuild, 'warnings' | 'notes'>): void {
   for (const warning of build.warnings) console.warn(`warning: ${withoutControls(warning)}`);
   for (const note of build.notes) console.log(`note: ${withoutControls(note)}`);
 }

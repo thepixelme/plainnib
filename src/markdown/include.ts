@@ -11,8 +11,9 @@ import { prepareCode, type CodeRun } from './code.ts';
 import { headingWords, readHeadingMarks, type SourceEdit } from './headings.ts';
 import type { LinkTargets } from './links.ts';
 import { mathSyntax } from './math-syntax.ts';
-import { applyProps, parseMdx, prepareMdx, type MdxCheck } from './mdx.ts';
+import { applyProps, COMPONENTS, componentUses, parseMdx, prepareMdx, toInline, type MdxCheck } from './mdx.ts';
 import { text, walk, type MdNode, type Props } from './nodes.ts';
+import { componentPage, markdownForm, placedText, type ComponentValues, type LanguageComponents, type MostPlaced, type OwnComponent } from './own-components.ts';
 
 /*
  * `<include>path</include>` puts another file's content in a page, in its place:
@@ -30,6 +31,10 @@ import { text, walk, type MdNode, type Props } from './nodes.ts';
  *
  * The tag and the `#section` and `#region` parts follow Fumadocs (MIT), so pages can move between
  * the two; the code is ours.
+ *
+ * The site's own components (see `src/markdown/own-components.ts`) are put in a page the same way:
+ * each tag's component file is read as an included file is, with the tag's values, and what the
+ * tag holds goes where the file has `{props.children}`.
  */
 
 /** A file whose words are in the page: the page itself, or a file it includes. */
@@ -52,7 +57,18 @@ export interface Source {
   end: number;
   /** For a code file: the code block it shows. */
   blocks: MdNode[];
+  /** For one of the site's own components, or a file it includes: the values its tag gives, and where it is used. */
+  component?: ComponentValues;
 }
+
+/** A file on the way from the page to the one being read, and how the file before it brings it in. */
+interface Step {
+  file: string;
+  how?: 'includes' | 'uses';
+}
+
+/** The files that lead to one, for messages: `page.md includes _a.md uses _components/Badge.mdx`. */
+const trace = (steps: Step[]) => steps.map((step) => (step.how ? `${step.how} ${step.file}` : step.file)).join(' ');
 
 /** One `<include>`, with where it is written, for a `.md` page's Markdown copy. */
 export interface Included {
@@ -76,6 +92,8 @@ export interface IncludeContext {
   ids: Map<string, string>;
   /** With the `math` setting, included files are read with math, as the page is. */
   math?: boolean;
+  /** The site's own components, in the language of the page's words, by name. */
+  components?: LanguageComponents;
 }
 
 const mdParser = unified().use(remarkParse).use(remarkGfm);
@@ -97,6 +115,8 @@ export class PageSources {
   /** The includes read so far for the page, through other files too, and the bytes of text they read. */
   #includes = 0;
   #includedBytes = 0;
+  /** The site's own components the page uses, in the order it first uses them. */
+  readonly used = new Set<OwnComponent>();
 
   constructor(context: IncludeContext) {
     this.#context = context;
@@ -128,18 +148,29 @@ export class PageSources {
    * marks, and puts each included file's content in place of its `<include>`.
    */
   prepare(tree: MdNode): void {
-    this.#prepare(tree, this.root, [this.root.file]);
+    this.#prepare(tree, this.root, [{ file: this.root.file }]);
   }
 
   #place(node: MdNode, source: Source): string {
-    if (source === this.root && this.#context.page.generated) return sourceOf(this.#context.page);
-    return `${source.file}:${(node.position?.start.line ?? 1) + source.bodyLine - 1}`;
+    const { generated } = this.#context.page;
+    if (source === this.root && generated) {
+      // A page made from an HTML file knows the lines of the file its blocks came from.
+      const line = generated.lines ? node.position?.start.line : undefined;
+      return line === undefined ? sourceOf(this.#context.page) : `${generated.from}:${line}`;
+    }
+    const at = `${source.file}:${(node.position?.start.line ?? 1) + source.bodyLine - 1}`;
+    return source.component ? `${at} (${source.component.trail})` : at;
   }
 
   /** The page as the readers of a file see it: the page, or for an included file, the page with that file's words. */
   #pageFor(source: Source): Page {
     const { page } = this.#context;
     if (source === this.root) return page;
+    // A component reads its tag's values, and a page variant's values reach it only through them.
+    if (source.component) {
+      const format = source.format === 'mdx' ? 'mdx' : 'md';
+      return { ...componentPage(source.component.component, page, source.component), file: source.file, format, body: source.body, bodyLine: source.bodyLine };
+    }
     return {
       file: source.file,
       path: page.path,
@@ -158,12 +189,15 @@ export class PageSources {
     };
   }
 
-  /** Gets one file's tree ready, then reads the files it includes. `chain` is the files that led here, the page first. */
-  #prepare(tree: MdNode, source: Source, chain: string[]): void {
-    const { targets, warn, noteLink, files, apis, ids } = this.#context;
+  /**
+   * Gets one file's tree ready, then reads the files it includes and the components it uses.
+   * `chain` is the files that led here, the page first.
+   */
+  #prepare(tree: MdNode, source: Source, chain: Step[]): void {
+    const { targets, warn, noteLink, files, apis, ids, components } = this.#context;
     const page = this.#pageFor(source);
     this.#directives(tree, source);
-    if (source.format === 'mdx') prepareMdx(tree, { page, targets, warn, noteLink, files, apis, ids });
+    if (source.format === 'mdx') prepareMdx(tree, { page, targets, warn, noteLink, files, apis, ids, components });
     else this.#markIncludes(tree, source);
     source.codeRuns = prepareCode(tree, page, warn);
     // `[#id]`, `[!toc]` and `[toc]` at the ends of headings. Ids set this way join the ids set by
@@ -175,6 +209,8 @@ export class PageSources {
       parent.children = parent.children.flatMap((child) => {
         if (child.type === 'lgInclude') return this.#include(child, source, chain);
         expand(child);
+        // What a component's tag holds is read first, in this file; then the component, around it.
+        if (child.type === 'lgComponent') return this.#component(child, source, chain);
         return [child];
       });
     };
@@ -235,7 +271,7 @@ export class PageSources {
   }
 
   /** The blocks that take an `<include>`'s place, read and made ready, or a placeholder when the file can't be shown. */
-  #include(slot: MdNode, source: Source, chain: string[]): MdNode[] {
+  #include(slot: MdNode, source: Source, chain: Step[]): MdNode[] {
     const { page, files, warn } = this.#context;
     const request = slot.data?.include;
     if (!request) return [];
@@ -293,11 +329,12 @@ export class PageSources {
       return refuse(`is an .mdx file, which only an .mdx page can include, because a .md page can't show components`);
     }
     // Only Markdown is read for includes of its own, so only Markdown can loop or nest.
-    if (markdown && chain.includes(file)) {
-      throw new Error(`${at}: ${tag} makes a loop: ${[...chain, file].join(' includes ')}. A file can't include itself, directly or through other files.`);
+    const steps: Step[] = [...chain, { file, how: 'includes' }];
+    if (markdown && chain.some((step) => step.file === file)) {
+      throw new Error(`${at}: ${tag} makes a loop: ${trace(steps)}. A file can't include itself, directly or through other files.`);
     }
     if (markdown && chain.length > MAX_INCLUDE_DEPTH) {
-      throw new Error(`${at}: ${tag} is nested ${chain.length} deep: ${[...chain, file].join(' includes ')}. Includes can nest at most ${MAX_INCLUDE_DEPTH} deep.`);
+      throw new Error(`${at}: ${tag} is nested ${chain.length} deep: ${trace(steps)}. Includes can nest at most ${MAX_INCLUDE_DEPTH} deep.`);
     }
     let raw: string;
     try {
@@ -307,12 +344,16 @@ export class PageSources {
     }
     // A NUL byte near the start means a picture, an archive or the like, which would show as noise.
     if (raw.slice(0, BINARY_CHECK).includes('\0')) return refuse(`points to ${file}, which isn't a text file`);
-    // The whole file counts, even when only a section or a region of it is shown, since all of it is read.
-    this.#includedBytes += Buffer.byteLength(raw);
+    // The whole file counts, even when only a section or a region of it is shown, since all of it is
+    // read. An .mdx file a component includes places the component's values, which count too.
+    const placed = markdown && mdx && source.component ? placedText(raw, source.component.values) : undefined;
+    this.#includedBytes += Buffer.byteLength(raw) + (placed?.bytes ?? 0);
     if (this.#includedBytes > MAX_INCLUDED_BYTES) {
+      const most = placed?.most && placed.bytes > Buffer.byteLength(raw) ? placed.most : undefined;
       throw new Error(
-        `${at}: ${tag} would give ${page.file} more than ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB of included text, counting a file again each time it is included. ` +
-          `A page can include at most ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB in all.`,
+        `${at}: ${tag} would give ${page.file} more than ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB of included text, counting a file again each time it is included` +
+          `${placed?.bytes ? ', and the values it places' : ''}. A page can include at most ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB in all.` +
+          (most ? placedHint(most, file, lineAt(raw, most.index)) : ''),
       );
     }
 
@@ -342,7 +383,9 @@ export class PageSources {
       warn(`${at}: "meta" works with "lang", which shows ${file} as a code block, such as lang="md"; without it, the Markdown is shown, so "meta" is ignored.`);
     }
     const { body, bodyLine } = withoutFrontmatter(raw);
-    const included = { ...emptySource(file, mdx ? 'mdx' : 'md', body, bodyLine), end: body.length };
+    const included: Source = { ...emptySource(file, mdx ? 'mdx' : 'md', body, bodyLine), end: body.length };
+    // A file a component includes reads the component's values, but can't place what its tag holds.
+    if (source.component) included.component = { ...source.component, children: false };
     const math = this.#context.math === true;
     const tree = mdx ? parseMdx(this.#pageFor(included), { math }) : ((math ? mdMathParser : mdParser).parse(body) as unknown as MdNode);
     if (part) {
@@ -365,14 +408,136 @@ export class PageSources {
       included.start = section[0]?.position?.start.offset ?? 0;
       included.end = section.at(-1)?.position?.end.offset ?? included.start;
     }
-    this.#prepare(tree, included, [...chain, file]);
+    this.#prepare(tree, included, steps);
     source.includes.push({ start, end, source: included });
     return tree.children ?? [];
+  }
+
+  /**
+   * What takes the place of a tag of one of the site's own components: the component's file, read
+   * with the tag's values, with what the tag holds where the file has `{props.children}`. It is
+   * wrapped in an `lgOwn` node, which the page shows as its content, and whose copy, when the
+   * component has a Markdown form, is that form.
+   */
+  #component(slot: MdNode, source: Source, chain: Step[]): MdNode[] {
+    const { page, warn, targets, noteLink, math } = this.#context;
+    const use = componentUses.get(slot);
+    if (!use) return [];
+    const { component, at } = use;
+    const tag = `<${component.name}>`;
+    if (++this.#includes > MAX_INCLUDES) {
+      throw new Error(
+        `${at}: ${tag} would give ${page.file} more than ${MAX_INCLUDES} components and includes, counting each time one is used, through other files too. ` +
+          `A page can have at most ${MAX_INCLUDES}.`,
+      );
+    }
+    const steps: Step[] = [...chain, { file: component.file, how: 'uses' }];
+    if (chain.some((step) => step.file === component.file)) {
+      throw new Error(`${at}: ${tag} uses itself: ${trace(steps)}. A component can't use itself, directly or through other components.`);
+    }
+    if (chain.length > MAX_INCLUDE_DEPTH) {
+      throw new Error(`${at}: ${tag} is nested ${chain.length} deep: ${trace(steps)}. Components and includes can nest at most ${MAX_INCLUDE_DEPTH} deep.`);
+    }
+    // Its file counts each time it is used, and so do the values it places, and those its Markdown
+    // form places, which are counted before they are placed, so they can't grow past the limit.
+    const fileBytes = Buffer.byteLength(component.body);
+    const files = [{ file: component.file, body: component.body, bodyLine: component.bodyLine }];
+    if (component.markdown) files.push(component.markdown);
+    const placed = files.map((written) => ({ ...written, ...placedText(written.body, use.values) }));
+    const valueBytes = placed.reduce((sum, written) => sum + written.bytes, 0);
+    this.#includedBytes += fileBytes + valueBytes;
+    if (this.#includedBytes > MAX_INCLUDED_BYTES) {
+      // When the values are most of it, the message says which one, and where it is placed.
+      const weight = (written: (typeof placed)[number]) => (written.most ? written.most.size * written.most.times : 0);
+      const [top] = valueBytes > fileBytes ? [...placed].sort((a, b) => weight(b) - weight(a)) : [];
+      throw new Error(
+        `${at}: ${tag} would give ${page.file} more than ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB of components and included text, counting a component's file, and the values it places, each time it is used. ` +
+          `A page can have at most ${MAX_INCLUDED_BYTES / (1024 * 1024)} MB in all.` +
+          (top?.most ? placedHint(top.most, top.file, top.bodyLine + lineAt(top.body, top.most.index) - 1) : ''),
+      );
+    }
+    this.used.add(component);
+
+    const values: ComponentValues = {
+      component,
+      values: use.values,
+      origins: use.origins,
+      children: true,
+      trail: `in ${tag} at ${use.spot}${use.trail ? `, ${use.trail}` : ''}`,
+    };
+    const own: Source = { ...emptySource(component.file, 'mdx', component.body, component.bodyLine), end: component.body.length, component: values };
+    const ownPage = this.#pageFor(own);
+    const tree = parseMdx(ownPage, { math });
+    if (component.inline) {
+      // A component inside a sentence is words: its body becomes one line of them.
+      const inlineOwn = (name: string) => this.#context.components?.get(name)?.inline === true;
+      const why = `${tag} sits inside a sentence ("inline: true" in its frontmatter), so its body is words`;
+      tree.children = [{ type: 'paragraph', children: toInline(tree.children ?? [], ownPage, inlineOwn, why) }];
+    }
+    this.#prepare(tree, own, steps);
+
+    // What the tag holds goes where the file has `{props.children}`.
+    const held = slot.children ?? [];
+    const place = (parent: MdNode) => {
+      if (!parent.children) return;
+      parent.children = parent.children.flatMap((child) => {
+        if (child.type !== 'lgChildren') {
+          place(child);
+          return [child];
+        }
+        // Inside a component that holds only some, such as <Cards>, what the tag holds must be those.
+        const holds = parent.type === 'mdxJsxFlowElement' ? COMPONENTS[parent.name ?? '']?.holds : undefined;
+        const wrong = holds ? held.find((node) => node.type !== 'mdxJsxFlowElement' || !holds.includes(node.name ?? '')) : undefined;
+        if (holds && wrong) {
+          throw new Error(
+            `${this.placeOf(wrong)}: ${tag} puts what it holds inside <${parent.name}>, which can only hold ${holds.map((name) => `<${name}>`).join(' and ')}, so this can't be there.`,
+          );
+        }
+        return held;
+      });
+    };
+    place(tree);
+    if (held.length > 0 && !/\bprops\.children\b/.test(component.body)) {
+      warn(`${at}: ${tag} holds content, but ${component.file} has no {props.children} to place it, so it is left out.`);
+    }
+
+    let content = tree.children ?? [];
+    if (component.inline) content = content[0]?.type === 'paragraph' ? (content[0].children ?? []) : [];
+    const wrapper: MdNode = { type: 'lgOwn', position: slot.position, children: content };
+    if (component.markdown) {
+      const parse = (markdown: string) => ((math ? mdMathParser : mdParser).parse(markdown) as unknown as MdNode);
+      wrapper.data = { copy: markdownForm(values, held, { targets, noteLink, parse }) };
+    }
+    if (source !== this.root) this.#sourceOf.set(wrapper, source);
+    return [wrapper];
   }
 }
 
 function emptySource(file: string, format: Source['format'], body: string, bodyLine: number): Source {
   return { file, format, body, bodyLine, edits: [], codeRuns: [], includes: [], start: 0, end: 0, blocks: [] };
+}
+
+/** The line of `text` that the character at `index` is on, counted from 1. */
+function lineAt(text: string, index: number): number {
+  let line = 1;
+  for (let at = text.indexOf('\n'); at !== -1 && at < index; at = text.indexOf('\n', at + 1)) line++;
+  return line;
+}
+
+/** A size in bytes, in words: `640 bytes`, `16 KB`, `1.5 MB`. */
+function sizeText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${Number((bytes / (1024 * 1024)).toFixed(1))} MB`;
+}
+
+/** What a message about a page's limit adds when a value placed many times is most of it: where, and what to write instead. */
+function placedHint(most: MostPlaced, file: string, line: number): string {
+  const times = most.times === 1 ? 'once' : `${most.times} times`;
+  return (
+    ` ${file}:${line} places "${most.name}", ${sizeText(most.size)} long, ${times}. Place it fewer times, or pass a shorter value: ` +
+    `a value written more than once inside backticks, and passed on to another component, grows with each component it goes through.`
+  );
 }
 
 const INCLUDE_TAG = /^<include((?:\s+[A-Za-z_:][\w:.-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*>([^<]*)<\/include\s*>$/;

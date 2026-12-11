@@ -27,6 +27,8 @@ const lines = (...text: string[]) => `${text.join('\n')}\n`;
 const SHOP = { file: 'api/shop.yaml', folder: 'reference/api' };
 /** The shop's one known problem: an operation names a sign-in scheme the file doesn't have. */
 const KNOWN = /signs in with "missing"/;
+/** The warning that two of the shop's descriptions have HTML in them, which pages show as text. */
+const SHOP_HTML = 'api/shop.yaml:6: 2 descriptions have HTML in them, which pages show as text. Write Markdown instead.';
 
 /** Writes a content folder with the shop's OpenAPI files in `api/`, inside a folder of its own so `..` has somewhere to go. */
 async function writeSite(files: Record<string, string>, openapi: unknown[] | undefined = [SHOP]): Promise<string> {
@@ -55,7 +57,7 @@ const text = (site: SiteBuild, path: string) => {
 const prose = (site: SiteBuild, path: string) => /<div class="prose">([^]*?)<\/div>\n<\/article>/.exec(text(site, path))?.[1] ?? '';
 const sidebar = (site: SiteBuild, path = 'index.html') => /<aside class="sidebar"[^]*?<\/aside>/.exec(text(site, path))?.[0] ?? '';
 const links = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map((match) => match[1]);
-const warningsBut = (site: SiteBuild, known = KNOWN) => site.warnings.filter((warning) => !known.test(warning));
+const warningsBut = (site: SiteBuild, known = KNOWN) => site.warnings.filter((warning) => !known.test(warning) && warning !== SHOP_HTML);
 
 interface StoredSection {
   path: string;
@@ -473,7 +475,7 @@ const HOSTILE = lines(
 
 test('text from the file is shown as text: no tags, scripts or javascript: links get through', async () => {
   const site = await build({ 'api/hostile.yaml': HOSTILE }, [{ file: 'api/hostile.yaml', folder: 'api-ref' }]);
-  assert.deepEqual(site.warnings, []);
+  assert.deepEqual(site.warnings, ['api/hostile.yaml:5: 6 descriptions have HTML in them, which pages show as text. Write Markdown instead.']);
   for (const page of site.pages.filter((info) => info.path.startsWith('api-ref'))) {
     const html = text(site, `${page.path}/index.html`);
     for (const bad of ['<script>alert', '<img src=x', '<iframe', '<svg onload', '<b>Bold', '<u>u', 'href="javascript:']) {

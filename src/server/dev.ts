@@ -2,7 +2,9 @@ import { watch, type FSWatcher } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
-import { buildSite, type SiteBuild } from '../build.ts';
+import { API_FILE_NAME, type ApiSiteFiles } from '../api/site.ts';
+import { buildSite, onlyVersionOf, type SiteBuild } from '../build.ts';
+import { loadConfig } from '../config.ts';
 import { MarkdownRenderer } from '../markdown/render.ts';
 import { TypeScriptService } from '../markdown/typescript.ts';
 import { handleNodeRequest } from '../mcp/http.ts';
@@ -15,17 +17,42 @@ export interface DevOptions {
   port: number;
   host: string;
   log?: (message: string) => void;
+  /**
+   * With the `versions` setting, build and serve only the version of this name, at its own
+   * addresses, for speed on a large site. A name that isn't one of the versions built here stops
+   * the server before it starts.
+   */
+  onlyVersion?: string;
+  /**
+   * Make the site from API files alone, read from the folder given, which must be their `root`
+   * (see src/api/site.ts). It is rebuilt when a JSON, YAML or GraphQL file in that folder changes.
+   */
+  api?: ApiSiteFiles;
 }
 
 export interface DevServer {
+  /** Where the preview starts: the site's home page, or with `onlyVersion`, that version's. */
   url: string;
   close(): Promise<void>;
 }
 
-/** Builds a content folder in memory, serves it, and rebuilds and reloads the browser on every save. */
+/**
+ * Builds a content folder, or a site made from API files, in memory, serves it, and rebuilds and
+ * reloads the browser on every save.
+ */
 export async function startDev(folder: string, options: DevOptions): Promise<DevServer> {
   const root = resolve(folder);
   const log = options.log ?? console.log;
+  /** Where the site's preview starts: with `onlyVersion`, that version's home page, under its name unless it is the default. */
+  let home = '';
+  if (options.onlyVersion !== undefined) {
+    // Settings that can't be read are shown in the browser, as always, once the server is up.
+    const config = await loadConfig(root).catch(() => undefined);
+    if (config) {
+      const version = onlyVersionOf(config.versions, options.onlyVersion);
+      if (!version.default) home = `${encodeURIComponent(version.name)}/`;
+    }
+  }
   const renderer = new MarkdownRenderer();
   // TypeScript, once a page needs it, runs until the server stops, so a rebuild needn't start it again.
   const typescript = new TypeScriptService(root);
@@ -36,7 +63,7 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
   const rebuild = async () => {
     const started = performance.now();
     try {
-      build = await buildSite(root, { dev: true, renderer, typescript });
+      build = await buildSite(root, { dev: true, renderer, typescript, onlyVersion: options.onlyVersion, ...(options.api ? { api: options.api } : {}) });
       error = undefined;
       for (const warning of build.warnings) log(`warning: ${withoutControls(warning)}`);
       log(`Built ${build.pages.length} pages in ${Math.round(performance.now() - started)} ms`);
@@ -55,14 +82,14 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
     },
   };
   const base = () => build?.urls.base ?? '/';
-  // With `"search": {"server": true}`, the search endpoint answers from the latest build that worked.
+  // With `"search": {"server": true}`, the search endpoint answers from the latest build that worked: with `onlyVersion`, from that version's pages.
   let searched: { build: SiteBuild; source: DocsSource } | undefined;
   const search = createDocsSearchHandler({
     site: {
       label: root,
       async load() {
         if (!build) throw new Error("The site hasn't built yet.");
-        if (searched?.build !== build) searched = { build, source: buildSource(build) };
+        if (searched?.build !== build) searched = { build, source: buildSource(build, options.onlyVersion) };
         return searched.source.load();
       },
     },
@@ -77,7 +104,7 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
       req.on('close', () => clients.delete(res));
       return;
     }
-    if (build?.config.search.server && pathname === `${base()}_plainnib/search`) {
+    if (build?.config.search.server === true && pathname === `${base()}_plainnib/search`) {
       handleNodeRequest(search, req, res).catch((caught: Error) => {
         log(`error: ${caught.message}`);
         if (!res.headersSent) res.writeHead(500);
@@ -114,11 +141,13 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
       });
     }, 80);
   };
-  const watchers: FSWatcher[] = [watch(root, { recursive: true }, onChange), watch(ASSETS_DIR, onChange)];
+  // A site made from API files reads only them, the files their $refs reach and its settings file, all JSON, YAML or GraphQL.
+  const onRootChange = (event: string, name: string | Buffer | null) => (options.api && !API_FILE_NAME.test(String(name ?? '')) ? undefined : onChange(event, name));
+  const watchers: FSWatcher[] = [watch(root, { recursive: true }, onRootChange), watch(ASSETS_DIR, { recursive: true }, onChange)];
 
   const host = options.host === '127.0.0.1' || options.host === '::1' ? 'localhost' : options.host;
   return {
-    url: `http://${host}:${port}${base()}`,
+    url: `http://${host}:${port}${base()}${home}`,
     async close() {
       clearTimeout(timer);
       for (const watcher of watchers) watcher.close();

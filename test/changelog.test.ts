@@ -608,4 +608,5 @@ test('plainnib releases gives plain errors from the command line', async () => {
   const help = await runCli(['--help']);
   assert.match(help.stdout, /plainnib releases <owner\/repo>/);
   assert.match(help.stdout, /--token-env <VAR>/);
+  assert.match(help.stdout, /Docs: https:\/\/www\.plainnib\.com$/m);
 });

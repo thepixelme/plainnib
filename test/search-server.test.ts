@@ -82,7 +82,7 @@ async function browserIndex(dist: string): Promise<unknown> {
   return loadBrowserIndex(JSON.parse(await readFile(join(dist, '_plainnib', 'search.json'), 'utf8')) as SearchFile);
 }
 
-test('the search setting is off by default, and takes only {"server": true} or false', async () => {
+test('the search setting is off by default, and takes {"server": true} or false', async () => {
   const dir = join(tmp, 'config');
   await mkdir(dir, { recursive: true });
   const read = async (search: unknown) => {
@@ -93,8 +93,8 @@ test('the search setting is off by default, and takes only {"server": true} or f
   assert.deepEqual((await read({})).search, { server: false });
   assert.deepEqual((await read({ server: true })).search, { server: true });
   assert.deepEqual((await read({ server: false })).search, { server: false });
-  await assert.rejects(read({ server: 'yes' }), /"search\.server" must be true or false/);
-  await assert.rejects(read({ server: true, port: 1 }), /"search" has "port", which isn't one of its settings: "server"/);
+  await assert.rejects(read({ server: 'yes' }), /"search\.server" must be true, false, or the full https:\/\/ address of a search endpoint/);
+  await assert.rejects(read({ server: true, port: 1 }), /"search" has "port", which isn't one of its settings: "server", "service"/);
   await assert.rejects(read(true), /"search" must be an object, such as \{"server": true\}/);
   await assert.rejects(read([]), /"search" must be an object/);
 });
@@ -268,15 +268,25 @@ test("the browser's search and the endpoint give the same results", async () => 
 
   // The browser takes the endpoint's answers, and falls back to the index for anything else.
   const answer = (await (await ask(handler, '?q=widget')).json()) as { results: unknown[] };
-  assert.ok(isHitList(answer.results));
-  assert.ok(isHitList([]));
+  const home = new URL('https://example.com/docs/');
+  assert.ok(isHitList(answer.results, home));
+  assert.ok(isHitList([], home));
   const hit = answer.results[0] as Shown;
   for (const wrong of [undefined, null, {}, 'results', [null], [{ ...hit, title: 1 }], [{ ...hit, terms: 'widget' }]]) {
-    assert.equal(isHitList(wrong), false, JSON.stringify(wrong));
+    assert.equal(isHitList(wrong, home), false, JSON.stringify(wrong));
   }
   for (const url of ['https://elsewhere.example/', '//elsewhere.example/', '/\\elsewhere.example/', 'javascript:alert(1)', 'page/']) {
-    assert.equal(isHitList([{ ...hit, url }]), false, url);
+    assert.equal(isHitList([{ ...hit, url }], home), false, url);
   }
+  // Tabs, line breaks, other control characters and backslashes, which browsers drop or read as
+  // slashes, never pass, wherever they are; nor does a path that leaves the site's base.
+  for (const url of ['/\t/evil.example/x', '/\n/evil.example/x', '/\r/evil.example/x', '/\u0000/evil.example/', '/docs/x\u007f', '/docs/a\\b/', '/other/page/', '/docs/../admin/', '/docs']) {
+    assert.equal(isHitList([{ ...hit, url }], home), false, JSON.stringify(url));
+  }
+  // As a browser reads them, the first of those lead to another site.
+  assert.equal(new URL('/\t/evil.example/x', home).href, 'https://evil.example/x');
+  for (const url of ['/docs/guides/install/#setup', '/docs/a%20b/', '/docs/', '/docs/guides/?q=a/b']) assert.ok(isHitList([{ ...hit, url }], home), url);
+  assert.equal(isHitList([hit], new URL('https://example.com/elsewhere/')), false, 'a site under another base refuses it');
 });
 
 test('serve answers the endpoint with the setting on, and 404 without it', async () => {

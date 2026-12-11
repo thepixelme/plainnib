@@ -15,7 +15,7 @@ import { readMarks } from '../src/markdown/code.ts';
 import { paragraph, text, walk, type MdNode } from '../src/markdown/nodes.ts';
 import { markdownBlocks } from '../src/markdown/snippet.ts';
 import { typeTableMarkdown, typeTableNode } from '../src/markdown/type-table.ts';
-import { schemaFacts } from '../src/openapi/values.ts';
+import { schemaFacts } from '../src/api/values.ts';
 import { resolveRef } from '../src/schema/resolve.ts';
 import { schemaView, schemaViewMarkdown } from '../src/schema/view.ts';
 import { isScriptUrl } from '../src/util.ts';

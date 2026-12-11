@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { buildSite } from '../src/build.ts';
+import { MAX_DATA_FILE_BYTES } from '../src/limits.ts';
 import { loadOpenApi } from '../src/openapi/load.ts';
 import type { ApiModel, ApiOperation } from '../src/openapi/model.ts';
 import { findOperation, planPages } from '../src/openapi/pages.ts';
@@ -269,6 +271,10 @@ test('refuses Swagger 2.0, other versions and files that are not OpenAPI, naming
   assert.throws(read('none.yaml'), /^Error: The OpenAPI file none\.yaml doesn't say its version/);
   assert.throws(read('bad.yaml'), /^Error: The OpenAPI file bad\.yaml isn't valid YAML/);
   assert.throws(read('missing.yaml'), { message: "The OpenAPI file missing.yaml isn't there." });
+  // A file past the size limit is refused before it is read; the file is sparse, so it takes no room on disk.
+  await writeFile(join(dir, 'huge.yaml'), 'openapi: 3.1.0\n');
+  await truncate(join(dir, 'huge.yaml'), MAX_DATA_FILE_BYTES + 1);
+  assert.throws(read('huge.yaml'), { message: 'The OpenAPI file huge.yaml is larger than 50 MB, the most a data file read here can be.' });
 });
 
 test('refuses an OpenAPI file or a $ref outside the content folder; broken $refs are warnings naming the file and line', async () => {
@@ -401,6 +407,51 @@ test('two pages with the same address stop with an error naming both; anchors on
     plan('anchors.yaml').pages.map((page) => page.operations.map((shown) => shown.anchor)),
     [['get-a-b', 'get-a-b-1']],
   );
+});
+
+test('HTML in descriptions is shown as text, with one warning for each file, at the first one, however many pages and entries show them', async () => {
+  const dir = await folder({
+    'plainnib.json': JSON.stringify({
+      title: 'Shop',
+      openapi: [
+        { file: 'api/shop.yaml', folder: 'by-tag' },
+        { file: 'api/shop.yaml', folder: 'by-operation', per: 'operation' },
+        { file: 'api/plain.yaml', folder: 'plain' },
+      ],
+    }),
+    'index.md': '# Home\n',
+    'api/shop.yaml': lines(
+      'openapi: 3.1.0',
+      'info: { title: Shop, version: "1" }',
+      'tags:',
+      '  - name: Orders',
+      '    description: Orders <b>placed</b> in the shop.',
+      'paths:',
+      '  /orders:',
+      '    get:',
+      '      tags: [Orders]',
+      '      description: |',
+      '        Lists orders.',
+      '',
+      '        <details>Older ones too.</details>',
+      '      responses:',
+      "        '200': { description: 'A list, <i>newest</i> first.' }",
+      '    post:',
+      '      tags: [Orders]',
+      '      description: Write `<b>` in code for bold, and a < b is no tag.',
+      '      responses:',
+      "        '201': { description: 'A list, <i>newest</i> first.' }",
+    ),
+    'api/plain.yaml': lines('openapi: 3.1.0', 'info: { title: Plain, version: "1", description: "No HTML here, only *Markdown*." }', 'paths: {}'),
+  });
+  const site = await buildSite(dir);
+  // Three different descriptions, the same text counted once, and the first on line 5; none for code or a lone <.
+  assert.deepEqual(site.warnings, ['api/shop.yaml:5: 3 descriptions have HTML in them, which pages show as text. Write Markdown instead.']);
+  const page = /<div class="prose">([^]*?)<\/div>\n<\/article>/.exec(String(site.files.get('by-tag/orders/index.html')?.data))?.[1] ?? '';
+  assert.match(page, /Orders &#x3C;b>placed&#x3C;\/b> in the shop\./);
+  assert.match(page, /&#x3C;details>Older ones too\.&#x3C;\/details>/);
+  assert.match(page, /A list, &#x3C;i>newest&#x3C;\/i> first\./);
+  assert.doesNotMatch(page, /<b>placed|<details>Older|<i>newest/);
 });
 
 test('findOperation finds an operation by operationId, or by method and path', () => {

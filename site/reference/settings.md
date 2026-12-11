@@ -43,6 +43,9 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `links` | none | Links in the header, and in the menu on phones: a list of `{"text": …, "href": …}` |
 | `banner` | none | A message above the header on every page: `{"text": …}`, with an optional `href`, and an `id` that lets readers close it |
 | `theme.accent` | `#2350c8`, and `#86a8ff` in dark mode | The colour of links, the current page and buttons: `"#0b6bcb"`, or `{"light": …, "dark": …}` |
+| `frame` | `docs` | The layout of the frame around every page: `"docs"`, `"notebook"`, `"spacious"`, `"glass"` or `"flux"`. `{"name": "notebook", "tabs": "header"}` puts the sidebar's tabs in the header. See [Layouts](../guides/home-and-look.md#layouts) |
+| `styles` | none | Stylesheets of your own, linked from every page after plainnib's: a list of CSS files in the content folder, such as `["theme/site.css"]`. See [Your own styles and scripts](../guides/home-and-look.md#your-own-styles-and-scripts) |
+| `scripts` | none | Scripts of your own, loaded as modules on every page after plainnib's: a list of `.js` or `.mjs` files in the content folder, such as `["theme/site.js"]` |
 | `lastUpdated` | `false` | Shows the day each page was last committed to git |
 | `pageHistory` | `false` | Shows who changed each page, and its last 10 changes, from git. See [Page history](../guides/github.md#page-history) |
 | `pageActions` | `true` | Shows "Copy Markdown", "Open in ChatGPT" and "Open in Claude" under each page's title |
@@ -50,25 +53,33 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `imageZoom` | `true` | Opens an image shown smaller than its file at full size when it is clicked. Set it to `false` to turn this off |
 | `math` | `false` | Draws TeX between dollar signs, `$…$` in a line and `$$` on lines of their own, and in `math` code blocks, as math when the site is built. Needs the [`temml` package](#optional-packages). See [Math](../guides/math.md) |
 | `mermaid` | `false` | Draws `mermaid` code blocks as diagrams, with Mermaid in the reader's browser; without JavaScript they show as code. Needs the [`mermaid` package](#optional-packages). See [Diagrams](../guides/diagrams.md) |
-| `search` | `{"server": false}` | `{"server": true}` sends each search to a [search endpoint](../guides/search.md#a-search-endpoint) instead of downloading the index |
+| `search` | `{"server": false}` | `{"server": true}` sends each search to a [search endpoint](../guides/search.md#a-search-endpoint) instead of downloading the index, and `{"server": "https://…"}` to [your own search address](../guides/search.md#your-own-search-address). `{"service": {"name": "meilisearch", …}}` searches through [Algolia, Meilisearch or Typesense](../guides/search.md#search-services) |
+| `webmcp` | `false` | **Experimental.** `true` offers [the MCP server's tools](../guides/ai-agents.md#the-mcp-server), and one that opens a page, to the AI agent in the reader's browser, through WebMCP, which no browser offers to everyone yet. `{"trialTokens": ["…"]}` also writes Chrome's and Edge's origin trial tokens into every page. See [WebMCP](../guides/ai-agents.md#webmcp-tools-for-the-agent-in-the-browser) |
 | `feedback` | none | Asks "Was this page helpful?" under each page: `{"url": …}` posts the answer to your own address, and `{"github": true}` opens a GitHub issue with it. See [Feedback](../guides/feedback.md) |
 | `frontmatter` | none | A JSON Schema that each page's frontmatter is checked against: the path of a JSON or YAML file in the content folder, or the schema itself. See [Your own keys](../guides/writing-pages.md#your-own-keys) |
 | `openapi` | none | Makes API reference pages from OpenAPI files: a list of entries, described [below](#openapi) |
+| `asyncapi` | none | Makes pages from AsyncAPI files: a list of entries, described [below](#asyncapi) |
+| `graphql` | none | Makes pages from GraphQL schemas: a list of entries, described [below](#graphql) |
+| `python` | none | Makes pages from Python packages, from griffe's JSON: a list of entries, described [below](#python) |
+| `html` | none | Folders in the content folder whose `.html` files become pages instead of being copied, such as `["reports"]`. Each file is rewritten from a list of allowed tags, so scripts, styles and the like never reach the site. Needs the [`parse5` package](#optional-packages). See [HTML pages](../guides/html-pages.md) |
 | `typeSources` | none | Folders besides the content folder whose TypeScript files [`<AutoTypeTable>`](../guides/typescript.md#generated-type-tables) may read, such as a package's own source: `["../src"]`. Each is written relative to `plainnib.json`, and must be there. See [Where types are read from](../guides/typescript.md#where-types-are-read-from) |
 | `i18n` | none | Makes the site in several languages, or in one that isn't English: described [below](#i18n). See [Translations](../guides/translations.md) |
+| `versions` | none | Keeps the docs of several versions of your project in one site, each in a folder of `versions/`, with a menu to move between them: a list of entries, newest first, such as `[{"name": "2.0"}, {"name": "1.x"}]`. See [Versions](../guides/versions.md) |
 | `credit` | `true` | Shows "Built with plainnib" in the footer and a `generator` tag in each page. Set it to `false` to remove both |
 
 Without `url`, links in `llms.txt` and the Markdown copies are paths, and `build` prints a note saying so. Link previews then have no picture, and [changelog pages](../guides/changelog.md) no feed. A `javascript:` link in `links`, `banner` or `github` stops the build, since it would be on every page. [Home page and look](../guides/home-and-look.md) shows the logo, links, banner and accent in use.
 
 ## Optional packages
 
-Three settings, and the [TypeScript features](../guides/typescript.md), use a package that plainnib doesn't install. A site that uses one installs its package itself:
+Five settings, and the [TypeScript features](../guides/typescript.md), use a package that plainnib doesn't install. A site that uses one installs its package itself:
 
 | Used by | Package | Versions that work | Install it with |
 |---|---|---|---|
 | `math` | `temml` | 0.14.0 or a newer 0.14.x | `npm i -D temml@^0.14.1` |
 | `mermaid` | `mermaid` | 12.0.0 or a newer 12.x | `npm i -D mermaid@^12.4.1` |
 | `socialImages` | `takumi-js` | 2.22.0 or a newer 2.x | `npm i -D takumi-js@^2.22.1` |
+| `graphql`, for a schema in a `.graphql` or `.gql` file, and for `examples` | `graphql` | 17.0.0 or a newer 17.x | `npm i -D graphql@^17.1.0` |
+| `html` | `parse5` | 8.0.0 or a newer 8.x | `npm i -D parse5@^8.1.1` |
 | `ts2js` and `twoslash` code blocks, and `<AutoTypeTable>` | `typescript` | 7.1.0 or a newer 7.x, and their release candidates, such as 7.1.1-rc and 7.1.2-rc.1 | `npm i -D typescript@^7.1.1-rc` |
 
 A newer major version, such as Mermaid 13, may change what plainnib relies on, so it isn't used until a version of plainnib is made for it. For a package whose version starts with `0.`, such as Temml, a new minor version, such as 0.15, counts as a major one. Pre-releases, such as `12.5.0-rc.1`, aren't used either, except TypeScript's release candidates: on 10 December 2026, TypeScript 7.1 is still a release candidate, and the command above installs its release once there is one. A release candidate's version ends in `-rc`, or `-rc.` and a number. TypeScript's betas and nightly builds aren't used.
@@ -135,8 +146,75 @@ Each entry of `openapi` makes the pages for one OpenAPI file. [API reference pag
 | `folder` | none, required | The folder the pages go in, relative to the content folder |
 | `per` | `"tag"` | `"tag"` makes one page per tag; `"operation"` makes one page per operation |
 | `tryIt` | `true` | `false` leaves out the "Try it" panel |
+| `overview` | `false` | `true` adds a page called "Overview" at the top of the folder: the API's version, description and servers, and a link to each of its pages |
 
 `file` and `folder` must be inside the content folder. An entry with another key, or a path that leaves the content folder, stops the build.
+
+## asyncapi
+
+Each entry of `asyncapi` makes the pages for one AsyncAPI file. [AsyncAPI pages](../guides/asyncapi.md) shows what they hold.
+
+```json
+{
+  "asyncapi": [
+    { "file": "api/events.yaml", "folder": "reference/events" },
+    { "file": "api/rides.json", "folder": "reference/rides", "per": "tag" }
+  ]
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `file` | none, required | The AsyncAPI 3.0 or 3.1 file, in JSON or YAML, written relative to the content folder |
+| `folder` | none, required | The folder the pages go in, relative to the content folder |
+| `per` | `"operation"` | `"operation"` makes one page per operation; `"tag"` makes one page per tag |
+
+`file` and `folder` must be inside the content folder. An entry with another key, or a path that leaves the content folder, stops the build.
+
+## graphql
+
+Each entry of `graphql` makes the pages for one GraphQL schema. [GraphQL pages](../guides/graphql.md) shows what they hold.
+
+```json
+{
+  "graphql": [
+    { "file": "api/schema.graphql", "folder": "reference/graphql", "examples": "api/examples.graphql", "types": true, "tryIt": "https://api.example.com/graphql" },
+    { "file": "api/admin.json", "folder": "reference/admin-graphql" }
+  ]
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `file` | none, required | The schema, written relative to the content folder: GraphQL's own language in a `.graphql` or `.gql` file, which needs the [`graphql` package](#optional-packages), or an introspection result in a `.json` file |
+| `folder` | none, required | The folder the pages go in, relative to the content folder |
+| `examples` | none | A `.graphql` file of named operations, each the example on the pages of the fields it selects. Needs the [`graphql` package](#optional-packages) |
+| `types` | `false` | `true` makes a page for each of the schema's types |
+| `tryIt` | none | The address the "Try it" panel sends queries to: a full `https://` address, or `http://localhost` for testing. Without it, there is no panel |
+
+`file`, `folder` and `examples` must be inside the content folder. An entry with another key, or a path that leaves the content folder, stops the build. `plainnib version` copies the schema and its examples file into the version.
+
+## python
+
+Each entry of `python` makes the pages for one Python package, from the JSON that [griffe](https://mkdocstrings.github.io/griffe/) writes about it. [Python pages](../guides/python.md) shows how to make the file and what the pages hold.
+
+```json
+{
+  "github": { "repo": "owner/name" },
+  "python": [
+    { "file": "api/mypackage.json", "folder": "reference/python", "source": "src" }
+  ]
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `file` | none, required | griffe's JSON for the package, made with `griffe dump mypackage --full`, written relative to the content folder. The site never serves it |
+| `folder` | none, required | The folder the pages go in, relative to the content folder |
+| `source` | `""` | The folder in the repository that holds the package, such as `"src"`, for links to the source on GitHub. `""` is the repository's top |
+| `private` | `false` | `true` shows names that start with `_`, which are left out by default |
+
+`file` and `folder` must be inside the content folder, and `source` inside the repository. An entry with another key, or a path that leaves those, stops the build. Links to the source need [`github`](../guides/github.md) to name a repository. `plainnib version` copies the file into the version.
 
 ## i18n
 

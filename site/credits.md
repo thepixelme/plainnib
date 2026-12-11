@@ -28,9 +28,20 @@ Ideas we borrowed:
 - heading ids set by hand, a table of contents inside the page, and including other files;
 - image sizes read at build time, zoomable images, page addresses set in frontmatter, and a frontmatter schema;
 - API reference pages made from an OpenAPI file, with a panel to send requests;
+- pages made from AsyncAPI files, one per operation or per tag, with each message's payload, headers, examples and reply;
+- pages made from GraphQL schemas, in folders for queries, mutations and subscriptions, with a page for each type and where it is used, and a file of operations used as the examples;
+- a site made from API files alone, with an overview page and a tab for each file;
+- Python API pages, a page per module and per class, made from a JSON file a Python tool writes;
+- HTML files shown as pages of the docs, their content taken from `<main>`, `<article>` or `<body>`, with scripts and styles removed and code highlighted;
 - edit links, GitHub stars, page history, preview pictures, a changelog page and feedback buttons;
 - translations, and page variants;
-- math, Mermaid diagrams, TypeScript hover info, JavaScript tabs and type tables generated from TypeScript.
+- math, Mermaid diagrams, TypeScript hover info, JavaScript tabs and type tables generated from TypeScript;
+- a site's own components, used in any page without an import, and a stylesheet of the site's own;
+- the notebook, spacious, glass and flux layouts, with tabs in the header;
+- a graph of the pages and the links between them;
+- docs versions: a command that copies the docs into a version, a menu that keeps the reader on the same page, notices on unreleased and unmaintained versions, versions hosted elsewhere, and search limited to the version being read;
+- offering the docs' tools to the agent in the reader's browser through WebMCP;
+- search through Algolia, Meilisearch or Typesense, with the records uploaded after the build, and a search box that can ask a site's own search address.
 
 Some syntax comes from other projects, so pages move between tools as they are: GitHub's alerts (`> [!NOTE]`), Shiki's `[!code …]` marks, remark-math's `$` and `$$`, and Twoslash's `^?` and `@errors` marks.
 
@@ -40,11 +51,15 @@ Some syntax comes from other projects, so pages move between tools as they are: 
 - [Shiki](https://shiki.style) for code highlighting;
 - [MiniSearch](https://github.com/lucaong/minisearch) for search;
 - the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) and [Zod](https://zod.dev) for the MCP server;
-- [yaml](https://eemeli.org/yaml/) for frontmatter, and for schemas and OpenAPI files written in YAML.
+- [yaml](https://eemeli.org/yaml/) for frontmatter, and for schemas, OpenAPI and AsyncAPI files written in YAML.
 
 Optional features use packages that a site installs itself when it uses the feature:
 
 - [Temml](https://temml.org) draws [math](guides/math.md) as MathML;
 - [Mermaid](https://mermaid.js.org) draws [diagrams](guides/diagrams.md) in the reader's browser;
 - [Takumi](https://takumi.kane.tw/docs/) draws the [preview pictures](guides/home-and-look.md#pictures-drawn-for-each-page);
-- [TypeScript](https://www.typescriptlang.org) 7.1 reads the code for [JavaScript tabs, hover info and type tables](guides/typescript.md).
+- [TypeScript](https://www.typescriptlang.org) 7.1 reads the code for [JavaScript tabs, hover info and type tables](guides/typescript.md);
+- [GraphQL.js](https://graphql.org/graphql-js/) reads [GraphQL schemas](guides/graphql.md) written in GraphQL's own language, and the examples file;
+- [parse5](https://parse5.js.org), with [entities](https://github.com/fb55/entities) (BSD-2-Clause licence), reads [HTML pages](guides/html-pages.md).
+
+Python API pages are made from the JSON that [griffe](https://mkdocstrings.github.io/griffe/) writes; plainnib reads the file and runs no Python.

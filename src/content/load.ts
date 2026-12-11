@@ -1,13 +1,17 @@
+import type { Dirent } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { isMap, isScalar, isSeq, parse as parseYaml, parseDocument, type Node } from 'yaml';
-import { CONFIG_FILE, isPictureForm, readLinks, type NavLink } from '../config.ts';
+import { CONFIG_FILE, htmlFoldersOnDisk, isPictureForm, readLinks, VERSIONS_FOLDER, type NavLink } from '../config.ts';
+import { HTML_FILE, htmlPageReader } from '../html/pages.ts';
 import type { ExpandContext } from '../markdown/expand.ts';
 import type { MdNode } from '../markdown/nodes.ts';
+import type { ComponentValues } from '../markdown/own-components.ts';
 import { missingValue, PROP_IN_TEXT } from '../markdown/show.ts';
 import { humanize } from '../util.ts';
 import { checkFrontmatter, type FrontmatterSchema } from './frontmatter.ts';
 import type { Languages } from './i18n.ts';
+import { inFolder, withPrefix, type VersionPlace } from './versions.ts';
 
 export const META_FILE = '_meta.json';
 /** Files that become pages. */
@@ -25,13 +29,19 @@ export interface Page {
   path: string;
   /** The page's language: a code from the `i18n` setting, or `'en'` without one. */
   language: string;
-  /** The address without the language's prefix: the same for a page and its translations, and `path` in the default language. */
+  /**
+   * The address without the language's prefix: the same for a page and its translations, and `path`
+   * in the default language. In a version other than the default, it starts with the version's name.
+   */
   basePath: string;
   /**
-   * The file as the default language names it, which places the page in the sidebar:
-   * `guides/install.md` for `guides/install.vi.md` or `vi/guides/install.md`. `file` without translations.
+   * The file as the default language names it, inside its version's folder, which places the page
+   * in the sidebar: `guides/install.md` for `guides/install.vi.md`, `vi/guides/install.md` or
+   * `versions/1.x/guides/install.md`. `file` without translations or versions.
    */
   baseFile: string;
+  /** With the `versions` setting, the name of the page's version. */
+  version?: string;
   /**
    * Set on a copy of a default-language page in a language it isn't translated into. It shows the
    * original's content and keeps its `file`, so the edit link, history and date are the original's.
@@ -43,6 +53,8 @@ export interface Page {
   icon?: string;
   /** `image` from the frontmatter: the picture link previews show, a file written relative to the page or a full `https://` address. */
   image?: string;
+  /** The line of the file where `image` is written, for messages. */
+  imageLine?: number;
   /**
    * `layout: home` makes a landing page, without the sidebar or the table of contents.
    * `layout: changelog` makes each `##` an entry on a timeline, and gives the page an RSS feed.
@@ -83,6 +95,12 @@ export interface Page {
   variant?: { file: string; index: number };
   /** `staticParams` from the frontmatter of a page in `[name]` folders: the values to make it for. Unset on the pages made. */
   staticParams?: Record<string, string>[];
+  /**
+   * Set on the page made for reading one of the site's own components, or a file it includes:
+   * the values its tag gives, which `{props.name}` reads, and where it is used, which messages name
+   * after the component's own file and line (see `src/markdown/own-components.ts`).
+   */
+  component?: ComponentValues;
 }
 
 /** What a page made in memory shows, and what it is made from. */
@@ -93,6 +111,23 @@ export interface GeneratedPage {
   what: string;
   /** Makes its content: the blocks an `.mdx` page would hold once its components are expanded. */
   expand: (context: ExpandContext) => MdNode[];
+  /** Its blocks carry the lines of `from` they were read from, so messages name them, as `reports/q3.html:12`. */
+  lines?: boolean;
+}
+
+/**
+ * Reads an HTML file of the `html` setting's folders, `file` in the content folder and `full` on
+ * disk, into its page's title, description and content (see src/html/pages.ts). Gives nothing
+ * when the file is left out, after a warning saying why.
+ */
+export type HtmlPageReader = (file: string, full: string, warn: (message: string) => void) => Promise<HtmlPageContent | undefined>;
+
+/** What an HTML file gives its page. */
+export interface HtmlPageContent {
+  /** From `<title>` or the first `<h1>`. Without either, the page is titled from its file's name, as a Markdown page is. */
+  title?: string;
+  description: string;
+  expand: GeneratedPage['expand'];
 }
 
 /** Where a page's words come from, for messages: its file, or for a page made in memory, the file it is made from and its address. */
@@ -140,6 +175,11 @@ export interface Content {
   i18n?: Languages;
   /** With `[name]` folders: the folder made for each value, by its path as the default language names it, `guides/astro`. */
   variants?: Map<string, ValueFolder>;
+  /**
+   * With the `versions` setting, the version these pages are: a site within the site, read from its
+   * folder, whose paths above (but `root`'s and the files') are inside it.
+   */
+  version?: VersionPlace;
   warnings: string[];
 }
 
@@ -150,48 +190,78 @@ export interface LoadOptions {
   frontmatter?: FrontmatterSchema;
   /** The `i18n` setting's languages, which files name in their names or folders. */
   i18n?: Languages;
+  /** With the `versions` setting, the version to read: its folder, and what its addresses start with. */
+  version?: VersionPlace;
+  /**
+   * The `html` setting's folders, as paths in the content folder, whose `.html` and `.htm` files
+   * become pages instead of being copied. The `parse5` package they are read with is looked for
+   * first, before anything else is read.
+   */
+  html?: string[];
 }
 
 /**
- * Reads a content folder: every `.md` and `.mdx` file becomes a page, other files are kept as
- * assets. Markdown files named `_…`, or inside a folder named `_…`, are left out (see `isPartFile`).
- * With the `i18n` setting, each file's name or folder says its language (see `Languages`).
+ * Reads a content folder: every `.md` and `.mdx` file becomes a page, and so does every `.html`
+ * file in the folders of the `html` setting; other files are kept as assets. Markdown files named
+ * `_…`, or inside a folder named `_…`, are left out (see `isPartFile`).
+ * With the `i18n` setting, each file's name or folder says its language (see `Languages`). With
+ * `version`, from the `versions` setting, the folder `versions/` at the top holds copies of the
+ * docs' versions, never pages of the docs, and `version` says which to read, as a site of its own.
+ * Without it, `versions/` is a folder of pages like any other.
  */
 export async function loadContent(folder: string, options: LoadOptions = {}): Promise<Content> {
   const root = resolve(folder);
+  // Checked against the folder here, where it is read, and named as they are written on disk.
+  const htmlFolders = htmlFoldersOnDisk(options.html ?? [], root);
+  const readHtml = htmlFolders.length > 0 ? await htmlPageReader(root, htmlFolders) : undefined;
+  // Matched with their accented letters written one way, as a Mac's disk matches names, so a file in them is never copied as it is.
+  const htmlPrefixes = htmlFolders.map((html) => `${html.normalize('NFC')}/`);
+  const inHtmlFolder = (rel: string) => {
+    const letters = rel.normalize('NFC');
+    return htmlPrefixes.some((prefix) => letters.startsWith(prefix));
+  };
   const ignore = new Set((options.ignore ?? []).map((path) => resolve(path)));
   const languages = options.i18n;
   const main = languages?.default ?? DEFAULT_LANGUAGE;
+  const version = options.version;
   const content: Content = { root, pages: [], assets: [], metas: new Map(), warnings: [] };
   if (languages) {
     content.i18n = languages;
     content.languageMetas = new Map(languages.others.map((code) => [code, new Map()]));
   }
+  if (version) content.version = version;
+  /** The version's top: the content folder, or the version's folder in it. */
+  const top = version?.folder ? join(root, ...version.folder.split('/')) : root;
   const warn = (message: string) => content.warnings.push(message);
-  const pageOptions: PageOptions = { frontmatter: options.frontmatter, warn };
-  /** Page files in the order they are found, with their language and their file as the default language names it. */
-  const found: { rel: string; full: string; language: string; baseFile: string }[] = [];
+  const pageOptions: PageOptions = { frontmatter: options.frontmatter, warn, ...(version ? { version } : {}) };
+  /**
+   * Page files in the order they are found, with their language and their file as the default
+   * language names it. An HTML file's is named as a Markdown file's would be, `reports/q3.md` for
+   * `reports/q3.html`, so its place in the sidebar, its address and its language are found the same way.
+   */
+  const found: { rel: string; full: string; language: string; baseFile: string; html?: true }[] = [];
 
   async function walk(dir: string): Promise<void> {
     const entries = await readdir(dir, { withFileTypes: true });
     entries.sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const entry of entries) {
-      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      if (walkLeavesOut(entry, dir === top, version !== undefined)) continue;
       const full = join(dir, entry.name);
       if (ignore.has(full)) continue;
       const rel = relative(root, full).split(sep).join('/');
+      /** The file inside its version's folder, which says its language and its place, as the content folder's own files do. */
+      const inner = version?.folder ? rel.slice(version.folder.length + 1) : rel;
       if (entry.isDirectory()) {
         await walk(full);
       } else if (entry.isFile()) {
-        if (rel === CONFIG_FILE || PACKAGE_FILES.has(rel)) continue;
         const meta = languages
-          ? languages.metaFile(rel)
+          ? languages.metaFile(inner)
           : entry.name === META_FILE
-            ? { language: main, folder: rel.slice(0, -META_FILE.length).replace(/\/$/, '') }
+            ? { language: main, folder: inner.slice(0, -META_FILE.length).replace(/\/$/, '') }
             : undefined;
         if (meta) {
           if (meta.language === undefined) {
-            warn(`${rel} isn't in a language's folder, so it is ignored. With "parser": "dir" in the "i18n" setting, each language's ${META_FILE} files go in its folder, such as ${main}/${rel}.`);
+            warn(`${rel} isn't in a language's folder, so it is ignored. With "parser": "dir" in the "i18n" setting, each language's ${META_FILE} files go in its folder, such as ${inFolder(version?.folder, `${main}/${inner}`)}.`);
             continue;
           }
           const metas = meta.language === main ? content.metas : content.languageMetas?.get(meta.language);
@@ -215,30 +285,33 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
         } else if (isPartFile(rel)) {
           // A snippet for pages to include: neither a page nor a file of the site.
           continue;
-        } else if (PAGE_FILE.test(entry.name)) {
-          const place = languages ? languages.pageFile(rel) : { language: main, baseFile: rel };
+        } else if (PAGE_FILE.test(entry.name) || (readHtml && HTML_FILE.test(entry.name) && inHtmlFolder(rel))) {
+          const html = !PAGE_FILE.test(entry.name);
+          const named = html ? inner.replace(HTML_FILE, '.md') : inner;
+          const place = languages ? languages.pageFile(named) : { language: main, baseFile: named };
           if (!place) {
-            const [first, second] = languages?.all ?? [];
+            const [first, second] = (languages?.all ?? []).map((code) => inFolder(version?.folder, `${code}/${inner}`));
             throw new Error(
               `${rel} isn't in a language's folder. With "parser": "dir" in the "i18n" setting, each page goes in the folder of its language, ` +
-                `such as ${first}/${rel}${second ? ` or ${second}/${rel}` : ''}.`,
+                `such as ${first}${second ? ` or ${second}` : ''}.`,
             );
           }
-          found.push({ rel, full, ...place });
+          found.push({ rel, full, ...place, ...(html ? { html: true as const } : {}) });
         } else {
-          languages?.checkAsset(rel);
+          // In a version whose addresses start with its name, a file can't be among a language's pages, which start with the language's code.
+          if (!version?.prefix) languages?.checkAsset(inner, rel);
           content.assets.push(rel);
         }
       }
     }
   }
 
-  await walk(root);
+  await walk(top);
   // With a folder per language, `en/img/a.png` is served at `img/a.png`, where a file outside the language folders can be too.
   if (languages?.parser === 'dir') {
     const served = new Map<string, string>();
     for (const file of content.assets) {
-      const path = languages.assetPath(file);
+      const path = servedPath(content, file);
       const earlier = served.get(path);
       if (earlier !== undefined) throw new Error(`${earlier} and ${file} would both be served at /${path}. Rename or remove one of them.`);
       served.set(path, file);
@@ -248,10 +321,25 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
   // The default language's pages come first, so each translation finds the page it translates.
   const pages = new Map<string, Page>();
   const originals = new Map<string, Page>();
-  const stem = (file: string) => file.replace(PAGE_FILE, '');
+  const stem = (file: string) => file.replace(PAGE_FILE, '').replace(HTML_FILE, '');
+  /** A page from a Markdown file, or one made from an HTML file. */
+  const readPage = async (file: (typeof found)[number], language: NonNullable<PageOptions['language']>): Promise<Page | undefined> => {
+    if (!file.html || !readHtml) return parsePage(file.rel, await readFile(file.full, 'utf8'), { ...pageOptions, language });
+    const read = await readHtml(file.rel, file.full, warn);
+    if (!read) return undefined;
+    // Its address, language and version are found as a Markdown file's, from its name; the rest is the HTML's.
+    const page = parsePage(file.rel, '', { warn, language, ...(version ? { version } : {}) }) as Page;
+    return {
+      ...page,
+      title: read.title ?? page.title,
+      description: read.description,
+      format: 'mdx',
+      generated: { from: file.rel, what: 'the HTML page', expand: read.expand, lines: true },
+    };
+  };
   for (const file of found) {
     if (file.language !== main) continue;
-    const page = parsePage(file.rel, await readFile(file.full, 'utf8'), { ...pageOptions, language: { code: main, baseFile: file.baseFile, prefix: '' } });
+    const page = await readPage(file, { code: main, baseFile: file.baseFile, prefix: '' });
     if (!page) continue;
     const twin = originals.get(stem(file.baseFile));
     // `install.md` and `install.en.md`. Two files that differ only in their extension are left to the address check below.
@@ -266,18 +354,47 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
     // A translation takes its original's address. A page with no original exists only in its own language.
     const original = originals.get(stem(file.baseFile));
     const language = { code: file.language, baseFile: file.baseFile, prefix: file.language, ...(original ? { original } : {}) };
-    const page = parsePage(file.rel, await readFile(file.full, 'utf8'), { ...pageOptions, language });
+    const page = await readPage(file, language);
     if (page) pages.set(file.rel, page);
   }
   content.pages = found.flatMap((file) => pages.get(file.rel) ?? []);
 
   for (const page of content.pages) languages?.checkPage(page);
-  checkAddresses(content.pages);
+  checkAddresses(content.pages, version?.prefix);
   return content;
 }
 
-/** Stops the build when two pages would have the same address, or addresses that differ only in capitals. */
-export function checkAddresses(pages: Page[]): void {
+/**
+ * Whether the content walk leaves out an entry of a folder, so the build never reads it: names
+ * starting with `.`, `node_modules`, and links, which it doesn't follow; and at the top of the
+ * content folder or of a version's folder, the settings file, the package files and, unless
+ * `leaveOutVersions` is false, `versions/`, whose copies are read each as a site of its own, never
+ * as pages of the docs around them. Without the `versions` setting, `versions/` is a folder of
+ * pages like any other, so the build passes `false`. `plainnib version` copies the docs by the
+ * same rules, leaving `versions/` out, so a copy holds what the build reads.
+ */
+export function walkLeavesOut(entry: Dirent, atTop: boolean, leaveOutVersions = true): boolean {
+  if (entry.name.startsWith('.') || entry.name === 'node_modules') return true;
+  if (entry.isDirectory()) return leaveOutVersions && atTop && entry.name === VERSIONS_FOLDER;
+  return !entry.isFile() || (atTop && (entry.name === CONFIG_FILE || PACKAGE_FILES.has(entry.name)));
+}
+
+/**
+ * Where a file of the content that isn't a page is served: with a folder per language, a file in
+ * the default language's folder is served without it (see `Languages.assetPath`), and in a version,
+ * a file is served under the version's prefix: `versions/1.x/img/a.png` at `1.x/img/a.png`.
+ */
+export function servedPath(content: Content, file: string): string {
+  const version = content.version;
+  const inner = version?.folder ? file.slice(version.folder.length + 1) : file;
+  return withPrefix(version?.prefix, content.i18n?.assetPath(inner) ?? inner);
+}
+
+/**
+ * Stops the build when two pages would have the same address, or addresses that differ only in
+ * capitals. `prefix` is what the pages' version starts their addresses with.
+ */
+export function checkAddresses(pages: Page[], prefix?: string): void {
   // On a Mac or Windows, /Intro and /intro are one folder, so one page would replace the other.
   const byPath = new Map<string, Page>();
   for (const page of pages) {
@@ -285,7 +402,7 @@ export function checkAddresses(pages: Page[]): void {
     const clash = byPath.get(key);
     if (clash !== undefined) {
       // A page whose address isn't its file's has a `slug`, which may be the thing to change.
-      const slugged = [clash, page].some((each) => each.basePath !== pathOfFile(each.baseFile));
+      const slugged = [clash, page].some((each) => each.basePath !== withPrefix(prefix, pathOfFile(each.baseFile)));
       const where =
         clash.path === page.path
           ? `would both be the page at /${page.path}`
@@ -436,7 +553,7 @@ export function checkParams(list: Record<string, unknown>[], names: string[], at
  * Why a value can't be one part of an address, as `slug` and a `[name]` folder's values must be,
  * worded to follow their name ("can't be …", "must be …"). Nothing when it can.
  */
-function addressPartProblem(value: string): string | undefined {
+export function addressPartProblem(value: string): string | undefined {
   if (value === '.' || value === '..') return `can't be "${value}", which names a folder rather than a page`;
   // `index` would give the page an address like a folder's own page, whose Markdown copy is the folder's.
   if (value.toLowerCase() === 'index') return `can't be "${value}", the name of a folder's own page`;
@@ -500,6 +617,8 @@ export interface PageOptions {
    * whose address it takes.
    */
   language?: { code: string; baseFile: string; prefix: string; original?: Page };
+  /** With versions: the page's version, whose name starts its address unless it is the default. */
+  version?: VersionPlace;
 }
 
 /** A page's language without the `i18n` setting. */
@@ -508,8 +627,11 @@ export const DEFAULT_LANGUAGE = 'en';
 /** One part of a page's address, as `slug` sets it: letters of any language, digits, `-`, `_` and `.`. */
 const SLUG = /^[\p{L}\p{M}\p{Nd}_.-]+$/u;
 
-/** Splits frontmatter from Markdown and works out the page's URL path and title. Returns nothing for drafts. */
-export function parsePage(file: string, source: string, options: PageOptions = {}): Page | undefined {
+/**
+ * A file's frontmatter, read as YAML (`{}` when there is none), and the text after it. Stops the
+ * build when it isn't YAML, or isn't a set of "key: value" lines.
+ */
+export function readFrontmatter(file: string, source: string): { data: Record<string, unknown>; text: string } {
   let text = source.replace(/^﻿/, '');
   let data: Record<string, unknown> = {};
   const fm = FRONTMATTER.exec(text);
@@ -528,6 +650,14 @@ export function parsePage(file: string, source: string, options: PageOptions = {
     }
     text = text.slice(fm[0].length);
   }
+  return { data, text };
+}
+
+/** Splits frontmatter from Markdown and works out the page's URL path and title. Returns nothing for drafts. */
+export function parsePage(file: string, source: string, options: PageOptions = {}): Page | undefined {
+  const read = readFrontmatter(file, source);
+  const data = read.data;
+  let text = read.text;
   if (data.draft === true) return undefined;
   for (const key of ['title', 'description', 'icon', 'image'] as const) {
     if (data[key] !== undefined && typeof data[key] !== 'string') {
@@ -562,6 +692,7 @@ export function parsePage(file: string, source: string, options: PageOptions = {
   const isIndex = name.toLowerCase() === 'index';
   const fallbackTitle = isIndex ? (segments.length > 0 ? humanize(segments.at(-1) ?? '') : 'Home') : humanize(name);
   const lineOf = frontmatterLines(source);
+  const imageLine = image ? lineOf(['image']) : undefined;
 
   if (data.feedback !== undefined && typeof data.feedback !== 'boolean') {
     throw new Error(`${file}${lineAt(lineOf(['feedback']))}: "feedback" in the frontmatter must be true or false.`);
@@ -615,17 +746,19 @@ export function parsePage(file: string, source: string, options: PageOptions = {
     }
   }
 
-  const basePath = place?.original ? place.original.basePath : segments.join('/');
+  const basePath = place?.original ? place.original.basePath : withPrefix(options.version?.prefix, segments.join('/'));
   const page: Page = {
     file,
     path: [place?.prefix, basePath].filter(Boolean).join('/'),
     language: place?.code ?? DEFAULT_LANGUAGE,
     basePath,
     baseFile,
+    ...(options.version ? { version: options.version.name } : {}),
     title: title ?? fallbackTitle,
     description: (data.description as string | undefined) ?? '',
     icon: data.icon as string | undefined,
     ...(image ? { image } : {}),
+    ...(imageLine !== undefined ? { imageLine } : {}),
     layout: data.layout === 'home' || data.layout === 'changelog' ? data.layout : 'docs',
     actions,
     ...(data.feedback === false ? { feedback: false } : {}),
@@ -706,7 +839,7 @@ function withoutMarks(title: string): string {
  * deeper than what is written, the line of the deepest part that is. The frontmatter is read
  * again, keeping positions, only when a line is asked for.
  */
-function frontmatterLines(source: string): (path: (string | number)[]) => number | undefined {
+export function frontmatterLines(source: string): (path: (string | number)[]) => number | undefined {
   let yaml: { text: string; document: ReturnType<typeof parseDocument> } | null | undefined;
   return (path) => {
     if (yaml === undefined) {

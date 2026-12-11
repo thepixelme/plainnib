@@ -1,6 +1,7 @@
-import { statSync } from 'node:fs';
+import { lstatSync, readdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, posix, resolve } from 'node:path';
+import { addressPartProblem } from './content/load.ts';
 import { encodePath, isScriptUrl } from './util.ts';
 
 export const CONFIG_FILE = 'plainnib.json';
@@ -69,6 +70,19 @@ export interface SiteConfig {
   feedback?: FeedbackSetting;
   /** API reference pages made from OpenAPI files. Default: none. */
   openapi: OpenApiSetting[];
+  /** Pages made from AsyncAPI files. Default: none. */
+  asyncapi: AsyncApiSetting[];
+  /** Pages made from GraphQL schemas. Default: none. */
+  graphql: GraphQlSetting[];
+  /** Pages made from griffe's JSON for Python packages. Default: none. */
+  python: PythonSetting[];
+  /**
+   * Folders in the content folder, written relative to it, whose `.html` files become pages: read
+   * with the `parse5` package, which the site installs, and written out again from an allow-list
+   * (see src/html/). The files themselves aren't copied into the site. Default: none. Each is
+   * checked against the content folder when it is read, by `htmlFoldersOnDisk`.
+   */
+  html: string[];
   /**
    * A JSON Schema for the keys pages add to their frontmatter: the path of a JSON or YAML file in
    * the content folder, written relative to it, or the schema itself. Default: none.
@@ -76,6 +90,11 @@ export interface SiteConfig {
   frontmatter?: string | Record<string, unknown>;
   /** The languages the content is written in, and how files say theirs. Default: none, one language. */
   i18n?: I18nSetting;
+  /**
+   * The docs' versions, newest first: the current docs, then each copy in `versions/`, and versions
+   * hosted elsewhere. Default: none, one version.
+   */
+  versions?: VersionSetting[];
   /**
    * Draw TeX between dollar signs, and in `math` code blocks, as math, at build time. Needs the
    * `temml` package, which the site installs. Default: false, because dollar signs are common in docs.
@@ -96,6 +115,52 @@ export interface SiteConfig {
    * package's own source: `["../src"]`. Written relative to the settings file, as in it. Default: none.
    */
   typeSources: string[];
+  /**
+   * Stylesheets of the site's own: CSS files in the content folder, written relative to it, linked
+   * from every page after plainnib's own, in this order. Default: none.
+   */
+  styles: string[];
+  /**
+   * Scripts of the site's own: JavaScript files in the content folder, written relative to it,
+   * loaded on every page as modules, after plainnib's own, in this order. Default: none.
+   */
+  scripts: string[];
+  /**
+   * How the frame around every page looks: the header, the sidebar and the table of contents. It
+   * changes nothing in the pages' content. Default: `{"name": "docs", "tabs": "sidebar"}`, the look
+   * of plainnib's own docs.
+   */
+  frame: FrameSetting;
+  /**
+   * Offer the MCP server's tools, and one that opens a page, to the agent in the reader's browser,
+   * through WebMCP, which no browser ships to everyone yet. Default: off.
+   */
+  webmcp?: WebMcpSetting;
+}
+
+/** The `webmcp` setting: `true`, or `{"trialTokens": […]}`. */
+export interface WebMcpSetting {
+  /**
+   * Origin trial tokens from Chrome's and Edge's trial pages, written into each page's head, so
+   * readers on those browsers get the tools without turning on a flag.
+   */
+  trialTokens: string[];
+}
+
+/** The layouts `frame` can name. `docs` is the default, and adds nothing to the pages. */
+export const FRAMES = ['docs', 'notebook', 'spacious', 'glass', 'flux'] as const;
+
+/** A layout of the frame around every page. */
+export type FrameName = (typeof FRAMES)[number];
+
+/** The `frame` setting: `"notebook"`, or `{"name": "notebook", "tabs": "header"}`. */
+export interface FrameSetting {
+  name: FrameName;
+  /**
+   * Where the sidebar's tabs are: in the sidebar (the default), or with `notebook`, in a second row
+   * of the header.
+   */
+  tabs: 'sidebar' | 'header';
 }
 
 /** The `socialImages` setting: `true`, or `{"font": …}`. */
@@ -121,6 +186,46 @@ export interface I18nSetting {
   text?: string | Record<string, unknown>;
 }
 
+/** One entry of the `versions` setting, read. */
+export interface VersionSetting {
+  /** Its name, which starts its pages' addresses unless it is the default: `1.x`. */
+  name: string;
+  /** What the menu and the notices call it: `label`, in the default language when it gives one for each, or else its name. */
+  label: string;
+  /** With translations, what the menu and the notices call it in each language, when `label` gives one for each, by language code. */
+  labels?: Record<string, string>;
+  /** For a version built and hosted elsewhere, its address: it is in the menu, and nothing more. */
+  url?: string;
+  /** Set on the default version, whose pages' addresses have no prefix: the entry marked `default`, or else the first. */
+  default: boolean;
+  /**
+   * The notice on its pages. Unset, it follows its place: before the default version, it isn't
+   * released yet, and after it, it is no longer maintained. `none` turns the notice off.
+   */
+  banner?: 'none' | 'unreleased' | 'unmaintained';
+  /** Ask search engines to leave its pages out. Default: false. */
+  noIndex: boolean;
+}
+
+/** The folder in the content folder that holds the copies of the docs' versions, each in a folder named after it. */
+export const VERSIONS_FOLDER = 'versions';
+
+/**
+ * The files the build writes at the top of a site, whatever its pages: the home page and its
+ * Markdown copy, the "not found" page, the llms files, the feed of a changelog home page, and the
+ * file that has GitHub Pages serve folders starting with `_`. The build writes them by these
+ * names, and a version can't have one, since its pages' folder would be where the file is.
+ */
+export const TOP_FILES = {
+  home: 'index.html',
+  homeMarkdown: 'index.md',
+  notFound: '404.html',
+  llms: 'llms.txt',
+  llmsFull: 'llms-full.txt',
+  feed: 'rss.xml',
+  noJekyll: '.nojekyll',
+} as const;
+
 /**
  * A language code, which becomes part of page addresses: a language in 2 or 3 small letters, then
  * optionally a script in 4 letters and a region in 2 capitals or 3 digits: `vi`, `pt-BR`, `zh-Hans`, `zh-Hant-TW`.
@@ -130,12 +235,31 @@ export const LANGUAGE_CODE = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|\d{3
 /** The `search` setting. */
 export interface SearchSetting {
   /**
-   * Pages ask `<base>_plainnib/search`, which `serve`, `dev` and `createDocsSearchHandler` answer,
-   * instead of downloading the whole index; if it doesn't answer, they download the index as
-   * before. Default: false.
+   * `true`: pages ask `<base>_plainnib/search`, which `serve`, `dev` and `createDocsSearchHandler`
+   * answer, instead of downloading the whole index. An address, such as
+   * `https://search.example.com/docs`: pages ask it instead, with the same query, and expect the
+   * same answer. Either way, if it doesn't answer, they download the index as before. Default: false.
    */
-  server: boolean;
+  server: boolean | string;
+  /**
+   * A hosted search service that pages ask instead, with the records `plainnib search upload`
+   * sends it. Default: none.
+   */
+  service?: SearchService;
 }
+
+/**
+ * A hosted search service, as the `search.service` setting names it. Every page carries it, so it
+ * holds only what browsers need: where the index is, and the key that can only search it. The key
+ * that can write is read from the environment by `plainnib search upload`, never from the settings.
+ */
+export type SearchService =
+  | { name: 'algolia'; app: string; index: string; searchKey: string }
+  | { name: 'meilisearch'; host: string; index: string; searchKey: string }
+  | { name: 'typesense'; host: string; collection: string; searchKey: string };
+
+/** The services `search.service` can name. */
+export const SEARCH_SERVICES = ['algolia', 'meilisearch', 'typesense'] as const;
 
 /**
  * The `feedback` setting, read. `{"url": …}` has the browser post each answer there as JSON.
@@ -163,16 +287,55 @@ export interface GitHubSetting {
   stars: boolean;
 }
 
-/** One entry of `openapi`: an OpenAPI file, and the folder its pages are made in. */
-export interface OpenApiSetting {
-  /** The OpenAPI file, relative to the content folder and inside it, such as `api/openapi.yaml`. */
+/**
+ * What every entry of an API setting has: the API file, and the folder its pages are made in.
+ * Each setting adds keys of its own (see `API_SETTINGS`).
+ */
+export interface ApiEntry {
+  /** The API file, relative to the content folder and inside it, such as `api/openapi.yaml`. */
   file: string;
   /** The folder the pages go in, relative to the content folder, such as `reference/api`. No slashes at either end. */
   folder: string;
+}
+
+/** One entry of `openapi`: an OpenAPI file, and the folder its pages are made in. */
+export interface OpenApiSetting extends ApiEntry {
   /** One page per tag (the default), or one per operation. */
   per: 'tag' | 'operation';
   /** Show the "Try it" panel under each operation. Default: true. */
   tryIt: boolean;
+  /**
+   * Put an overview page at the top of the entry's folder: the API's version, description and
+   * servers, and a link to each of its pages. Set only when the entry says `true`.
+   */
+  overview?: true;
+}
+
+/** One entry of `asyncapi`: an AsyncAPI file, and the folder its pages are made in. */
+export interface AsyncApiSetting extends ApiEntry {
+  /** One page per operation (the default), or one per tag. */
+  per: 'operation' | 'tag';
+}
+
+/** One entry of `graphql`: a GraphQL schema, and the folder its pages are made in. */
+export interface GraphQlSetting extends ApiEntry {
+  /** A file of named operations, relative to the content folder and inside it, each the example on the pages of the fields it uses. */
+  examples?: string;
+  /** Make a page for each named type. Default: false. */
+  types: boolean;
+  /** The address the "Try it" panel sends queries to: a full https:// address, or http:// to this computer for testing. Default: no panel. */
+  tryIt?: string;
+}
+
+/** One entry of `python`: griffe's JSON for a Python package, and the folder its pages are made in. */
+export interface PythonSetting extends ApiEntry {
+  /**
+   * The folder in the repository that holds the package, such as `src`, for links to the source
+   * on GitHub, without slashes at either end; `''` is the repository's top. Default: `''`.
+   */
+  source: string;
+  /** Show names that start with `_`, which are left out by default. Default: false. */
+  private: boolean;
 }
 
 const STRING_FIELDS = ['title', 'description', 'url', 'image'] as const;
@@ -224,14 +387,25 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     math: input.math === true,
     mermaid: input.mermaid === true,
     search: readSearch(input.search),
-    openapi: readOpenApi(input.openapi),
+    openapi: readApiSetting(input.openapi, 'openapi'),
+    asyncapi: readApiSetting(input.asyncapi, 'asyncapi'),
+    graphql: readApiSetting(input.graphql, 'graphql'),
+    python: readApiSetting(input.python, 'python'),
+    html: readHtmlFolders(input.html),
     ...readFrontmatter(input.frontmatter),
     typeSources: readTypeSources(input.typeSources, folder),
+    styles: readSiteFiles(input.styles, 'styles', /\.css$/i, 'CSS files', 'theme/site.css'),
+    scripts: readSiteFiles(input.scripts, 'scripts', /\.m?js$/i, 'JavaScript files (.js or .mjs)', 'theme/site.js'),
+    frame: readFrame(input.frame),
   };
   const i18n = readI18n(input.i18n);
   if (i18n) config.i18n = i18n;
+  const versions = readVersions(input.versions, folder, i18n);
+  if (versions) config.versions = versions;
   const socialImages = readSocialImages(input.socialImages);
   if (socialImages) config.socialImages = socialImages;
+  const webmcp = readWebMcp(input.webmcp);
+  if (webmcp) config.webmcp = webmcp;
   if (input.logo !== undefined) config.logo = readLightDark(input.logo, 'logo', 'a path to an image');
   if (input.banner !== undefined) config.banner = readBanner(input.banner);
   const github = readGitHub(input.github);
@@ -289,25 +463,161 @@ export function readLinks(value: unknown, key: string, file = CONFIG_FILE): NavL
   return (value as Record<string, string>[]).map((item) => ({ text: item.text ?? '', href: item.href ?? '' }));
 }
 
-const OPENAPI_KEYS = ['file', 'folder', 'per', 'tryIt'];
-const OPENAPI_EXAMPLE = '{"file": "api/openapi.yaml", "folder": "reference/api"}';
+/** Each API setting's entries, by the setting's name. */
+export interface ApiSettings {
+  openapi: OpenApiSetting[];
+  asyncapi: AsyncApiSetting[];
+  graphql: GraphQlSetting[];
+  python: PythonSetting[];
+}
+
+/** The name of a setting that makes pages from API files, such as `openapi`. */
+export type ApiSettingName = keyof ApiSettings;
+
+/** How one API setting is written, and how its own keys are read. */
+export interface ApiSettingRules<Entry extends ApiEntry = ApiEntry> {
+  /** What its files are called in messages, such as `OpenAPI`. */
+  kind: string;
+  /** "a" or "an", before the setting's name and before `kind`: "an OpenAPI file", "a GraphQL file". */
+  article: 'a' | 'an';
+  /** A file and a folder to show in messages, such as `api/openapi.yaml` and `reference/api`. */
+  file: string;
+  folder: string;
+  /** The keys of its own, besides "file" and "folder". */
+  keys: string[];
+  /** Those of its own keys that name a file in the content folder, which `plainnib version` points at the copy. */
+  paths: string[];
+  /**
+   * Reads and checks the keys of its own. `at` names the entry in messages, such as `"openapi[0]"`,
+   * and `path` reads a key that names a file or folder inside the content folder.
+   */
+  read: (item: Record<string, unknown>, at: string, path: (key: string, example: string) => string) => Omit<Entry, keyof ApiEntry>;
+}
 
 /**
- * Reads `openapi`: a list of `{"file": …, "folder": …}`, each with an optional `"per"` and
- * `"tryIt"`. Paths are written relative to the content folder and must stay inside it.
+ * The settings that make pages from API files, in the order the build reads them, each with its
+ * rules. A reader of a new kind of file joins by adding its name here, to `ApiSettings`, and to the
+ * readers in src/api/readers.ts: the settings file, the build and `plainnib version` all go by this list.
  */
-function readOpenApi(value: unknown): OpenApiSetting[] {
+export const API_SETTINGS: { [Name in ApiSettingName]: ApiSettingRules<ApiSettings[Name][number]> } = {
+  openapi: {
+    kind: 'OpenAPI',
+    article: 'an',
+    file: 'api/openapi.yaml',
+    folder: 'reference/api',
+    keys: ['per', 'tryIt', 'overview'],
+    paths: [],
+    read: (item, at) => {
+      if (item.per !== undefined && item.per !== 'tag' && item.per !== 'operation') {
+        throw new Error(`${CONFIG_FILE}: ${at}."per" must be "tag" (one page per tag) or "operation" (one page per operation), not ${JSON.stringify(item.per)}.`);
+      }
+      for (const key of ['tryIt', 'overview']) {
+        if (item[key] !== undefined && typeof item[key] !== 'boolean') throw new Error(`${CONFIG_FILE}: ${at}."${key}" must be true or false.`);
+      }
+      // Without "overview", an entry reads as it did before the key was added, so its pages are as they were.
+      return { per: item.per === 'operation' ? 'operation' : 'tag', tryIt: item.tryIt !== false, ...(item.overview === true ? { overview: true as const } : {}) };
+    },
+  },
+  asyncapi: {
+    kind: 'AsyncAPI',
+    article: 'an',
+    file: 'api/events.yaml',
+    folder: 'reference/events',
+    keys: ['per'],
+    paths: [],
+    read: (item, at) => {
+      if (item.per !== undefined && item.per !== 'operation' && item.per !== 'tag') {
+        throw new Error(`${CONFIG_FILE}: ${at}."per" must be "operation" (one page per operation) or "tag" (one page per tag), not ${JSON.stringify(item.per)}.`);
+      }
+      return { per: item.per === 'tag' ? 'tag' : 'operation' };
+    },
+  },
+  graphql: {
+    kind: 'GraphQL',
+    article: 'a',
+    file: 'api/schema.graphql',
+    folder: 'reference/graphql',
+    keys: ['examples', 'types', 'tryIt'],
+    paths: ['examples'],
+    read: (item, at, path) => {
+      if (item.types !== undefined && typeof item.types !== 'boolean') {
+        throw new Error(`${CONFIG_FILE}: ${at}."types" must be true or false.`);
+      }
+      const read: Omit<GraphQlSetting, keyof ApiEntry> = { types: item.types === true };
+      if (item.examples !== undefined) read.examples = path('examples', 'api/examples.graphql');
+      if (item.tryIt !== undefined) read.tryIt = readTryItAddress(item.tryIt, at);
+      return read;
+    },
+  },
+  python: {
+    kind: 'griffe',
+    article: 'a',
+    file: 'api/mypackage.json',
+    folder: 'reference/python',
+    keys: ['source', 'private'],
+    // `source` is a folder of the repository, not of the content folder, so a version's copy keeps it.
+    paths: [],
+    read: (item, at) => {
+      let source = '';
+      if (item.source !== undefined) {
+        const folder = typeof item.source === 'string' ? repoFolder(item.source) : undefined;
+        if (folder === undefined) {
+          const not = typeof item.source === 'string' ? `, not ${JSON.stringify(item.source)}` : '';
+          throw new Error(`${CONFIG_FILE}: ${at}."source" must be the folder in the repository that holds the package, such as "src", or "" for its top${not}.`);
+        }
+        source = folder;
+      }
+      if (item.private !== undefined && typeof item.private !== 'boolean') {
+        throw new Error(`${CONFIG_FILE}: ${at}."private" must be true or false.`);
+      }
+      return { source, private: item.private === true };
+    },
+  },
+};
+
+/** The API settings' names, in the order the build reads them. */
+export const API_SETTING_NAMES = Object.keys(API_SETTINGS) as ApiSettingName[];
+
+/** Hosts a GraphQL "tryIt" address may name with plain `http://`, for testing on this computer, as the panel allows. */
+const TRY_IT_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Reads a GraphQL entry's `tryIt`: a full `https://` address, or `http://` to this computer for testing. */
+function readTryItAddress(value: unknown, at: string): string {
+  const wanted = `${CONFIG_FILE}: ${at}."tryIt" must be the full https:// address the "Try it" panel sends queries to, such as "https://api.example.com/graphql", or http://localhost for testing`;
+  let url: URL | undefined;
+  try {
+    url = typeof value === 'string' ? new URL(value.trim()) : undefined;
+  } catch {
+    // Said below.
+  }
+  const local = url?.protocol === 'http:' && TRY_IT_LOCAL_HOSTS.has(url.hostname);
+  if (!url || (url.protocol !== 'https:' && !local)) throw new Error(`${wanted}, not ${JSON.stringify(value)}.`);
+  // The address is written into the pages, and browsers refuse to send to one that holds a password.
+  if (url.username || url.password) {
+    throw new Error(`${CONFIG_FILE}: ${at}."tryIt" has a user name or password in it, which would be in the pages, and browsers won't send to it.`);
+  }
+  return url.href;
+}
+
+/**
+ * Reads an API setting, such as `openapi`: a list of `{"file": …, "folder": …}`, each with the
+ * setting's own keys. Paths are written relative to the content folder and must stay inside it.
+ */
+function readApiSetting<Name extends ApiSettingName>(value: unknown, name: Name): ApiSettings[Name] {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error(`${CONFIG_FILE}: "openapi" must be a list, such as [${OPENAPI_EXAMPLE}].`);
-  return value.map((item, i): OpenApiSetting => {
-    const at = `"openapi[${i}]"`;
-    if (!isObject(item)) throw new Error(`${CONFIG_FILE}: ${at} must be an object, such as ${OPENAPI_EXAMPLE}.`);
+  const rules: ApiSettingRules = API_SETTINGS[name];
+  const shape = `{"file": "${rules.file}", "folder": "${rules.folder}"}`;
+  const keys = ['file', 'folder', ...rules.keys];
+  if (!Array.isArray(value)) throw new Error(`${CONFIG_FILE}: "${name}" must be a list, such as [${shape}].`);
+  return value.map((item, i) => {
+    const at = `"${name}[${i}]"`;
+    if (!isObject(item)) throw new Error(`${CONFIG_FILE}: ${at} must be an object, such as ${shape}.`);
     for (const key of Object.keys(item)) {
-      if (!OPENAPI_KEYS.includes(key)) {
-        throw new Error(`${CONFIG_FILE}: ${at} has "${key}", which isn't one of its settings: ${OPENAPI_KEYS.map((k) => `"${k}"`).join(', ')}.`);
+      if (!keys.includes(key)) {
+        throw new Error(`${CONFIG_FILE}: ${at} has "${key}", which isn't one of its settings: ${keys.map((k) => `"${k}"`).join(', ')}.`);
       }
     }
-    const path = (key: 'file' | 'folder', example: string): string => {
+    const path = (key: string, example: string): string => {
       const raw = item[key];
       if (typeof raw !== 'string' || raw.trim() === '') {
         throw new Error(`${CONFIG_FILE}: ${at} needs "${key}", such as "${example}".`);
@@ -320,16 +630,163 @@ function readOpenApi(value: unknown): OpenApiSetting[] {
       }
       return normal;
     };
-    const file = path('file', 'api/openapi.yaml');
-    const folder = path('folder', 'reference/api');
-    if (item.per !== undefined && item.per !== 'tag' && item.per !== 'operation') {
-      throw new Error(`${CONFIG_FILE}: ${at}."per" must be "tag" (one page per tag) or "operation" (one page per operation), not ${JSON.stringify(item.per)}.`);
+    const file = path('file', rules.file);
+    const folder = path('folder', rules.folder);
+    return { file, folder, ...rules.read(item, at, path) };
+  }) as ApiSettings[Name];
+}
+
+/**
+ * Reads `styles` or `scripts`: a list of files in the content folder, written relative to it, each
+ * of the kind `pattern` matches. Whether each file is there is checked when the site is built.
+ */
+function readSiteFiles(value: unknown, key: 'styles' | 'scripts', pattern: RegExp, kind: string, example: string): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+    throw new Error(`${CONFIG_FILE}: "${key}" must be a list of ${kind} in the content folder, such as ["${example}"].`);
+  }
+  const files: string[] = [];
+  for (const raw of value as string[]) {
+    const written = raw.trim().replaceAll('\\', '/');
+    const normal = posix.normalize(written).replace(/^\.\/+/, '');
+    const outside = normal === '..' || normal.startsWith('../');
+    const hidden = normal.split('/').some((part) => part.startsWith('.') || part === 'node_modules');
+    if (written === '' || written.startsWith('/') || /^[a-z][a-z\d+.-]*:/i.test(written) || outside || hidden || normal.endsWith('/')) {
+      throw new Error(
+        `${CONFIG_FILE}: "${key}" has ${JSON.stringify(raw)}, which isn't a file in the content folder written relative to it, such as "${example}". ` +
+          'Files outside it, web addresses, and names starting with "." or in node_modules are left out of the site.',
+      );
     }
-    if (item.tryIt !== undefined && typeof item.tryIt !== 'boolean') {
-      throw new Error(`${CONFIG_FILE}: ${at}."tryIt" must be true or false.`);
+    if (!pattern.test(normal)) throw new Error(`${CONFIG_FILE}: "${key}" has ${JSON.stringify(raw)}, but it takes ${kind}.`);
+    if (!files.includes(normal)) files.push(normal);
+  }
+  return files;
+}
+
+const HTML_EXAMPLE = '["reports"]';
+
+/**
+ * Reads `html`: a list of folders in the content folder, written relative to it. The content
+ * folder itself can't be one, so that an `.html` file elsewhere is never read as a page by
+ * mistake; nor can a folder the walk leaves out, such as one starting with "." or `node_modules`.
+ * Whether each is there is checked when the content folder is read (see `htmlFoldersOnDisk`), so a
+ * site made from API files, which ignores the setting, doesn't stop on a folder it doesn't have.
+ */
+function readHtmlFolders(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+    throw new Error(`${CONFIG_FILE}: "html" must be a list of folders in the content folder whose .html files become pages, written relative to it, such as ${HTML_EXAMPLE}.`);
+  }
+  const folders: string[] = [];
+  for (const raw of value as string[]) {
+    const written = raw.trim().replaceAll('\\', '/');
+    const normal = posix.normalize(written).replace(/^\.\/+/, '').replace(/\/+$/, '');
+    const outside = normal === '..' || normal.startsWith('../');
+    const hidden = normal.split('/').some((part) => part.startsWith('.') || part === 'node_modules');
+    if (written === '' || written.startsWith('/') || /^[a-z][a-z\d+.-]*:/i.test(written) || outside || normal === '.' || normal === '' || hidden) {
+      throw new Error(
+        `${CONFIG_FILE}: "html" has ${JSON.stringify(raw)}, which isn't a folder inside the content folder written relative to it, such as "reports". ` +
+          'The content folder itself, folders outside it, and names starting with "." or in node_modules can\'t be used.',
+      );
     }
-    return { file, folder, per: item.per === 'operation' ? 'operation' : 'tag', tryIt: item.tryIt !== false };
-  });
+    if (!folders.includes(normal)) folders.push(normal);
+  }
+  return folders;
+}
+
+/**
+ * Checks the `html` setting's folders against the content folder `root`, and gives each as its name
+ * is written on disk, which is what the content walk matches, so no `.html` file in it can be
+ * missed and copied into the site as it is. Each must be there, and be a folder rather than a link
+ * to one, since the content walk follows no links.
+ *
+ * A Mac's disk finds a folder written with other capitals, or with an accented letter written
+ * another way (`é` as one character, or as `e` and an accent), as the same folder. Accents written
+ * another way are the same letters, so the folder is read as it is written on disk. Other capitals
+ * are refused, naming the folder as it is written: on the servers most sites are built on, they
+ * name another folder.
+ */
+export function htmlFoldersOnDisk(folders: string[], root: string): string[] {
+  const found: string[] = [];
+  for (const folder of folders) {
+    const parts = folder.split('/');
+    /** The folder's path as its names are written on disk. */
+    const onDisk: string[] = [];
+    let capitals = false;
+    for (const [i, part] of parts.entries()) {
+      const name = nameOnDisk(join(root, ...onDisk), part);
+      if (name === undefined) {
+        throw new Error(`${CONFIG_FILE}: "html" has ${JSON.stringify(folder)}, but the content folder has no folder ${parts.slice(0, i + 1).join('/')}.`);
+      }
+      if (name.normalize('NFC') !== part.normalize('NFC')) capitals = true;
+      onDisk.push(name);
+      const path = onDisk.join('/');
+      const stat = lstatSync(join(root, ...onDisk));
+      if (stat.isSymbolicLink()) {
+        throw new Error(`${CONFIG_FILE}: "html" has ${JSON.stringify(folder)}, but ${path} is a link, which plainnib doesn't follow. Put the folder itself there, not a link to it.`);
+      }
+      if (!stat.isDirectory()) {
+        throw new Error(`${CONFIG_FILE}: "html" has ${JSON.stringify(folder)}, but ${path} is a file. Name the folder that holds the HTML files.`);
+      }
+    }
+    const path = onDisk.join('/');
+    if (capitals) {
+      throw new Error(
+        `${CONFIG_FILE}: "html" has ${JSON.stringify(folder)}, but the folder is written ${path} in the content folder. Write ${JSON.stringify(path)}, with its capitals as they are: ` +
+          'on the servers most sites are built on, other capitals name another folder.',
+      );
+    }
+    if (!found.includes(path)) found.push(path);
+  }
+  return found;
+}
+
+/**
+ * The name in the folder `dir` that `name` names, as it is written on disk: the name itself, or
+ * else the same letters with accents written another way, or else the same letters in other
+ * capitals, as a Mac's disk finds them. Nothing when there is none, or no folder `dir`.
+ */
+function nameOnDisk(dir: string, name: string): string | undefined {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return undefined;
+  }
+  const letters = (each: string) => each.normalize('NFC');
+  const fold = (each: string) => letters(each).toLowerCase();
+  return names.find((each) => each === name) ?? names.find((each) => letters(each) === letters(name)) ?? names.find((each) => fold(each) === fold(name));
+}
+
+const FRAME_KEYS = ['name', 'tabs'];
+const FRAME_NAMES = FRAMES.map((name) => `"${name}"`).join(', ');
+
+/**
+ * Reads `frame`: a layout's name, or `{"name": …, "tabs": …}`. Tabs in the header are a part of the
+ * `notebook` layout only, so asking for them with another stops the build.
+ */
+function readFrame(value: unknown): FrameSetting {
+  if (value === undefined) return { name: 'docs', tabs: 'sidebar' };
+  const example = '"notebook", or {"name": "notebook", "tabs": "header"}';
+  if (!isObject(value) && typeof value !== 'string') throw new Error(`${CONFIG_FILE}: "frame" must be the name of a layout, such as ${example}.`);
+  const setting: Record<string, unknown> = isObject(value) ? value : { name: value };
+  for (const key of Object.keys(setting)) {
+    if (!FRAME_KEYS.includes(key)) {
+      throw new Error(`${CONFIG_FILE}: "frame" has "${key}", which isn't one of its settings: ${FRAME_KEYS.map((k) => `"${k}"`).join(', ')}.`);
+    }
+  }
+  const at = isObject(value) ? '"frame.name"' : '"frame"';
+  if (setting.name === undefined) throw new Error(`${CONFIG_FILE}: "frame" needs "name", the layout: one of ${FRAME_NAMES}.`);
+  const name = FRAMES.find((frame) => frame === setting.name);
+  if (!name) throw new Error(`${CONFIG_FILE}: ${at} must be one of the layouts ${FRAME_NAMES}, not ${JSON.stringify(setting.name)}.`);
+  const tabs = setting.tabs ?? 'sidebar';
+  if (tabs !== 'sidebar' && tabs !== 'header') {
+    throw new Error(`${CONFIG_FILE}: "frame.tabs" must be "sidebar" (the default) or "header", not ${JSON.stringify(setting.tabs)}.`);
+  }
+  if (tabs === 'header' && name !== 'notebook') {
+    throw new Error(`${CONFIG_FILE}: "frame.tabs": "header" works with the notebook layout only. Write {"name": "notebook", "tabs": "header"}, or leave "tabs" out.`);
+  }
+  return { name, tabs };
 }
 
 /** Reads `frontmatter`: a path, or a schema written as an object. The schema itself is read at build time. */
@@ -435,17 +892,156 @@ export function isPictureForm(value: string): boolean {
   return !value.startsWith('//') && !/^[a-z][a-z\d+.-]*:/i.test(value);
 }
 
-/** Reads `search`: `{"server": true}` or `{"server": false}`. */
+/** Hosts that a search address or a service's `host` may name with plain `http://`, for testing on this computer. */
+const SEARCH_LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
+
+/**
+ * Reads `search`: `{"server": true}`, `{"server": false}` or `{"server": "<address>"}`, and
+ * `{"service": {…}}`. An address and a service together are refused, since pages ask one of them.
+ */
 function readSearch(value: unknown): SearchSetting {
   if (value === undefined) return { server: false };
   if (!isObject(value)) throw new Error(`${CONFIG_FILE}: "search" must be an object, such as {"server": true}.`);
   for (const key of Object.keys(value)) {
-    if (key !== 'server') throw new Error(`${CONFIG_FILE}: "search" has "${key}", which isn't one of its settings: "server".`);
+    if (key !== 'server' && key !== 'service') throw new Error(`${CONFIG_FILE}: "search" has "${key}", which isn't one of its settings: "server", "service".`);
   }
-  if (value.server !== undefined && typeof value.server !== 'boolean') {
-    throw new Error(`${CONFIG_FILE}: "search.server" must be true or false.`);
+  const server = readSearchServer(value.server);
+  if (value.service === undefined) return { server };
+  const service = readSearchService(value.service);
+  if (typeof server === 'string') {
+    throw new Error(
+      `${CONFIG_FILE}: "search" has both "server": ${JSON.stringify(server)} and "service": ${SEARCH_SERVICE_LABELS[service.name]}, but pages ask only one of them. ` +
+        'Keep the address for a search of your own, or the service.',
+    );
   }
-  return { server: value.server === true };
+  return { server, service };
+}
+
+/** Reads `search.server`: true, false, or the address of an endpoint that answers as plainnib's own does. */
+function readSearchServer(value: unknown): boolean | string {
+  if (value === undefined || typeof value === 'boolean') return value === true;
+  const wanted =
+    `${CONFIG_FILE}: "search.server" must be true, false, or the full https:// address of a search endpoint that answers as plainnib's own does, ` +
+    'such as "https://search.example.com/docs", or http://localhost for testing';
+  const url = typeof value === 'string' ? searchAddress(value) : undefined;
+  if (!url) throw new Error(`${wanted}, not ${JSON.stringify(value)}.`);
+  // The address is in every page, and browsers refuse to send to one that holds a password.
+  if (url.username || url.password) {
+    throw new Error(`${CONFIG_FILE}: "search.server" has a user name or password in it, which would be in every page, and browsers won't send to it.`);
+  }
+  if (/[?#]/.test(value as string)) {
+    throw new Error(`${CONFIG_FILE}: "search.server" must be the address alone, without "?" or "#": the browser adds the query, such as ?q=install, itself.`);
+  }
+  return url.href;
+}
+
+/** An `https://` address, or `http://` to this computer, as written; nothing for anything else. */
+function searchAddress(written: string): URL | undefined {
+  let url: URL;
+  try {
+    url = new URL(written.trim());
+  } catch {
+    return undefined;
+  }
+  const local = url.protocol === 'http:' && SEARCH_LOCAL_HOSTS.has(url.hostname);
+  return url.protocol === 'https:' || local ? url : undefined;
+}
+
+/** How messages name each service. */
+export const SEARCH_SERVICE_LABELS: Record<SearchService['name'], string> = { algolia: 'Algolia', meilisearch: 'Meilisearch', typesense: 'Typesense' };
+
+/** Each service's settings, besides `name`, in the order pages carry them, with what each is. */
+const SERVICE_KEYS: Record<SearchService['name'], [string, string][]> = {
+  algolia: [
+    ['app', 'the application ID from Algolia\'s dashboard, such as "LATIN1"'],
+    ['index', 'the name of the index, such as "docs"'],
+    ['searchKey', 'the search-only API key'],
+  ],
+  meilisearch: [
+    ['host', 'the address of the Meilisearch server, such as "https://search.example.com"'],
+    ['index', 'the uid of the index, such as "docs"'],
+    ['searchKey', 'a key that can only search the index'],
+  ],
+  typesense: [
+    ['host', 'the address of the Typesense server, such as "https://search.example.com"'],
+    ['collection', 'the name of the alias the upload points at each new collection, such as "docs"'],
+    ['searchKey', 'a key that can only search the collection'],
+  ],
+};
+
+const SERVICE_EXAMPLE = '{"name": "meilisearch", "host": "https://search.example.com", "index": "docs", "searchKey": "…"}';
+
+/**
+ * Index and alias names: letters, digits, `-` and `_`, as all three services take them, and `.`
+ * for Algolia and Typesense. They are short enough to leave room for the upload's temporary names.
+ */
+const INDEX_NAME = { dotted: /^[A-Za-z\d_.-]{1,100}$/, plain: /^[A-Za-z\d_-]{1,100}$/ };
+
+/** Reads `search.service`: which service, where its index is, and the key that can only search it. */
+function readSearchService(value: unknown): SearchService {
+  if (!isObject(value)) throw new Error(`${CONFIG_FILE}: "search.service" must be an object, such as ${SERVICE_EXAMPLE}.`);
+  const name = value.name;
+  if (typeof name !== 'string' || !(SEARCH_SERVICES as readonly string[]).includes(name)) {
+    const given = name === undefined ? 'it has none' : `not ${JSON.stringify(name)}`;
+    throw new Error(`${CONFIG_FILE}: "search.service.name" must be "algolia", "meilisearch" or "typesense"; ${given}.`);
+  }
+  const service = name as SearchService['name'];
+  const label = SEARCH_SERVICE_LABELS[service];
+  const keys = SERVICE_KEYS[service];
+  const allowed = ['name', ...keys.map(([key]) => key)];
+  for (const key of Object.keys(value)) {
+    if (allowed.includes(key)) continue;
+    // A key that can write would be in every page, so it gets a message of its own.
+    if (/key|secret|token|password/i.test(key)) {
+      throw new Error(
+        `${CONFIG_FILE}: "search.service" has "${key}". The key that can write never goes in ${CONFIG_FILE}, since every page carries "search.service": ` +
+          'plainnib search upload reads it from an environment variable named with --key-env. The settings hold only "searchKey", a key that can only search.',
+      );
+    }
+    throw new Error(`${CONFIG_FILE}: "search.service" for ${label} has "${key}", which isn't one of its settings: ${allowed.map((k) => `"${k}"`).join(', ')}.`);
+  }
+  const read: Record<string, string> = { name: service };
+  for (const [key, what] of keys) {
+    const written = value[key];
+    if (typeof written !== 'string' || written.trim() === '') {
+      throw new Error(`${CONFIG_FILE}: "search.service" for ${label} needs "${key}": ${what}.`);
+    }
+    read[key] = written.trim();
+  }
+  const at = (key: string) => `${CONFIG_FILE}: "search.service.${key}"`;
+  if (service === 'algolia' && !/^[A-Za-z\d]{1,40}$/.test(read.app ?? '')) {
+    throw new Error(`${at('app')} must be Algolia's application ID, letters and digits such as "LATIN1", not ${JSON.stringify(read.app)}.`);
+  }
+  if (read.host !== undefined) read.host = readServiceHost(read.host, label);
+  const indexKey = service === 'typesense' ? 'collection' : 'index';
+  const pattern = service === 'meilisearch' ? INDEX_NAME.plain : INDEX_NAME.dotted;
+  if (!pattern.test(read[indexKey] ?? '')) {
+    const chars = service === 'meilisearch' ? 'letters, digits, "-" and "_"' : 'letters, digits, "-", "_" and "."';
+    throw new Error(`${at(indexKey)} must be made of ${chars}, at most 100 of them, such as "docs", not ${JSON.stringify(read[indexKey])}.`);
+  }
+  if (!/^[\x21-\x7e]{1,500}$/.test(read.searchKey ?? '')) {
+    throw new Error(`${at('searchKey')} has a space, a line break or another character a key can't hold. Copy the search-only key again.`);
+  }
+  return read as unknown as SearchService;
+}
+
+/**
+ * A service's `host`: an `https://` address, or `http://` to this computer for testing, without a
+ * user name, a password, `?` or `#`. Written without the `/` at its end, so paths join it as `${host}/indexes`.
+ */
+function readServiceHost(written: string, label: string): string {
+  const url = searchAddress(written);
+  if (!url) {
+    throw new Error(
+      `${CONFIG_FILE}: "search.service.host" must be the full https:// address of the ${label} server, such as "https://search.example.com", ` +
+        `or http://localhost for testing, not ${JSON.stringify(written)}.`,
+    );
+  }
+  if (url.username || url.password) {
+    throw new Error(`${CONFIG_FILE}: "search.service.host" has a user name or password in it, which would be in every page. Give the address alone; pages send the search key.`);
+  }
+  if (/[?#]/.test(written)) throw new Error(`${CONFIG_FILE}: "search.service.host" must be the server's address alone, without "?" or "#".`);
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
 
 const SOCIAL_IMAGES_EXAMPLE = 'true, or {"font": "fonts/NotoSansJP.ttf"}';
@@ -470,6 +1066,40 @@ function readSocialImages(value: unknown): SocialImagesSetting | undefined {
     );
   }
   return { fonts: (fonts as string[]).map((path) => path.trim()) };
+}
+
+const WEBMCP_EXAMPLE = 'true, or {"trialTokens": ["…"]} with the tokens from Chrome\'s and Edge\'s origin trial pages';
+/** An origin trial token as Chrome and Edge give it: base64, in either alphabet. */
+const TRIAL_TOKEN = /^[A-Za-z\d+/_-]+={0,2}$/;
+
+/**
+ * Reads `webmcp`: `true` or `false`, or `{"trialTokens": […]}`. Each token is written into every
+ * page's head, so it must be one token as the trial page gives it, not the whole `<meta>` tag.
+ */
+function readWebMcp(value: unknown): WebMcpSetting | undefined {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) return { trialTokens: [] };
+  if (!isObject(value)) throw new Error(`${CONFIG_FILE}: "webmcp" must be ${WEBMCP_EXAMPLE}.`);
+  for (const key of Object.keys(value)) {
+    if (key !== 'trialTokens') throw new Error(`${CONFIG_FILE}: "webmcp" has "${key}", which isn't one of its settings: "trialTokens".`);
+  }
+  const tokens = value.trialTokens ?? [];
+  if (!Array.isArray(tokens) || !tokens.every((token) => typeof token === 'string' && token.trim() !== '')) {
+    throw new Error(`${CONFIG_FILE}: "webmcp.trialTokens" must be a list of origin trial tokens, each as Chrome's or Edge's trial page gives it, such as ["A1b2…"].`);
+  }
+  const trialTokens: string[] = [];
+  for (const raw of tokens as string[]) {
+    const token = raw.trim();
+    if (!TRIAL_TOKEN.test(token)) {
+      const shown = token.length > 40 ? `${token.slice(0, 40)}…` : token;
+      throw new Error(
+        `${CONFIG_FILE}: "webmcp.trialTokens" has ${JSON.stringify(shown)}, which isn't an origin trial token. ` +
+          'Write only the token the trial page gives, a long run of letters, digits, "+", "/" and "=", not the whole <meta> tag.',
+      );
+    }
+    if (!trialTokens.includes(token)) trialTokens.push(token);
+  }
+  return { trialTokens };
 }
 
 const I18N_KEYS = ['defaultLanguage', 'languages', 'parser', 'names', 'text'];
@@ -544,6 +1174,165 @@ function readI18n(value: unknown): I18nSetting | undefined {
     }
   }
   return setting;
+}
+
+const VERSION_KEYS = ['name', 'label', 'url', 'default', 'banner', 'noIndex'];
+
+/**
+ * Reads a version's `label`: the name the menu and the notices show, or with translations, an
+ * object of one for each language, by its code, such as {"en": "Next", "vi": "Bản tiếp theo"}.
+ * A language without one shows the default language's, or else the version's name.
+ */
+function readVersionLabel(value: unknown, at: string, i18n: I18nSetting | undefined): string | Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === 'string' && value.trim() !== '') return value.trim();
+  if (i18n && isObject(value)) {
+    const labels: Record<string, string> = {};
+    for (const [code, label] of Object.entries(value)) {
+      if (!i18n.languages.includes(code)) {
+        throw new Error(`${CONFIG_FILE}: ${at} has "${code}", which isn't one of the codes in "i18n.languages": ${i18n.languages.map((each) => `"${each}"`).join(', ')}.`);
+      }
+      if (typeof label !== 'string' || label.trim() === '') throw new Error(`${CONFIG_FILE}: ${at}."${code}" must be the name the version menu shows in that language, such as "Next".`);
+      labels[code] = label.trim();
+    }
+    return labels;
+  }
+  const each = i18n ? `, or an object with one for each language, such as {"${i18n.languages[0]}": "Next"}` : '';
+  throw new Error(`${CONFIG_FILE}: ${at} must be the name the version menu shows, such as "Next"${each}.`);
+}
+const VERSIONS_EXAMPLE = '[{"name": "2.0"}, {"name": "1.x"}]';
+
+/**
+ * Why a name can't be a version's, or `undefined` when it can. Names start their pages' addresses,
+ * so they follow the `slug` rules, and can't be `_plainnib`, the name of a file the build writes at
+ * the top of the site, or a language's code. Names are compared without capitals, as a Mac or
+ * Windows disk compares them. `plainnib version` checks the name it is given with this too.
+ */
+export function versionNameProblem(name: string, i18n: I18nSetting | undefined): string | undefined {
+  const problem = addressPartProblem(name);
+  if (problem) return `${problem}. A version's name starts its pages' addresses, so use letters, digits, "-", "_" and ".", such as "1.x"`;
+  if (name.toLowerCase() === '_plainnib') return `can't be "${name}": its pages' addresses would start with /${name}/, where plainnib keeps its own files. Choose another name`;
+  const file = Object.values(TOP_FILES).find((each) => each.toLowerCase() === name.toLowerCase());
+  if (file !== undefined) return `can't be "${name}": its pages would be in a folder /${name}/, where the build writes the file /${file}. Choose another name`;
+  const code = i18n?.languages.find((each) => each.toLowerCase() === name.toLowerCase());
+  if (code !== undefined) {
+    return `is "${name}", the code of a language in "i18n.languages", so its pages' addresses, /${name}/…, would be those of the "${code}" pages. Choose another name`;
+  }
+  return undefined;
+}
+
+/**
+ * Reads `versions`: the docs' versions, newest first. The first is the current docs, the content
+ * folder's own pages; each other one is a copy in `versions/<name>/`, which must be there, or is
+ * hosted elsewhere, at its `url`. Names become part of page addresses, so they are checked as a
+ * `slug` is, and against the language codes and each other.
+ */
+function readVersions(value: unknown, folder: string, i18n: I18nSetting | undefined): VersionSetting[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(`${CONFIG_FILE}: "versions" must be a list of the docs' versions, newest first, the current docs first, such as ${VERSIONS_EXAMPLE}.`);
+  }
+  const read = value.map((item, i): VersionSetting & { marked: boolean } => {
+    const at = `"versions[${i}]"`;
+    if (!isObject(item)) throw new Error(`${CONFIG_FILE}: ${at} must be an object, such as {"name": "1.x"}.`);
+    for (const key of Object.keys(item)) {
+      if (!VERSION_KEYS.includes(key)) {
+        throw new Error(`${CONFIG_FILE}: ${at} has "${key}", which isn't one of its settings: ${VERSION_KEYS.map((k) => `"${k}"`).join(', ')}.`);
+      }
+    }
+    const name = item.name;
+    if (typeof name !== 'string' || name.trim() === '') throw new Error(`${CONFIG_FILE}: ${at} needs "name", the version's name, such as "1.x".`);
+    const problem = versionNameProblem(name, i18n);
+    if (problem) throw new Error(`${CONFIG_FILE}: ${at}."name" ${problem}.`);
+    const labels = readVersionLabel(item.label, `${at}."label"`, i18n);
+    for (const key of ['default', 'noIndex'] as const) {
+      if (item[key] !== undefined && typeof item[key] !== 'boolean') throw new Error(`${CONFIG_FILE}: ${at}."${key}" must be true or false.`);
+    }
+    const banner = item.banner;
+    if (banner !== undefined && banner !== 'none' && banner !== 'unreleased' && banner !== 'unmaintained') {
+      throw new Error(
+        `${CONFIG_FILE}: ${at}."banner" must be "unreleased", "unmaintained" or "none", for no notice, not ${JSON.stringify(banner)}. ` +
+          'Leave it out to have the notice follow the version\'s place: before the default version it is "unreleased", after it "unmaintained".',
+      );
+    }
+    const setting: VersionSetting & { marked: boolean } = {
+      name,
+      label: (typeof labels === 'string' ? labels : labels?.[i18n?.defaultLanguage ?? '']) ?? name,
+      ...(typeof labels === 'object' ? { labels } : {}),
+      default: false,
+      noIndex: item.noIndex === true,
+      marked: item.default === true,
+      ...(banner === undefined ? {} : { banner }),
+    };
+    if (item.url !== undefined) {
+      const url = typeof item.url === 'string' ? URL.canParse(item.url.trim()) && new URL(item.url.trim()) : undefined;
+      if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) {
+        throw new Error(`${CONFIG_FILE}: ${at}."url" must be the full address of the site where the version is, such as "https://v1.example.com/", not ${JSON.stringify(item.url)}.`);
+      }
+      if (i === 0) {
+        throw new Error(`${CONFIG_FILE}: ${at} is the current docs, the pages in the content folder, so it can't have "url". List the current docs first, then the other versions.`);
+      }
+      // Only a version built here has pages, for a notice, a tag for search engines or the addresses without a prefix.
+      const own = ['default', 'banner', 'noIndex'].find((key) => item[key] !== undefined && item[key] !== false);
+      if (own) {
+        throw new Error(`${CONFIG_FILE}: ${at} is hosted elsewhere, at its "url", so "${own}" means nothing for it: only the versions built here have pages. Leave "${own}" out.`);
+      }
+      setting.url = url.href;
+    }
+    return setting;
+  });
+
+  const seen = new Map<string, string>();
+  for (const { name } of read) {
+    // Compared as a Mac or Windows disk compares folder names, since names start addresses.
+    const key = name.normalize('NFC').toLowerCase();
+    const earlier = seen.get(key);
+    if (earlier !== undefined) {
+      const twice = earlier === name ? `"${name}" twice` : `"${earlier}" and "${name}", which differ only in capitals or in how accented letters are written, so their pages' addresses would be one`;
+      throw new Error(`${CONFIG_FILE}: "versions" has ${twice}. Name each version once.`);
+    }
+    seen.set(key, name);
+  }
+  const marked = read.filter((version) => version.marked);
+  if (marked.length > 1) {
+    throw new Error(`${CONFIG_FILE}: "versions" marks ${marked.map((version) => `"${version.name}"`).join(' and ')} as "default". Mark only one of them, the version whose pages' addresses have no prefix.`);
+  }
+  const chosen = marked[0] ?? read[0];
+  if (chosen?.banner === 'unreleased' || chosen?.banner === 'unmaintained') {
+    throw new Error(
+      `${CONFIG_FILE}: the version "${chosen.name}" is the default, so its pages have no notice to point readers to another version, and "banner": "${chosen.banner}" means nothing for it. ` +
+        'Leave "banner" out, or set it on the version it describes.',
+    );
+  }
+  // Each version after the first is a copy of the docs in its folder, unless it is hosted elsewhere.
+  for (const [i, version] of read.entries()) {
+    if (i === 0 || version.url !== undefined) continue;
+    const path = `${VERSIONS_FOLDER}/${version.name}`;
+    let link: string | undefined;
+    let isFolder = false;
+    try {
+      // As everywhere in the content folder, a link isn't followed, so no folder outside it can reach the site through one.
+      if (lstatSync(join(folder, VERSIONS_FOLDER)).isSymbolicLink()) {
+        link = VERSIONS_FOLDER;
+      } else {
+        const stat = lstatSync(join(folder, VERSIONS_FOLDER, version.name));
+        if (stat.isSymbolicLink()) link = path;
+        isFolder = stat.isDirectory();
+      }
+    } catch {
+      // Said below.
+    }
+    if (link) {
+      throw new Error(`${CONFIG_FILE}: the version "${version.name}" is read from ${path}/, but ${link} is a link, which plainnib doesn't follow. Put the folder itself there, not a link to it.`);
+    }
+    if (!isFolder) {
+      throw new Error(
+        `${CONFIG_FILE}: "versions[${i}]" is the version "${version.name}", whose pages are read from the folder ${path}/ in the content folder, but there is no such folder. ` +
+          'Copy the docs of that version there, or give its "url" if it is hosted elsewhere.',
+      );
+    }
+  }
+  return read.map(({ marked: _, ...version }) => ({ ...version, default: version.name === chosen?.name }));
 }
 
 const FEEDBACK_EXAMPLE ='{"url": "https://example.com/docs-feedback"} or {"github": true}';
@@ -637,7 +1426,7 @@ export function siteUrls(config: SiteConfig): SiteUrls {
     pageHref,
     absolute: (sitePath) => origin + href(sitePath),
     absolutePage: (pagePath) => origin + pageHref(pagePath),
-    markdownPath: (pagePath) => (pagePath === '' ? 'index.md' : `${pagePath}.md`),
+    markdownPath: (pagePath) => (pagePath === '' ? TOP_FILES.homeMarkdown : `${pagePath}.md`),
     link: (value) => {
       if (!value.startsWith('/') || value.startsWith('//')) return value;
       const split = /^([^?#]*)(.*)$/.exec(value.replace(/^\/+/, ''));

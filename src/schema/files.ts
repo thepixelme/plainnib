@@ -1,6 +1,7 @@
 import { closeSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { MAX_DATA_FILE_BYTES } from '../limits.ts';
 
 /*
  * The JSON and YAML files that pages show, such as JSON Schemas, and the files pages include, read
@@ -166,6 +167,9 @@ export class DataFiles {
 
   #load(file: string): DataFile {
     const real = this.#real(file);
+    if (statSync(real).size > MAX_DATA_FILE_BYTES) {
+      throw new Error(`points to ${file}, which is larger than ${megabytes(MAX_DATA_FILE_BYTES)}, the most a data file read here can be`);
+    }
     const text = readFileSync(real, 'utf8').replace(/^﻿/, '');
     const json = /\.json$/i.test(file);
     try {

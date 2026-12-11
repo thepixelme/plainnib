@@ -36,6 +36,11 @@
     "assets/math.css",
     "assets/mermaid.js",
     "assets/mermaid.css",
+    "assets/frames/*.css",
+    "assets/webmcp.js",
+    "assets/search/*.js",
+    "assets/graph.js",
+    "assets/graph.css",
     "starter",
     "README.md",
     "LICENSE"

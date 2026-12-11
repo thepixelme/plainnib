@@ -1,0 +1,9 @@
+{
+  "title": "Graph",
+  "url": "https://example.com/",
+  "i18n": {
+    "defaultLanguage": "en",
+    "languages": ["en", "vi"],
+    "text": "i18n/text.json"
+  }
+}

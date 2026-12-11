@@ -1,0 +1,32 @@
+{
+  "title": "Frames Site",
+  "description": "The test site for the layouts.",
+  "url": "https://example.com/",
+  "links": [
+    {
+      "text": "Blog",
+      "href": "https://example.com/blog"
+    }
+  ],
+  "github": "https://github.com/example/frames",
+  "banner": {
+    "text": "Version 2 is out.",
+    "href": "/changelog/",
+    "id": "v2"
+  },
+  "i18n": {
+    "defaultLanguage": "en",
+    "languages": [
+      "en",
+      "vi"
+    ],
+    "text": "text.json"
+  },
+  "openapi": [
+    {
+      "file": "api/pets.yaml",
+      "folder": "reference/api",
+      "per": "operation"
+    }
+  ]
+}

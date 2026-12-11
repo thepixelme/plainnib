@@ -1,6 +1,6 @@
 ---
 title: Components
-description: Callouts, cards, steps, tabs, accordions, file trees, an inline table of contents, type tables and JSON Schemas, in .mdx pages.
+description: Callouts, cards, steps, tabs, accordions, file trees, an inline table of contents, type tables, JSON Schemas, a graph of the pages and components of your own, in .mdx pages.
 ---
 
 A page whose file ends in `.mdx` can use the components on this page as well as everything Markdown does. `.md` pages stay plain Markdown, so a `<` or `{` in them is just text.
@@ -315,6 +315,107 @@ Two more components show reference docs made from files:
 - `APIOperation` shows one operation of an OpenAPI file. See [API reference pages](api-reference.md#one-operation-in-any-page).
 - `McpTools` shows the tools an MCP server lists. See [MCP tool pages](mcp-tools.mdx).
 
+## A graph of the pages
+
+`GraphView` draws the site's pages as dots, with a line between two pages when one links to the other. A page with more links has a bigger dot, and the page showing the graph has a ring around its dot.
+
+```mdx
+<GraphView />
+
+<GraphView section="guides" height={480} />
+```
+
+- `section` draws one section's pages. It is the name of a folder at the top of the content folder, such as `guides`. Without it, the graph has every page.
+- `height` is the drawing's height in pixels, from 160 to 1600. It is 400 if left out, and less on a narrow screen.
+
+Each dot links to its page. Point at a dot, or reach it with the Tab key, to see the page's title and description and light up the pages it is joined to. Drag to move the drawing, zoom with the wheel or two fingers, and double-click away from the dots to see it whole again.
+
+A graph shows the pages in the page's language. The links the [link check](checking-links.md) follows in a page make its lines: Markdown links, cards, `<a href>`, links in included files and in your own components, and home page buttons. Links to other sites, to missing pages and to the page itself make none.
+
+The drawing is laid out when the site is built, so it comes out the same each time, shows without JavaScript and prints. Under it, a closed list, "Pages and their links", names each page and the pages it links to. Screen readers can use the list, and it is what the Markdown copy has in place of the drawing. Search leaves the graph and the list out.
+
+A graph draws up to 2,000 pages. With more, the build warns and the page shows a note in its place, so draw one section with `section`. Past 300 pages, only the 300 with the most links have their titles written under their dots; the rest show theirs when you point at them.
+
+This site's pages:
+
+<GraphView />
+
+## Your own components
+
+A site can have components of its own. Each `.mdx` file in `_components/`, at the top of the content folder, is a component named after its file: `_components/Badge.mdx` is `<Badge>`. A name starts with a capital letter, then has letters and digits.
+
+- A file whose name starts with a small letter, such as `_components/note.mdx`, isn't a component. It is left as it is, with no warning, so a page can still [include](including-files.md) it.
+- A file can't take the name of one of the components on this page, such as `_components/Steps.mdx`, so that a name means the same in every site: the build stops, naming the file. Rename it, such as `MySteps.mdx`, or if it is a file for `<include>`, move it out of `_components/`.
+- A link (symlink), to the folder or to a file in it, isn't followed, as anywhere in the content folder: the build warns, and doesn't read the components behind it.
+
+```mdx title="_components/Note.mdx"
+---
+attributes:
+  title: text
+  more: text
+required: [title]
+styles: [./note.css]
+---
+
+## {props.title}
+
+{props.children}
+
+<show when={props.more}>
+<a href={props.more}>Read more</a>
+</show>
+```
+
+Any `.mdx` page then uses it, with no `import`:
+
+```mdx
+<Note title="Before you start" more="./install.md">
+You need **Node 24** or later.
+</Note>
+```
+
+A component is read like a page, and never run. Its content takes the tag's place, as an [included file](including-files.md)'s does: its headings join the table of contents and search, and the Markdown copy, `llms.txt` and the MCP server get what it expands to.
+
+### Its frontmatter
+
+| Key | What it sets |
+|---|---|
+| `attributes` | each attribute with its kind: `text`, `number`, `boolean`, `list` or `object` |
+| `required` | the attributes a page must give |
+| `empty: true` | it holds nothing, and is written `<Name … />` |
+| `inline: true` | it may sit inside a sentence, like `<kbd>`; its body is then one paragraph of words |
+| `styles` | CSS files, written relative to the component, such as `[./note.css]` |
+| `scripts` | JavaScript files (`.js` or `.mjs`), written the same way |
+
+A page's attributes are checked as the built-in components' are: one the component doesn't list is a warning, and a value of the wrong kind, or a missing required one, stops the build, naming the page and line. Its styles and scripts load only on the pages that use it, before the site's own [`styles` and `scripts`](../reference/settings.md), so those can change them.
+
+### Inside a component
+
+- `{props.name}` writes a value in text and headings, or gives it whole to an attribute, as in `title={props.title}`. Inside backticks, only `${props.name}` parts are read, as in ``className={`badge badge-${props.tone}`}``. An attribute the page leaves out is left out too.
+- `{props.children}`, on a line of its own, places what the tag holds. In a component with `inline: true`, it can sit inside the words.
+- `<show when={props.tone === 'warn'}>` works as in pages. A value the page leaves out, and `false`, count as false.
+- It can use the built-in components and the site's other components, up to 10 deep. A component that uses itself, directly or through others, stops the build.
+- A page holds at most 5 MB from components and included files, as for [includes](including-files.md), counting a component's file, and each value it places, every time it is used. A value written several times inside backticks and passed on to another component grows with each one, so a few lines can reach that.
+- Values are escaped where they are placed, so `<` and `&` stay text. An address a page gives is read from the page; one written in the component is read from the component's file. A `javascript:` address is left out, as in pages.
+- A file a built-in component shows is read the same way: `src` on `<Schema>` and `<McpTools>`, and `path` on `<AutoTypeTable>`, from the file that writes it. `file` on `<APIOperation>` is read from the top of the content folder, wherever it is written.
+- A page variant's values reach a component only through its attributes, as in `<Badge label={props.framework} />`.
+
+A mistake inside a component names its file and line, then where the page uses it: `_components/Note.mdx:12:1 (in <Note> at guides/install.mdx:8:1)`.
+
+### Its Markdown form
+
+A `.md` file beside a component, such as `_components/Badge.md`, takes its place in the Markdown copy, and so in `llms.txt`, `llms-full.txt` and the MCP server. It reads `{props.name}` and `{props.children}` the same way:
+
+```md title="_components/Kbd.md"
+`{props.children}`
+```
+
+### Translations
+
+With [translations](translations.md), a page uses the component file in its language when there is one, and the default language's when there isn't: `_components/Note.vi.mdx` beside `Note.mdx`, or `vi/_components/Note.mdx` with a folder per language. A translation takes the same attributes as the original.
+
+`dev` rebuilds when a file in `_components/` changes. Components work only in `.mdx` pages; in `.md` pages a tag is HTML, as before.
+
 ## In the Markdown copy
 
 AI tools, search and the MCP server read each page as Markdown, so every component has a plain form:
@@ -333,4 +434,6 @@ AI tools, search and the MCP server read each page as Markdown, so every compone
 | Schema | its title or type in bold, then a nested list of its fields |
 | APIOperation | headings, tables and lists, with the curl sample |
 | McpTools | a heading for each tool, its description and hints, and its input and output as nested lists |
+| GraphView | a list of the pages, each with a nested list of the pages it links to |
 | show | its content, on the pages that show it; nothing on the others |
+| your own | what it expands to, or its Markdown form when it has one |

@@ -339,11 +339,33 @@ test('a missing, unknown or misspelt string is warned about once per language', 
 
 test("a feature's own strings are asked of each language only when the feature is on", async () => {
   // Every feature's strings are in the one list, and every key in it is a string plainnib shows.
-  assert.deepEqual(FEATURE_TEXT, { mermaid: ['diagram.failed'], ts2js: ['code.typescript', 'code.javascript'], twoslash: ['code.type', 'code.error'] });
-  assert.deepEqual(wantedKeys({ mermaid: true, ts2js: true, twoslash: true }), Object.keys(ENGLISH));
+  assert.deepEqual(FEATURE_TEXT, {
+    mermaid: ['diagram.failed'],
+    ts2js: ['code.typescript', 'code.javascript'],
+    twoslash: ['code.type', 'code.error'],
+    graph: ['graph.label', 'graph.list', 'graph.tooLarge', 'graph.skip'],
+    headerTabs: ['sections.label'],
+    versions: ['version.menu', 'version.unreleased', 'version.unmaintained'],
+  });
+  assert.deepEqual(wantedKeys({ mermaid: true, ts2js: true, twoslash: true, graph: true, headerTabs: true, versions: true }), Object.keys(ENGLISH));
   assert.deepEqual(
     wantedKeys({ mermaid: false, ts2js: true }),
-    Object.keys(ENGLISH).filter((key) => !['diagram.failed', 'code.type', 'code.error'].includes(key)),
+    Object.keys(ENGLISH).filter(
+      (key) =>
+        ![
+          'diagram.failed',
+          'code.type',
+          'code.error',
+          'graph.label',
+          'graph.list',
+          'graph.tooLarge',
+          'graph.skip',
+          'sections.label',
+          'version.menu',
+          'version.unreleased',
+          'version.unmaintained',
+        ].includes(key),
+    ),
   );
   // A site translated before diagrams came, that doesn't use them, still builds with --strict.
   const { 'diagram.failed': note, ...vi } = fixtureText.vi as Record<string, string>;
@@ -357,6 +379,34 @@ test("a feature's own strings are asked of each language only when the feature i
   assert.deepEqual(warnings, ['plainnib.json: "i18n.text"."vi" has no string for "diagram.failed", so it is shown in English.']);
   assert.equal(textIn('vi')['diagram.failed'], ENGLISH['diagram.failed']);
   assert.equal(textIn('vi')['toc.title'], fixtureText.vi?.['toc.title']);
+});
+
+test('the name of the row of tabs in the header is asked of each language only when the header has the tabs', async () => {
+  const vi = fixtureText.vi as Record<string, string>;
+  assert.equal(vi['sections.label'], undefined);
+  const i18n = { defaultLanguage: 'en', languages: ['en', 'vi'], text: { vi } };
+  // Two sections that are tabs.
+  const files = {
+    'index.md': '# Home\n',
+    'index.vi.md': '# Trang chủ\n',
+    'guides/_meta.json': json({ root: true }),
+    'guides/a.md': '# A\n',
+    'reference/_meta.json': json({ root: true }),
+    'reference/b.md': '# B\n',
+  };
+  const header = { name: 'notebook', tabs: 'header' };
+  // With the tabs in the sidebar, as they are unless the header has them, it isn't asked for.
+  assert.deepEqual((await buildSite(await writeSite(files, { i18n }), { renderer })).warnings, []);
+  assert.deepEqual((await buildSite(await writeSite(files, { i18n, frame: 'notebook' }), { renderer })).warnings, []);
+  // With them in the header, it is.
+  const site = await buildSite(await writeSite(files, { i18n, frame: header }), { renderer });
+  assert.deepEqual(site.warnings, ['plainnib.json: "i18n.text"."vi" has no string for "sections.label", so it is shown in English.']);
+  assert.match(text(site, 'vi/index.html'), /<nav class="header-tabs" aria-label="Sections">/);
+  // Given, screen readers hear it in the page's language.
+  const translated = await buildSite(await writeSite(files, { i18n: { ...i18n, text: { vi: { ...vi, 'sections.label': 'Các mục' } } }, frame: header }), { renderer });
+  assert.deepEqual(translated.warnings, []);
+  assert.match(text(translated, 'vi/index.html'), /<nav class="header-tabs" aria-label="Các mục">/);
+  assert.match(text(translated, 'index.html'), /<nav class="header-tabs" aria-label="Sections">/);
 });
 
 test('without "text", each other language is warned about once, and its pages are in English', async () => {
