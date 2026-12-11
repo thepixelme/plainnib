@@ -74,21 +74,26 @@ function languageHelp(languages: LanguageInfo[] | undefined): string {
 }
 
 /**
+ * What the tools say about a site's docs, from its page list: its sections, and its languages, or
+ * none for docs in one language. The build gives the same to WebMCP's tools (see ./webmcp.ts).
+ */
+export function serverOptionsOf(site: PagesFile): DocsMcpServerOptions {
+  return { sections: sectionsOf(site), languages: isTranslated(site) ? languagesOf(site) : [] };
+}
+
+/**
  * Makes a new server for each request or connection, after loading the docs so the search
  * tool can name the sections. If the docs can't be loaded yet, the tools say why when called.
  */
 export function docsMcpServerFactory(source: DocsSource): () => Promise<McpServer> {
   return async () => {
-    let sections: DocsSection[] | undefined;
-    let languages: LanguageInfo[] | undefined;
+    let options: DocsMcpServerOptions = {};
     try {
-      const { site } = await source.load();
-      sections = sectionsOf(site);
-      languages = isTranslated(site) ? languagesOf(site) : [];
+      options = serverOptionsOf((await source.load()).site);
     } catch {
       // Each tool reports the problem itself.
     }
-    return createDocsMcpServer(source, { sections, ...(languages ? { languages } : {}) });
+    return createDocsMcpServer(source, options);
   };
 }
 

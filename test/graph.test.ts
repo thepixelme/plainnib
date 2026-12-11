@@ -1,7 +1,7 @@
 // A graph of the pages: `<GraphView />` draws a dot for each page and a line for each link between two.
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -50,11 +50,25 @@ const loads = (built: SiteBuild, path: string) =>
 /** A page's graph drawing. */
 const drawingOf = (built: SiteBuild, path: string) => /<svg class="graph-drawing"[^]*?<\/svg>/.exec(fileOf(built, path))?.[0] ?? '';
 /** The addresses of a drawing's dots, in order. */
-const dotsOf = (svg: string) => [...svg.matchAll(/<a class="graph-dot(?: graph-quiet)?" href="([^"]*)"/g)].map((match) => match[1]);
-/** A drawing's lines, each as the addresses of the two pages it joins, sorted. */
+const dotsOf = (svg: string) => [...svg.matchAll(/<a(?: class="graph-quiet")? href="([^"]*)" aria-label=/g)].map((match) => match[1]);
+/** A place in the drawing, as a dot's middle: `x y`, to tenths. */
+const placeAt = (x: number, y: number) => `${Math.round(x * 10) / 10} ${Math.round(y * 10) / 10}`;
+/**
+ * A drawing's lines, each as the addresses of the two pages it joins, sorted. Each line is a path:
+ * a move to the middle of one dot and a step to the middle of another.
+ */
 const linesOf = (svg: string) => {
-  const dots = dotsOf(svg);
-  return [...svg.matchAll(/<line [^>]*data-a="(\d+)" data-b="(\d+)"/g)].map((match) => [dots[Number(match[1])], dots[Number(match[2])]].sort().join(' – ')).sort();
+  const dots = new Map([...svg.matchAll(/<a(?: class="graph-quiet")? href="([^"]*)"[^]*?<circle cx="([-\d.]+)" cy="([-\d.]+)"/g)].map((match) => [placeAt(Number(match[2]), Number(match[3])), match[1]]));
+  const group = /<g class="graph-lines" aria-hidden="true">((?:<path d="[^"]*"\/>)*)<\/g>/.exec(svg);
+  assert.ok(group, 'the lines are paths, and nothing else');
+  const steps = [...(group[1] ?? '').matchAll(/<path d="M(-?[\d.]+) ?(-?[\d.]+)l(-?[\d.]+) ?(-?[\d.]+)"\/>/g)];
+  assert.equal(steps.map((step) => step[0]).join(''), group[1], 'each line is a move and a step');
+  return steps
+    .map((step) => {
+      const [x, y, dx, dy] = step.slice(1).map(Number) as [number, number, number, number];
+      return [dots.get(placeAt(x, y)), dots.get(placeAt(x + dx, y + dy))].sort().join(' – ');
+    })
+    .sort();
 };
 
 test('the fixture builds with no warnings, so --strict passes, and loads the graph files only on pages with a graph', () => {
@@ -115,19 +129,19 @@ test('links of every kind make lines: Markdown, a card, <a href>, an included fi
 
 test('every dot links to its page, says its title and description, and the page showing the graph is marked', () => {
   const svg = drawingOf(fixture, 'index.html');
-  const dots = [...svg.matchAll(/<a class="graph-dot[^]*?<\/a>/g)].map((match) => match[0]);
+  const dots = [...svg.matchAll(/<a(?: class="graph-quiet")? href[^]*?<\/a>/g)].map((match) => match[0]);
   assert.equal(dots.length, 7);
   assert.equal((svg.match(/<circle /g) ?? []).length, 7);
-  for (const dot of dots) assert.match(dot, /^<a class="graph-dot(?: graph-quiet)?" href="\/[^"]*" aria-label="[^"]+"/);
-  assert.match(svg, /<a class="graph-dot" href="\/guides\/install\/" aria-label="Install"><title>Install\nGet it onto your computer\.<\/title><circle [^>]+\/><text [^>]+>Install<\/text><\/a>/);
-  assert.match(svg, /<a class="graph-dot" href="\/" aria-label="Home" aria-current="page">/);
+  for (const dot of dots) assert.match(dot, /^<a(?: class="graph-quiet")? href="\/[^"]*" aria-label="[^"]+"/);
+  assert.match(svg, /<a href="\/guides\/install\/" aria-label="Install"><title>Install\nGet it onto your computer\.<\/title><circle [^>]+\/><text [^>]+>Install<\/text><\/a>/);
+  assert.match(svg, /<a href="\/" aria-label="Home" aria-current="page">/);
   assert.equal((svg.match(/aria-current/g) ?? []).length, 1);
   assert.match(svg, /^<svg class="graph-drawing" viewBox="[-\d]+ [-\d]+ \d+ \d+" width="100%" height="400" role="group" aria-label="[^"]+"/);
 });
 
 test('the list of pages and their links is in the page and its Markdown copy, closed, and not searched', () => {
   const html = fileOf(fixture, 'index.html');
-  assert.match(html, /<details class="graph-list"><summary>Pages and their links<\/summary><ul><li><a href="\/">Home<\/a><ul><li><a href="\/guides\/install\/">Install<\/a><\/li><\/ul><\/li><li><a href="\/about\/">About<\/a><\/li>/);
+  assert.match(html, /<details class="graph-list" id="plainnib-graph-1"><summary>Pages and their links<\/summary><ul><li><a href="\/">Home<\/a><ul><li><a href="\/guides\/install\/">Install<\/a><\/li><\/ul><\/li><li><a href="\/about\/">About<\/a><\/li>/);
   const markdown = fileOf(fixture, 'index.md');
   assert.ok(
     markdown.includes(
@@ -140,7 +154,7 @@ test('the list of pages and their links is in the page and its Markdown copy, cl
   // A copy's list links to its original's Markdown copy, as a copy has none of its own.
   assert.match(fileOf(fixture, 'vi.md'), /- \[Deploy\]\(https:\/\/example\.com\/guides\/deploy\.md\)/);
   for (const path of ['_plainnib/search.json', '_plainnib/search.vi.json']) {
-    assert.doesNotMatch(fileOf(fixture, path), /Pages and their links|Các trang và liên kết|plainnib-graph|graph-/, path);
+    assert.doesNotMatch(fileOf(fixture, path), /Pages and their links|Các trang và liên kết|Skip the graph|Bỏ qua biểu đồ|plainnib-graph|graph-/, path);
   }
   // The pages are listed in the sidebar's order, though pages with a graph are finished last.
   const pages = JSON.parse(fileOf(fixture, '_plainnib/pages.json')) as { pages: { path: string }[] };
@@ -148,6 +162,29 @@ test('the list of pages and their links is in the page and its Markdown copy, cl
     pages.pages.map((page) => page.path),
     ['', 'about', 'guides/deploy', 'guides/install', 'guides/setup', 'reference', 'reference/settings', 'vi', 'vi/guides/install'],
   );
+});
+
+test('a link before each drawing goes past it, to its list, in the page\'s language, and two graphs on a page have lists of their own', async () => {
+  assert.match(fileOf(fixture, 'index.html'), /<div class="graph" data-graph><a class="graph-skip" href="#plainnib-graph-1">Skip the graph<\/a><svg class="graph-drawing"[^]*<\/svg><details class="graph-list" id="plainnib-graph-1">/);
+  assert.match(fileOf(fixture, 'vi/index.html'), /<a class="graph-skip" href="#plainnib-graph-1">Bỏ qua biểu đồ<\/a><svg/);
+  const built = await build({
+    'index.mdx': '---\ntitle: Home\n---\n\n<GraphView />\n\nThe guides:\n\n<GraphView section="guides" />\n',
+    'guides/a.md': '---\ntitle: A\n---\n\nSee [b](b.md).\n',
+    'guides/b.md': '---\ntitle: B\n---\n\nB.\n',
+  });
+  const html = fileOf(built, 'index.html');
+  assert.deepEqual([...html.matchAll(/class="graph-skip" href="#([^"]+)"/g)].map((match) => match[1]), ['plainnib-graph-1', 'plainnib-graph-2']);
+  assert.deepEqual([...html.matchAll(/class="graph-list" id="([^"]+)"/g)].map((match) => match[1]), ['plainnib-graph-1', 'plainnib-graph-2']);
+  // The link is out of sight until it has the focus, and isn't printed.
+  const css = await readFile(new URL('../assets/graph.css', import.meta.url), 'utf8');
+  assert.match(css, /\.prose \.graph-skip:not\(:focus\) \{ position: absolute; width: 1px; height: 1px;/);
+  assert.match(css, /\.graph-info, \.graph-skip \{ display: none; \}/);
+});
+
+test('a dot whose label there isn\'t room for shows it while it has the focus, without the script', async () => {
+  const css = await readFile(new URL('../assets/graph.css', import.meta.url), 'utf8');
+  assert.match(css, /\n\.graph-quiet:not\(\.is-lit\):not\(:focus\) text \{ display: none; \}/);
+  assert.doesNotMatch(css, /\.graph-quiet:not\(\.is-lit\) text/);
 });
 
 test('two builds draw the same graph, byte for byte', async () => {
@@ -192,6 +229,21 @@ test('a graph of 1,000 pages is laid out and drawn in under a second', (t) => {
   // Past 300 pages, only the 300 most linked are labelled.
   assert.equal(graph.labelled.filter(Boolean).length, 300);
   assert.ok(graph.x.every(Number.isFinite) && graph.y.every(Number.isFinite));
+  // It is written small: a short path for each line, saying nothing of the pages it joins, dots
+  // with no class unless their label is hidden, and places in whole units, as a tenth of a unit is
+  // far less than a pixel here, even zoomed in.
+  assert.equal(linesOf(svg).length, graph.lines.length);
+  assert.doesNotMatch(svg, /<line|data-a|graph-dot[" ]/);
+  assert.match(svg, /<a href="\/s0\/p0\/" aria-label="Page 0" aria-current="page">/);
+  const numbers = [...svg.matchAll(/ (?:cx|cy|r|x|y)="([^"]+)"| d="([^"]+)"/g)].flatMap((match) => (match[1] ?? match[2] ?? '').match(/-?[\d.]+/g) ?? []);
+  assert.ok(numbers.length > 5000 && numbers.every((number) => /^-?\d+$/.test(number)), numbers.find((number) => !/^-?\d+$/.test(number)));
+  t.diagnostic(`the drawing is ${Math.round(svg.length / 1024)} KB`);
+});
+
+test('a small graph places its dots to tenths of a unit, as a whole unit could be seen', () => {
+  const svg = graphHtml(graphOf(madeUpSite(10)), {});
+  assert.match(svg, / cx="-?\d+\.\d"/);
+  assert.equal(linesOf(svg).length, graphOf(madeUpSite(10)).lines.length);
 });
 
 test('past 2,000 pages a graph is not drawn: the build warns, naming the page and line, and the page shows a note', async () => {

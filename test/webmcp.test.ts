@@ -95,15 +95,18 @@ class ModelContextStandIn {
     }));
   }
 
-  /** Calls a tool. The draft rejects with an OperationError when the tool fails; this one keeps the tool's message, for the tests. */
+  /**
+   * Calls a tool. When the tool fails, it rejects with an OperationError that says only that, as
+   * Chrome does, so the tool's own message is lost: a tool must answer with it instead.
+   */
   async executeTool(tool: { name: string }, input: object = {}, options: { signal?: AbortSignal } = {}): Promise<string> {
     const found = this.tools.get(tool.name);
     if (!found) throw new DOMException(`There is no tool ${tool.name}.`, 'NotFoundError');
     let answer: unknown;
     try {
       answer = await found.execute(input, { signal: options.signal ?? new AbortController().signal });
-    } catch (error) {
-      throw new DOMException((error as Error).message, 'OperationError');
+    } catch {
+      throw new DOMException('Tool execution failed.', 'OperationError');
     }
     const json = JSON.stringify(answer);
     if (json === undefined) throw new DOMException("The tool's answer can't be written as JSON.", 'OperationError');
@@ -165,6 +168,11 @@ const globals = globalThis as unknown as Record<string, unknown>;
 for (const name of ['HTMLElement', 'HTMLDialogElement', 'HTMLFormElement', 'HTMLDetailsElement']) globals[name] = class {};
 globals.addEventListener = () => {};
 globals.fetch = standInFetch;
+
+/** What the tools said in the browser's console when they failed, kept here rather than printed. */
+const warned: string[] = [];
+const consoleWarn = console.warn;
+console.warn = (...args: unknown[]) => warned.push(args.map(String).join(' '));
 
 /** Shows a page: sets `document` and `location` for it. */
 function show(page: StandInPage): void {
@@ -235,14 +243,14 @@ async function mcpAnswer(handler: DocsMcpHandler, name: string, args: object): P
   return { text: result.content[0]?.text ?? '', isError: result.isError === true };
 }
 
-/** What the WebMCP tool answers, through the stand-in. */
-async function webAnswer(context: ModelContextStandIn, name: string, args: object): Promise<Answer> {
-  try {
-    return { text: JSON.parse(await context.executeTool({ name }, args)) as string, isError: false };
-  } catch (error) {
-    assert.equal((error as DOMException).name, 'OperationError', `${name} fails as a tool fails`);
-    return { text: (error as Error).message, isError: true };
-  }
+/**
+ * What the WebMCP tool answers, through the stand-in: always text, even when it fails, since the
+ * browser would give the agent no message of the tool's own. A tool that rejects fails the test.
+ */
+async function webAnswer(context: ModelContextStandIn, name: string, args: object): Promise<string> {
+  const answer: unknown = JSON.parse(await context.executeTool({ name }, args));
+  assert.equal(typeof answer, 'string', `${name} answers with text`);
+  return answer as string;
 }
 
 /** A site the tests open, with its MCP server. */
@@ -253,12 +261,15 @@ interface TestSite {
   mcp: DocsMcpHandler;
 }
 
-/** Calls a tool both ways, checks that the answers are the same, and gives the answer. */
+/**
+ * Calls a tool both ways, checks that the WebMCP tool answers with the MCP server's text, the
+ * server's message when it fails included, and gives the server's answer.
+ */
 async function same(site: TestSite, name: string, args: object): Promise<Answer> {
   const expected = await mcpAnswer(site.mcp, name, args);
   const actual = await webAnswer(site.context, name, args);
-  assert.deepEqual(actual, expected, `${name} ${JSON.stringify(args)} answers as the MCP server does`);
-  return actual;
+  assert.equal(actual, expected.text, `${name} ${JSON.stringify(args)} answers as the MCP server does`);
+  return expected;
 }
 
 let scratch: string;
@@ -292,6 +303,7 @@ before(async () => {
 });
 
 after(async () => {
+  console.warn = consoleWarn;
   await field?.mcp.close();
   await sample?.mcp.close();
   await rm(scratch, { recursive: true, force: true });
@@ -413,6 +425,32 @@ test('inputs the schemas refuse fail with the MCP server\'s messages', async () 
   assert.match((await same(field, 'search_docs', { query: 'install', limit: 1, extra: true })).text, /^Results in English/);
 });
 
+test("a tool that fails answers with the MCP server's message, as text, and says it in the console", async () => {
+  const before = warned.length;
+  assert.deepEqual(await same(field, 'read_page', { url: 'nope/nope' }), { text: 'There is no page at "nope/nope".', isError: true });
+  assert.deepEqual(await same(field, 'search_docs', { query: 'x', limit: 0 }), {
+    text: 'Input validation error: Invalid arguments for tool search_docs: limit: Too small: expected number to be >=1',
+    isError: true,
+  });
+  assert.deepEqual(warned.slice(before), [
+    'plainnib: the WebMCP tool read_page failed: There is no page at "nope/nope".',
+    'plainnib: the WebMCP tool search_docs failed: Input validation error: Invalid arguments for tool search_docs: limit: Too small: expected number to be >=1',
+  ]);
+  // A file the tool can't read is said as the server says it: by the error's message.
+  const missing = join(field.folder, 'guides', 'setup.md');
+  const markdown = await readFile(missing);
+  await rm(missing);
+  try {
+    assert.equal(await webAnswer(field.context, 'read_page', { url: 'guides/setup' }), 'https://example.com/docs/guides/setup.md answered 404.');
+  } finally {
+    await writeFile(missing, markdown);
+  }
+  // A call the agent stops is left to fail.
+  const stop = new AbortController();
+  stop.abort();
+  await assert.rejects(field.context.executeTool({ name: 'read_page' }, { url: 'nope/nope' }, { signal: stop.signal }), { name: 'OperationError' });
+});
+
 test('in one language, search asks the search endpoint, and searches the index once the endpoint fails', async () => {
   const cases: Case[] = [
     ['list_pages', {}, /^Sample Docs: 5 pages\.\n\n## Docs\n- Welcome: https:\/\/example\.com\/docs\/\n {2}Start here\./],
@@ -458,9 +496,9 @@ test('open_page shows a page of the site in the tab, and refuses any other addre
   /** Calls open_page, and says where the tab went, if anywhere. */
   const openPage = async (args: object) => {
     const before = opened.length;
-    const answer = await webAnswer(field.context, 'open_page', args);
+    const text = await webAnswer(field.context, 'open_page', args);
     assert.ok(opened.length - before <= 1);
-    return { ...answer, went: opened.length > before ? opened.at(-1) : undefined };
+    return { text, went: opened.length > before ? opened.at(-1) : undefined };
   };
   for (const [url, message] of [
     ['https://evil.example/docs/guides/setup/', /^"https:\/\/evil\.example\/docs\/guides\/setup\/" is on another site\. open_page opens the pages of these docs only/],
@@ -475,7 +513,6 @@ test('open_page shows a page of the site in the tab, and refuses any other addre
     ['https://example.com/docs/guides/made-up/', /^There is no page at /],
   ] as const) {
     const answer = await openPage({ url });
-    assert.equal(answer.isError, true, url);
     assert.match(answer.text, message, url);
     assert.equal(answer.went, undefined, `${url} goes nowhere`);
   }
@@ -484,7 +521,6 @@ test('open_page shows a page of the site in the tab, and refuses any other addre
 
   assert.deepEqual(await openPage({ url: 'guides/setup' }), {
     text: 'Opened Setup in this tab: https://example.com/docs/guides/setup/',
-    isError: false,
     went: 'https://example.com/docs/guides/setup/',
   });
   assert.equal((await openPage({ url: 'https://example.com/docs/reference/commands/#kit-install' })).went, 'https://example.com/docs/reference/commands/#kit-install');
@@ -494,21 +530,43 @@ test('open_page shows a page of the site in the tab, and refuses any other addre
   // The page already shown isn't loaded again.
   assert.deepEqual(await openPage({ url: 'https://example.com/docs/guides/install/' }), {
     text: 'Install is already open in this tab: https://example.com/docs/guides/install/',
-    isError: false,
     went: undefined,
   });
-  assert.equal((await openPage({ url: '' })).isError, true);
+  // Its input is checked as read_page's is.
+  assert.deepEqual(await openPage({ url: '' }), {
+    text: 'Input validation error: Invalid arguments for tool open_page: url: Too small: expected string to have >=1 characters',
+    went: undefined,
+  });
 
   // A preview at another address opens its own pages, from the addresses the page list gives.
   show(sample.page);
   const before = opened.length;
-  assert.equal((await webAnswer(sample.context, 'open_page', { url: 'https://example.com/docs/guides/setup/' })).isError, false);
-  assert.equal((await webAnswer(sample.context, 'open_page', { url: 'https://preview.example/docs/getting-started' })).isError, false);
+  assert.match(await webAnswer(sample.context, 'open_page', { url: 'https://example.com/docs/guides/setup/' }), /^Opened Setup in this tab/);
+  assert.match(await webAnswer(sample.context, 'open_page', { url: 'https://preview.example/docs/getting-started' }), /^Opened /);
   assert.deepEqual(opened.slice(before), ['https://preview.example/docs/guides/setup/', 'https://preview.example/docs/getting-started/']);
   show(field.page);
 });
 
 // ---- Loading --------------------------------------------------------------------------------------------
+
+test("a page reads only the tools' file to offer them, and the page list once a tool needs it", async () => {
+  const folder = join(scratch, 'lazy');
+  await cp(field.folder, folder, { recursive: true });
+  const prefix = 'https://lazy.example/docs/';
+  served.push({ prefix, folder });
+  const context = new ModelContextStandIn('https://lazy.example');
+  await open(folder, { href: `${prefix}guides/install/`, base: '/docs/', webmcp: true, modelContext: context });
+  const read = () => fetched.filter((url) => url.startsWith(prefix)).map((url) => url.slice(prefix.length));
+  assert.deepEqual(read(), ['_plainnib/webmcp.json']);
+  // An input the schema refuses is answered before anything is read.
+  assert.match(await webAnswer(context, 'read_page', {}), /^Input validation error: /);
+  assert.deepEqual(read(), ['_plainnib/webmcp.json']);
+  assert.match(await webAnswer(context, 'list_pages', {}), /^Field Guide: 7 pages/);
+  assert.match(await webAnswer(context, 'read_page', { url: 'guides/install' }), /^# Install\n/);
+  // The page list is read once, for every tool.
+  assert.deepEqual(read(), ['_plainnib/webmcp.json', '_plainnib/pages.json', 'guides/install.md']);
+  show(field.page);
+});
 
 test("a tool name the page already uses is reported in the console, and doesn't stop the other tools", async () => {
   const folder = join(scratch, 'taken');
@@ -584,6 +642,7 @@ test('nothing is fetched but the files of the site the page is on', () => {
 test('without the setting, pages are as before: no marker, no trial tokens and no webmcp.js', async () => {
   const off = await buildSite(SAMPLE);
   assert.equal(off.files.has('_plainnib/webmcp.js'), false);
+  assert.equal(off.files.has('_plainnib/webmcp.json'), false);
   const pages = [...off.files.keys()].filter((path) => path.endsWith('.html'));
   assert.ok(pages.length > 3);
   for (const path of pages) {
@@ -602,6 +661,12 @@ test('without the setting, pages are as before: no marker, no trial tokens and n
 
 test("with the setting, every page carries the marker and the trial tokens in its head, escaped", async () => {
   assert.equal(fieldBuild.files.get('_plainnib/webmcp.js')?.source, fileURLToPath(new URL('../assets/webmcp.js', import.meta.url)));
+  // The tools' definitions are the server's, written for the site, so the script holds none of its own.
+  const file = JSON.parse(String(fieldBuild.files.get('_plainnib/webmcp.json')?.data)) as { version: number; tools: { name: string }[] };
+  assert.equal(file.version, 1);
+  assert.deepEqual(file.tools.map((tool) => tool.name), ['list_pages', 'read_page', 'search_docs']);
+  const script = await readFile(new URL('../assets/webmcp.js', import.meta.url), 'utf8');
+  for (const words of ['Lists every page of the docs', 'Returns one page of the docs', 'Searches the docs and returns', 'Words to search for']) assert.ok(!script.includes(words), words);
   const pages = [...fieldBuild.files.keys()].filter((path) => path.endsWith('.html'));
   assert.ok(pages.includes('404.html') && pages.includes('vi/guides/install/index.html'));
   for (const path of pages) {

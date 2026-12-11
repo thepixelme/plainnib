@@ -1,4 +1,4 @@
-import { CONFIG_FILE, type I18nSetting, type SiteConfig } from '../config.ts';
+import { CONFIG_FILE, type FrameSetting, type I18nSetting, type SiteConfig } from '../config.ts';
 import type { DataFiles } from '../schema/files.ts';
 import { esc } from '../util.ts';
 
@@ -19,6 +19,7 @@ export const ENGLISH = {
   'sidebar.label': 'Pages',
   'sections.switch': 'Switch section: {section}',
   'sections.otherPages': 'All other pages',
+  'sections.label': 'Sections',
   'breadcrumbs.label': 'Breadcrumbs',
   'banner.close': 'Close this message',
   'theme.label': 'Colour theme',
@@ -93,6 +94,7 @@ export const ENGLISH = {
   'graph.label': 'A graph of the pages and the links between them',
   'graph.list': 'Pages and their links',
   'graph.tooLarge': 'There are too many pages here to draw a graph of them.',
+  'graph.skip': 'Skip the graph',
   // The "not found" page.
   'notFound.title': 'Page not found',
   'notFound.text': 'There is no page at this address. {home}, or search the docs.',
@@ -107,7 +109,8 @@ export type Text = Readonly<Record<TextKey, string>>;
  * The strings only an optional feature shows, by the setting that turns it on, or for a feature no
  * setting turns on, by the word a page uses it with: `ts2js` code blocks' tab labels, the words
  * screen readers hear before the boxes under a `twoslash` block's lines, and a `<GraphView>`'s
- * words. A language that lacks one is warned about only when its feature is on, or once a page uses it, so a
+ * words. `headerTabs` is the row of tabs in the header, which `"tabs": "header"` in `frame` shows.
+ * A language that lacks one is warned about only when its feature is on, or once a page uses it, so a
  * translated site that doesn't use a feature needn't translate its strings, and a feature added
  * later doesn't stop such a site's `--strict` build.
  */
@@ -115,14 +118,23 @@ export const FEATURE_TEXT = {
   mermaid: ['diagram.failed'],
   ts2js: ['code.typescript', 'code.javascript'],
   twoslash: ['code.type', 'code.error'],
-  graph: ['graph.label', 'graph.list', 'graph.tooLarge'],
-} as const satisfies { [Feature in keyof SiteConfig | 'ts2js' | 'twoslash' | 'graph']?: readonly TextKey[] };
+  graph: ['graph.label', 'graph.list', 'graph.tooLarge', 'graph.skip'],
+  headerTabs: ['sections.label'],
+} as const satisfies { [Feature in keyof SiteConfig | 'ts2js' | 'twoslash' | 'graph' | 'headerTabs']?: readonly TextKey[] };
 
 /** An optional feature with strings of its own. */
 export type TextFeature = keyof typeof FEATURE_TEXT;
 
 /** Which of the optional features with strings of their own are on, as the settings say. */
 export type TextFeatures = { readonly [Feature in TextFeature]?: boolean };
+
+/** The settings that turn features on: the features by name, and `frame`, whose `"tabs": "header"` is `headerTabs`. */
+export type TextSettings = TextFeatures & { readonly frame?: Pick<FrameSetting, 'tabs'> };
+
+/** Which features the settings turn on. */
+function featuresOf(settings: TextSettings): TextFeatures {
+  return { ...settings, headerTabs: settings.headerTabs === true || settings.frame?.tabs === 'header' };
+}
 
 /** The strings of a site's languages. */
 export interface SiteText {
@@ -219,16 +231,17 @@ type Given = Record<string, Record<string, string>>;
  * Reads the `text` part of the `i18n` setting, from the settings or the file it names, and returns
  * each language's strings. Warns once for each language that lacks strings, naming them, and for
  * each key or `{name}` that plainnib doesn't know, as those are likely typos. The strings of an
- * optional feature that `features` doesn't turn on aren't asked for, until `use` says a page uses
+ * optional feature that `settings` don't turn on aren't asked for, until `use` says a page uses
  * it. A setting or file of the wrong shape stops the build.
  */
 export function readSiteText(
   i18n: I18nSetting | undefined,
   files: DataFiles,
   warn: (message: string) => void,
-  features: TextFeatures = {},
+  settings: TextSettings = {},
 ): SiteText {
   if (!i18n) return Object.assign(() => ENGLISH, { use() {} });
+  const features = featuresOf(settings);
   const { given, where, at } = readGiven(i18n.text, files);
   const known = new Set(Object.keys(ENGLISH));
   const wanted = wantedKeys(features);

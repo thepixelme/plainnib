@@ -172,7 +172,7 @@ test('notebook with "tabs": "header" puts the tabs in a second row of the header
   const build = built('notebook-tabs');
   const install = html(build, 'guides/install/index.html');
   assert.match(install, /<html lang="en" data-base="\/" data-frame="notebook" data-frame-tabs="header">/);
-  const row = /<nav class="header-tabs"><ul>(.*?)<\/ul><\/nav><\/header>/.exec(install)?.[1];
+  const row = /<nav class="header-tabs" aria-label="Sections"><ul>(.*?)<\/ul><\/nav><\/header>/.exec(install)?.[1];
   assert.ok(row, 'the row is the last part of the header');
   assert.deepEqual(
     [...row.matchAll(/<a class="header-tab" href="([^"]+)"( aria-current="true")?>/g)].map((link) => [link[1], Boolean(link[2])]),
@@ -186,12 +186,12 @@ test('notebook with "tabs": "header" puts the tabs in a second row of the header
   assert.match(html(build, 'reference/settings/index.html'), /<a class="header-tab" href="\/reference\/" aria-current="true">/);
   // A page outside the tabs marks none.
   const changelog = html(build, 'changelog/index.html');
-  assert.match(changelog, /<nav class="header-tabs">/);
+  assert.match(changelog, /<nav class="header-tabs" aria-label="Sections">/);
   assert.doesNotMatch(changelog, /class="header-tab"[^>]*aria-current/);
   // The sidebar keeps its tab switcher, which phones show in the menu, where the row is hidden.
   assert.match(install, /<details class="tab-switcher">/);
-  // A translated page's row goes to the pages in its language.
-  assert.match(html(build, 'vi/guides/install/index.html'), /<nav class="header-tabs"><ul><li><a class="header-tab" href="\/vi\/guides\/" aria-current="true">/);
+  // A translated page's row goes to the pages in its language, and screen readers hear its name in that language.
+  assert.match(html(build, 'vi/guides/install/index.html'), /<nav class="header-tabs" aria-label="Các mục"><ul><li><a class="header-tab" href="\/vi\/guides\/" aria-current="true">/);
   // Without the setting, notebook has no row.
   assert.doesNotMatch(html(built('notebook'), 'guides/install/index.html'), /header-tabs|data-frame-tabs/);
 });

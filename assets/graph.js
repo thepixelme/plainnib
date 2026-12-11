@@ -5,6 +5,8 @@
 // move the drawing, zoom with the wheel or two fingers, and lights up a page and its neighbours
 // when the pointer is on its dot or the dot has the keyboard's focus. It shows that page's title
 // and description in a box over the drawing's corner, for the keyboard too, which a tip isn't.
+// The lines don't say which pages they join, so each page's neighbours are read from the list of
+// pages and their links under the drawing, and the lines lit up are drawn over the others.
 //
 // Labels keep their size as the drawing zooms, and a label that would cover another page's dot, or
 // the label of a page with more links, is hidden until its page is lit up, so a zoomed-out graph
@@ -30,25 +32,33 @@ function setUp(graph) {
   const svg = graph.querySelector('svg.graph-drawing');
   const view = svg?.querySelector('.graph-view');
   if (!(svg instanceof SVGSVGElement) || !(view instanceof SVGGElement)) return;
-  const dots = /** @type {SVGAElement[]} */ ([...svg.querySelectorAll('a.graph-dot')]);
-  const lines = /** @type {SVGLineElement[]} */ ([...svg.querySelectorAll('.graph-lines line')]);
+  const dots = /** @type {SVGAElement[]} */ ([...svg.querySelectorAll('.graph-dots > a')]);
   const place = new Map(dots.map((dot, i) => [dot, i]));
-  /** Each dot's neighbours, and the lines that join it to them. @type {number[][]} */
-  const neighbours = dots.map(() => []);
-  /** @type {SVGLineElement[][]} */
-  const linesOf = dots.map(() => []);
-  for (const line of lines) {
-    const a = Number(line.dataset.a);
-    const b = Number(line.dataset.b);
-    if (!neighbours[a] || !neighbours[b]) continue;
-    neighbours[a].push(b);
-    neighbours[b].push(a);
-    linesOf[a]?.push(line);
-    linesOf[b]?.push(line);
+  /** Each dot's place, by the address it links to. */
+  const placeOf = new Map(dots.map((dot, i) => [dot.getAttribute('href'), i]));
+  /** Each dot's neighbours: the pages it links to and those that link to it, as the list has them. @type {Set<number>[]} */
+  const neighbours = dots.map(() => new Set());
+  for (const item of graph.querySelectorAll('.graph-list > ul > li')) {
+    const a = placeOf.get(item.querySelector(':scope > a')?.getAttribute('href') ?? null);
+    for (const link of item.querySelectorAll(':scope > ul > li > a')) {
+      const b = placeOf.get(link.getAttribute('href'));
+      if (a === undefined || b === undefined || a === b) continue;
+      neighbours[a]?.add(b);
+      neighbours[b]?.add(a);
+    }
   }
+  /** Each dot's middle, where its lines end. */
+  const middles = dots.map((dot) => {
+    const circle = dot.querySelector('circle');
+    return circle ? `${circle.cx.baseVal.value} ${circle.cy.baseVal.value}` : '0 0';
+  });
+  /** The lines of the page lit up, drawn over the rest. */
+  const litLines = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  litLines.classList.add('is-lit');
+  svg.querySelector('.graph-lines')?.append(litLines);
   // Labels are placed the page showing the graph's first, then those of the most linked pages.
   const here = (/** @type {number} */ i) => dots[i]?.getAttribute('aria-current') === 'page';
-  const ranked = dots.map((_, i) => i).sort((a, b) => Number(here(b)) - Number(here(a)) || (neighbours[b]?.length ?? 0) - (neighbours[a]?.length ?? 0) || a - b);
+  const ranked = dots.map((_, i) => i).sort((a, b) => Number(here(b)) - Number(here(a)) || (neighbours[b]?.size ?? 0) - (neighbours[a]?.size ?? 0) || a - b);
   const labels = ranked.flatMap((i) => {
     const dot = dots[i];
     const text = dot?.querySelector('text');
@@ -210,7 +220,7 @@ function setUp(graph) {
   svg.addEventListener('dragstart', (event) => event.preventDefault());
   // A double click on the drawing, away from the dots, shows it whole again.
   svg.addEventListener('dblclick', (event) => {
-    if (event.target instanceof Element && event.target.closest('.graph-dot')) return;
+    if (event.target instanceof Element && event.target.closest('.graph-dots > a')) return;
     zoom = 1;
     panX = 0;
     panY = 0;
@@ -224,8 +234,10 @@ function setUp(graph) {
     unlight();
     const dot = dots[i];
     if (!dot || dragging) return;
-    lit = [dot, ...(neighbours[i] ?? []).flatMap((j) => (dots[j] ? [dots[j]] : [])), ...(linesOf[i] ?? [])];
+    const around = [...(neighbours[i] ?? [])];
+    lit = [dot, ...around.flatMap((j) => (dots[j] ? [dots[j]] : []))];
     for (const element of lit) element.classList.add('is-lit');
+    if (around.length > 0) litLines.setAttribute('d', around.map((j) => `M${middles[i]}L${middles[j]}`).join(''));
     graph.classList.add('graph-lit');
     const [title = '', ...rest] = (dot.querySelector('title')?.textContent ?? '').split('\n');
     const name = document.createElement('strong');
@@ -236,12 +248,13 @@ function setUp(graph) {
   const unlight = () => {
     for (const element of lit) element.classList.remove('is-lit');
     lit = [];
+    litLines.removeAttribute('d');
     graph.classList.remove('graph-lit');
     info.hidden = true;
   };
   /** The place of the dot an event is on, if it is on one. */
   const dotOf = (/** @type {EventTarget | null} */ target) => {
-    const dot = target instanceof Element ? target.closest('a.graph-dot') : null;
+    const dot = target instanceof Element ? target.closest('.graph-dots > a') : null;
     return dot instanceof SVGAElement ? place.get(dot) : undefined;
   };
   svg.addEventListener('pointerover', (event) => {

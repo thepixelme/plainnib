@@ -75,6 +75,7 @@
     "notFound.home": "Về trang chủ",
     "graph.label": "Biểu đồ các trang và các liên kết giữa chúng",
     "graph.list": "Các trang và liên kết của chúng",
-    "graph.tooLarge": "Có quá nhiều trang ở đây để vẽ biểu đồ."
+    "graph.tooLarge": "Có quá nhiều trang ở đây để vẽ biểu đồ.",
+    "graph.skip": "Bỏ qua biểu đồ"
   }
 }
