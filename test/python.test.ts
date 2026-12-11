@@ -4,7 +4,8 @@
 // test/fixtures/python/api were made with griffe from the package beside them (see _dumps.md there).
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -17,6 +18,7 @@ import { createDocsMcpHandler, type DocsMcpHandler } from '../src/mcp/http.ts';
 import { buildSource } from '../src/mcp/source.ts';
 import { exprText, parameterItems } from '../src/python/expr.ts';
 import type { PyExpr } from '../src/python/model.ts';
+import { builtOrTooDeep } from '../src/python/site.ts';
 import { withDoctests } from '../src/python/view.ts';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/python', import.meta.url));
@@ -231,6 +233,28 @@ test('links to the source go to the lines of each object, on the branch "github"
   }
 });
 
+test("with edit links, a module's or class's page opens its source file in GitHub's editor, and a page without one has none", async () => {
+  const editLink = (site: SiteBuild, path: string) => /<a class="edit-link" href="([^"]*)"/.exec(text(site, path))?.[1];
+  const github = { github: { repo: 'example/geometry', branch: 'main', edit: true, folder: 'docs' } };
+  const site = await build({}, [GOOGLE, { file: 'api/geometry-plain.json', folder: 'reference/plain' }], github);
+  assert.deepEqual(site.warnings, []);
+  assert.equal(editLink(site, 'reference/python/geometry/shapes/point/index.html'), 'https://github.com/example/geometry/edit/main/src/geometry/shapes.py');
+  assert.equal(editLink(site, 'reference/python/geometry/index.html'), 'https://github.com/example/geometry/edit/main/src/geometry/__init__.py');
+  // A class kept in a private module and shown where the package exports it opens the file it is in.
+  assert.equal(editLink(site, 'reference/python/geometry/unit/index.html'), 'https://github.com/example/geometry/edit/main/src/geometry/_units.py');
+  // Without "source", the package is at the top of the repository.
+  assert.equal(editLink(site, 'reference/plain/geometry/shapes/point/index.html'), 'https://github.com/example/geometry/edit/main/geometry/shapes.py');
+  // The overview has no source file of its own, and never opens the JSON; a page written by hand opens its own file.
+  assert.equal(editLink(site, 'reference/python/index.html'), undefined);
+  assert.ok(![...site.files.values()].some((file) => typeof file.data === 'string' && /edit\/main\/docs\/api\//.test(file.data)));
+  assert.equal(editLink(site, '404.html'), undefined);
+
+  // A dump made without --full says no file, so its pages have no edit link.
+  const short = { pkg: { kind: 'module', name: 'pkg', members: { C: { kind: 'class', name: 'C', members: {} } } } };
+  const without = await build({ 'api/short.json': json(short) }, [{ file: 'api/short.json', folder: 'py' }], github);
+  for (const path of ['py/index.html', 'py/pkg/index.html', 'py/pkg/c/index.html']) assert.equal(editLink(without, path), undefined, path);
+});
+
 test("the dump is never copied into the site, and no absolute path from it reaches a page", async () => {
   const dumps = await Promise.all(DUMPS.map((file) => readFile(join(FIXTURE, file), 'utf8')));
   assert.ok(dumps.every((dump) => dump.includes('"filepath": "/home/dev/pylib/src/geometry/shapes.py"')));
@@ -252,6 +276,55 @@ test("the dump is never copied into the site, and no absolute path from it reach
   assert.equal([...page.matchAll(/Source:/g)].length, 4, page);
   assert.doesNotMatch(page, /secret|\/srv|drive\.py/);
   assert.ok(!site.files.has('api/odd.json'));
+});
+
+test('the dump is left out under every name it has: through a link, in other capitals, or as a second name for the file', async () => {
+  /** The files of a build that hold the dump, by their paths in the site. */
+  const dumpsIn = async (site: SiteBuild) => [...(await everyFile(site))].filter(([, data]) => data.includes('/home/dev/pylib')).map(([path]) => path);
+  // Named through a link (symlink) to it: the file the link leads to isn't served either.
+  const linked = await writeSite({}, [{ ...GOOGLE, file: 'api/latest.json' }]);
+  await symlink('geometry-google.json', join(linked, 'api', 'latest.json'));
+  const throughLink = await buildSite(linked, { renderer });
+  assert.ok(pathsIn(throughLink, 'reference/python').includes('reference/python/geometry/shapes/point'));
+  assert.ok(!throughLink.files.has('api/geometry-google.json'));
+  // The other dumps, which no entry reads, are still served, as any other file.
+  assert.deepEqual((await dumpsIn(throughLink)).sort(), ['api/geometry-numpy.json', 'api/geometry-plain.json']);
+
+  // A second name for the same file (a hard link) holds the same paths, so it is left out too.
+  const twice = await writeSite();
+  await link(join(twice, 'api', 'geometry-google.json'), join(twice, 'api', 'copy.json'));
+  const hardLinked = await buildSite(twice, { renderer });
+  assert.ok(!hardLinked.files.has('api/copy.json') && !hardLinked.files.has('api/geometry-google.json'));
+
+  // Named in other capitals, on a disk that doesn't tell them apart, such as a Mac's.
+  const capitals = await writeSite({}, [{ ...GOOGLE, file: 'api/Geometry-Google.json' }]);
+  if (existsSync(join(capitals, 'api', 'Geometry-Google.json'))) {
+    const site = await buildSite(capitals, { renderer });
+    assert.ok(pathsIn(site, 'reference/python').includes('reference/python/geometry/shapes/point'));
+    assert.deepEqual((await dumpsIn(site)).sort(), ['api/geometry-numpy.json', 'api/geometry-plain.json']);
+  }
+});
+
+test('a dump nested too deeply to show stops the build with words for a file griffe made, naming it', async () => {
+  // Lambdas inside each other's defaults, a thousand deep, are cut at 64 levels, as any expression is.
+  let fallback: Json | string = 'None';
+  for (let i = 0; i < 1000; i++) fallback = { cls: 'ExprLambda', parameters: [{ cls: 'ExprParameter', name: 'a', kind: 'positional or keyword', default: fallback }], body: { cls: 'ExprName', name: 'a' } };
+  const dump = { pkg: pyModule('pkg', { f: pyFunction('pkg.f', { parameters: [{ name: 'x', kind: 'positional or keyword', default: fallback }] }) }) };
+  const site = await build({ 'api/pkg.json': json(dump) }, [{ file: 'api/pkg.json', folder: 'py' }]);
+  assert.deepEqual(site.warnings, []);
+  assert.match(text(site, 'py/pkg.md'), /\n {4}x=(lambda a=){64}…: …(: a){63},\n/);
+  // Should anything else in it be too deep to follow, the build names the file and says what to do, not how to write Markdown.
+  const overflow = () => {
+    throw new RangeError('Maximum call stack size exceeded');
+  };
+  assert.throws(
+    () => builtOrTooDeep('api/pkg.json', 'the Python page for the module pkg', overflow),
+    (error: Error) =>
+      !(error instanceof RangeError) &&
+      error.message ===
+        'api/pkg.json is nested too deeply to build the Python page for the module pkg. griffe doesn\'t write files like it, so it may have been changed since: make it again with griffe, such as "griffe dump mypackage --full -o api/pkg.json".',
+  );
+  assert.throws(() => builtOrTooDeep('api/pkg.json', 'a page', () => { throw new RangeError('Invalid string length'); }), /^RangeError: Invalid string length$/);
 });
 
 // ---- Untrusted text --------------------------------------------------------------------------------------
@@ -370,6 +443,11 @@ test('expressions are written as Python writes them, with brackets only where th
   let deep: PyExpr = a;
   for (let i = 0; i < 100; i++) deep = { cls: 'ExprSubscript', left: name('list'), slice: deep };
   assert.match(exprText(deep), /^(list\[){63}…\[…\](\]){63}$/);
+  // A lambda's defaults are parts of it, so lambdas inside each other are cut there too.
+  let lambdas: PyExpr = a;
+  for (let i = 0; i < 1000; i++) lambdas = { cls: 'ExprLambda', parameters: [{ cls: 'ExprParameter', name: 'a', kind: 'positional or keyword', default: lambdas }], body: a };
+  assert.match(exprText(lambdas), /^(lambda a=){64}…: …(: a){63}$/);
+  assert.equal(parameterItems([{ name: 'f', kind: 'positional or keyword', default: lambdas }], 61).join(), 'f=lambda a=lambda a=lambda a=…: …: a: a');
   assert.deepEqual(
     parameterItems([
       { name: 'a', kind: 'positional-only' },
@@ -436,4 +514,29 @@ test("plainnib version copies the entry's file, and each version's pages show it
   // The other dumps, which no entry reads, are files of the site like any other.
   assert.ok(site.files.has('1.0/api/geometry-numpy.json'));
   assert.ok(![...site.files.keys()].some((path) => path.endsWith('geometry-google.json')));
+});
+
+test('in every version, the dump is left out however the entry names it, and plainnib version copies the entry for the file the name leads to', async () => {
+  const served = (site: SiteBuild) => [...site.files.keys()].filter((path) => path.endsWith('geometry-google.json'));
+  // Named through a link, which the copy leaves out: the version's entry names the file copied.
+  const dir = await writeSite({}, [{ ...GOOGLE, file: 'api/latest.json' }], { versions: [{ name: '2.0' }] });
+  await symlink('geometry-google.json', join(dir, 'api', 'latest.json'));
+  const made = await makeVersion(dir, '1.0');
+  assert.ok(made.changes.includes('Added a "python" entry for versions/1.0/api/geometry-google.json, with its pages in versions/1.0/reference/python.'), made.changes.join('\n'));
+  const site = await buildSite(dir, { renderer });
+  assert.deepEqual(site.warnings, []);
+  assert.ok(site.files.has('1.0/reference/python/geometry/shapes/point/index.html'));
+  assert.deepEqual(served(site), []);
+
+  // A version's entry that reads the current docs' file through a link leaves it out of the current docs too.
+  const across = await writeSite({ 'versions/1.0/index.md': '# Home\n' }, [{ file: 'versions/1.0/api/new.json', folder: 'versions/1.0/reference/python' }], {
+    versions: [{ name: '2.0' }, { name: '1.0' }],
+  });
+  await mkdir(join(across, 'versions', '1.0', 'api'));
+  await symlink('../../../api/geometry-google.json', join(across, 'versions', '1.0', 'api', 'new.json'));
+  const both = await buildSite(across, { renderer });
+  assert.deepEqual(both.warnings, []);
+  assert.ok(both.files.has('1.0/reference/python/geometry/shapes/point/index.html'));
+  assert.deepEqual(served(both), []);
+  assert.ok(both.files.has('api/geometry-numpy.json'));
 });

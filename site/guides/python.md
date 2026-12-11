@@ -22,7 +22,7 @@ There are two places to make it.
 
 ### Keep it in the content folder
 
-Run the command when the package changes, and commit the file with your docs. The site is then built with plainnib alone. The JSON names the folder it was made in, such as `/home/you/project`. plainnib never shows that path, and the site doesn't serve the file, but a committed file keeps it in your repository.
+Run the command when the package changes, and commit the file with your docs. The site is then built with plainnib alone. The JSON names the folder it was made in, such as `/home/you/project`. plainnib never shows that path, and the site doesn't serve the file under any name, even when `file` names it through a link or in other capitals, but a committed file keeps it in your repository.
 
 ### Make it when the site is built
 
@@ -118,12 +118,14 @@ With [`github`](github.md) naming a repository, each module, class, function and
 
 Pages name a file only by its path in the package, such as `geometry/shapes.py`, never by where it was on the computer that made the JSON. Without `github`, or with only its address, there are no links to the source.
 
+With [edit links](github.md#edit-links) on, `"edit": true` in `github`, a module's or class's page opens its source file in GitHub's editor, such as `https://github.com/owner/mypackage/edit/main/src/geometry/shapes.py`, on the branch the edit links use. The overview page, and every page of a site that doesn't link to the source, has no edit link, rather than one to the JSON.
+
 ## Problems in the file
 
 - A file that isn't griffe's JSON for a package, or that isn't there, stops the build, naming the file.
 - A file made without `--full` builds, with a warning.
 - A field or kind of object that griffe 2 doesn't write, which may mean a newer griffe, gets one warning naming it, and the pages show the rest.
-- A package can't make the build slow or huge. Modules and classes nested more than 64 deep are left out from there, with a warning, an expression nested more than 64 deep is cut short with `…`, and a file larger than 50 MB stops the build.
+- A package can't make the build slow or huge. Modules and classes nested more than 64 deep are left out from there, with a warning, an expression nested more than 64 deep, counting the `lambda`s inside it, is cut short with `…`, and a file larger than 50 MB stops the build.
 
 ## For AI agents
 

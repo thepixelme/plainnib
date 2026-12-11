@@ -31,7 +31,7 @@ The pages are the ones an entry in the settings makes, shown in [API reference p
 
 ## What is read
 
-Only the files named, and the files their `$ref`s point to, are read. Each `$ref` must stay inside the folder that holds the file named: one that leaves it, through `..` or a link, is a warning naming the file and line, and isn't followed. Nothing else in the folder, such as Markdown pages, pictures, a `_components` folder or an `.env` file, is read or copied into the site, so a file can be built where it lives, among other things.
+Only the files named, and the files their `$ref`s point to, are read. Each `$ref` must stay inside the folder that holds the file named it started from, at every step: a file reached through a `$ref` is held to the same folder, so naming a second file in a folder above the first doesn't let the first one's `$ref`s reach further. A `$ref` that leaves the folder, through `..` or a link, is a warning naming the file and line, and isn't followed. Nothing else in the folder, such as Markdown pages, pictures, a `_components` folder or an `.env` file, is read or copied into the site, so a file can be built where it lives, among other things.
 
 When the files are in different folders, messages name them from the nearest folder that holds them all, such as `api/openapi.yaml` and `events/events.yaml`.
 
@@ -39,10 +39,10 @@ When the files are in different folders, messages name them from the nearest fol
 
 `--title` sets the site's title. Without it, the title comes from a `plainnib.json` beside the first file, if it gives one, or else from the first file.
 
-That `plainnib.json`, when there is one, is read for the rest of the site's settings too, such as its address (`url`), its colour (`theme.accent`), and the header's `links`. Some of its settings are ignored, each with a warning:
+That `plainnib.json`, when there is one, is read for the rest of the site's settings too, such as its address (`url`), its colour (`theme.accent`), and the header's `links`. Without a `url`, `llms.txt`, `llms-full.txt` and the Markdown copies use paths instead of full addresses, and the build says where to write one. Some of its settings are ignored, each with a warning:
 
 - its `openapi`, `asyncapi` and `graphql` entries, since the files named are the site's;
-- the settings that would read other files: `logo` and `image`, unless they are full web addresses, `styles`, `scripts`, `typeSources`, `frontmatter`, `i18n`, `versions`, and the fonts of `socialImages`.
+- the settings that would read other files or make pages of their own, which need a content folder: `python`, `html`, `logo` and `image`, unless they are full web addresses, `styles`, `scripts`, `typeSources`, `frontmatter`, `i18n`, `versions`, and the fonts of `socialImages`.
 
 ## When to use a content folder
 

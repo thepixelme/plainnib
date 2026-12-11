@@ -1,5 +1,6 @@
 import type { ApiReader, ReaderPage } from '../api/reader.ts';
 import type { PythonSetting } from '../config.ts';
+import type { MdNode } from '../markdown/nodes.ts';
 import { encodePath } from '../util.ts';
 import { loadDump } from './load.ts';
 import { planPages } from './plan.ts';
@@ -16,6 +17,8 @@ import { leadOf, overviewBlocks, pageBlocks, type View } from './view.ts';
  * site leaves it out, and pages name files only by their path inside the package. With the
  * `github` setting naming a repository, each module, class and member links to its lines there,
  * in the folder `source` names, on the branch `github` names, or the repository's default branch.
+ * With edit links on, a module's or class's page opens its source file in GitHub's editor, and
+ * a page with no source file to open, such as the overview, has none, rather than one to the JSON.
  */
 
 /** Makes the pages of a `python` entry. */
@@ -24,21 +27,24 @@ export const pythonReader: ApiReader<PythonSetting> = {
     const dump = loadDump(apis, setting.file);
     const plan = planPages(dump, setting.private);
     const repo = site.github?.repo;
-    const source =
-      repo === undefined || !dump.full
-        ? undefined
-        : `https://github.com/${repo}/blob/${encodePath(site.github?.branch ?? 'HEAD')}/${setting.source ? `${encodePath(setting.source)}/` : ''}`;
+    // Without a repository, or a dump that says which file each object is in, nothing links to the source.
+    const linked = repo !== undefined && dump.full;
+    const folder = setting.source ? `${setting.source}/` : '';
+    const source = linked ? `https://github.com/${repo}/blob/${encodePath(site.github?.branch ?? 'HEAD')}/${encodePath(folder)}` : undefined;
     const viewOf = (links: View['links'], context: View['context']): View => ({ dump, plan, links, context, ...(source === undefined ? {} : { source }) });
 
     const pages: ReaderPage[] = plan.pages.map((page) => {
       const lead = leadOf(page.object);
       const kind = page.object.kind;
+      const what = `the Python page for the ${kind} ${page.path}`;
+      const file = page.object.file;
       return {
         slug: page.slug,
         title: kind === 'module' ? page.path : page.name,
         description: lead ?? '',
-        what: `the Python page for the ${kind} ${page.path}`,
-        blocks: (context, links) => pageBlocks(page, lead, viewOf(links, context)),
+        what,
+        edit: linked && file !== undefined ? `${folder}${file}` : null,
+        blocks: (context, links) => builtOrTooDeep(dump.file, what, () => pageBlocks(page, lead, viewOf(links, context))),
       };
     });
 
@@ -52,8 +58,26 @@ export const pythonReader: ApiReader<PythonSetting> = {
         title: 'Python API',
         description: lead ?? '',
         what: 'the Python overview page',
-        blocks: (context, links) => overviewBlocks(viewOf(links, context)),
+        edit: null,
+        blocks: (context, links) => builtOrTooDeep(dump.file, 'the Python overview page', () => overviewBlocks(viewOf(links, context))),
       },
     };
   },
 };
+
+/**
+ * Makes a page's blocks. When what it shows is nested more deeply than the build can follow,
+ * which no file griffe writes is, the build stops with a message naming the file and saying to
+ * make it again, rather than the advice for Markdown that other pages get.
+ */
+export function builtOrTooDeep(file: string, what: string, make: () => MdNode[]): MdNode[] {
+  try {
+    return make();
+  } catch (error) {
+    if (!(error instanceof RangeError && /call stack/i.test(error.message))) throw error;
+    throw new Error(
+      `${file} is nested too deeply to build ${what}. griffe doesn't write files like it, so it may have been changed since: ` +
+        `make it again with griffe, such as "griffe dump mypackage --full -o ${file}".`,
+    );
+  }
+}

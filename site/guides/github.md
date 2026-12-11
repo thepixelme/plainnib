@@ -26,18 +26,18 @@ An address adds a GitHub link to the header. For more, name the repository inste
 | `repo` | none, required | The repository's owner and name. The header links to it |
 | `edit` | `false` | Ends each page with a link to edit it on GitHub |
 | `stars` | `false` | Shows the repository's star count beside the GitHub link |
-| `branch` | the branch checked out | The branch the edit links open |
+| `branch` | the branch checked out | The branch the edit links open, and the [Python pages'](python.md#links-to-the-source) links to the source |
 | `folder` | the content folder's place in the repository | The content folder's path in the repository, such as `docs`, or `""` for its top |
 
 Any other key stops the build.
 
 ## Edit links
 
-With `"edit": true`, each page ends with "Edit this page on GitHub", which opens its file in GitHub's editor, such as `https://github.com/example/my-project/edit/main/docs/guides/setup.md`. Landing pages (`layout: home`) and the 404 page have none. An [API reference page](api-reference.md) links to its OpenAPI file.
+With `"edit": true`, each page ends with "Edit this page on GitHub", which opens its file in GitHub's editor, such as `https://github.com/example/my-project/edit/main/docs/guides/setup.md`. Landing pages (`layout: home`) and the 404 page have none. An [API reference page](api-reference.md) links to its OpenAPI file. A [Python page](python.md) links to its module's source file, and has none when the site doesn't link to the source.
 
 plainnib asks git for the rest when the site is built:
 
-- `branch` is the branch checked out, or `main` when git can't tell, such as on a detached HEAD or before the first commit. Set it when your default branch has another name.
+- `branch` is the branch checked out, or `main` when git can't tell, such as on a detached HEAD or before the first commit. Set it when your default branch has another name. [Python pages](python.md#links-to-the-source) link to their source on it too; without it, those links open the repository's default branch.
 - `folder` is where the content folder sits in the repository. When the site is built outside a repository, set it yourself; without it, pages get no edit links, and the build warns.
 
 ## Star count

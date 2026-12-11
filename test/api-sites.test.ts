@@ -182,6 +182,48 @@ test('a $ref that leaves the folder of the file named is refused, through .. or 
   await assert.rejects(run(process.execPath, [CLI, 'build', join(dir, 'api/leaky.yaml'), '--out', join(dir, 'out'), '--strict']), /points outside the folder that holds leaky\.yaml/);
 });
 
+test("each $ref stays inside the folder of the file named it started from, at every step, whatever else is named", async () => {
+  const openapi = (title: string, refs: string[]) =>
+    json({
+      openapi: '3.1.0',
+      info: { title, version: '1' },
+      paths: Object.fromEntries(
+        refs.map((ref, i) => [`/${title.toLowerCase()}/${i}`, { get: { tags: [title], responses: { 200: { description: 'OK', content: { 'application/json': { schema: { $ref: ref } } } } } } }]),
+      ),
+    });
+  const schema = (description: string, ref?: string) => json({ type: 'object', description, ...(ref ? { properties: { more: { $ref: ref } } } : {}) });
+  const dir = await project({
+    // api/a.json reaches outside api/ straight away, and through a file of its own folder.
+    'api/a.json': openapi('A', ['../other/secret.json', 'hop.json']),
+    'api/hop.json': schema('HOP-IN-API', '../other/secret.json'),
+    // top.json, beside api/, may read anything under the folder they share, through api/ too.
+    'top.json': openapi('Top', ['api/shared.json']),
+    'api/shared.json': schema('SHARED-IN-API', '../other/fine.json'),
+    'other/secret.json': schema('SECRET-OUTSIDE-API'),
+    'other/fine.json': schema('FINE-FOR-TOP'),
+  });
+  const site = await build(dir, ['api/a.json', 'top.json']);
+  const all = [...site.files.values()].map((file) => String(file.data ?? '')).join('\n');
+  assert.ok(!all.includes('SECRET-OUTSIDE-API'), 'the file outside api/ is never read for api/a.json');
+  assert.ok(all.includes('HOP-IN-API') && all.includes('SHARED-IN-API') && all.includes('FINE-FOR-TOP'));
+  const outside = 'the $ref "../other/secret.json" points outside the folder that holds api/a.json, and a site made from API files reads nothing outside it';
+  // Each names the file and line, then what was refused, then where it was met.
+  assert.deepEqual(warningsBut(site).map((warning) => warning.replace(/^([^:]*):\d+: ([^(]*) \([^]*$/, '$1: $2')), [
+    `api/a.json: ${outside}`,
+    `api/hop.json: ${outside}`,
+  ]);
+  // A file both reach is held to both folders.
+  const shared = await project({
+    'api/a.json': openapi('A', ['hop.json']),
+    'api/hop.json': schema('HOP-IN-API', '../other/fine.json'),
+    'top.json': openapi('Top', ['api/hop.json']),
+    'other/fine.json': schema('FINE-FOR-TOP'),
+  });
+  const held = await build(shared, ['api/a.json', 'top.json']);
+  assert.ok(![...held.files.values()].some((file) => String(file.data ?? '').includes('FINE-FOR-TOP')));
+  assert.ok(held.warnings.some((warning) => warning.startsWith('api/hop.json:6: the $ref "../other/fine.json" points outside the folder that holds api/a.json')));
+});
+
 test('several files each get a folder and a tab of their own, and the home page lists them', async () => {
   const dir = await project();
   const site = await build(dir, ['api/shop.yaml', 'events/greenhouse.yaml', 'api/library.json']);
@@ -259,7 +301,13 @@ test("a file's kind is told from what it holds, and a file of no kind stops the 
   await assert.rejects(build(dir, ['api/old.json']), /Swagger|OpenAPI 2/);
   // A schema in GraphQL's own language is told by its name, and read with the graphql package.
   await writeFile(join(dir, 'api/schema.graphql'), 'type Query { a: Int }\n');
-  await assert.rejects(build(dir, ['api/schema.graphql']), /Reading GraphQL files needs the package graphql/);
+  // Without the package, the message names the file and how to install it, not a settings entry: the file was named on the command line.
+  await assert.rejects(build(dir, ['api/schema.graphql']), (error: Error) => {
+    assert.match(error.message, /^Reading GraphQL files needs the package graphql [^]*, because schema\.graphql is a schema in GraphQL's own language, but it isn't installed: /);
+    assert.match(error.message, /npm i -D graphql@/);
+    assert.doesNotMatch(error.message, /entry|plainnib\.json/);
+    return true;
+  });
 });
 
 test("the settings file beside the first file is read, but not its API entries or settings that read other files", async () => {
@@ -271,13 +319,22 @@ test("the settings file beside the first file is read, but not its API entries o
     styles: ['site.css'],
     openapi: [{ file: 'shop.yaml', folder: 'reference' }],
     graphql: [{ file: 'library.json', folder: 'gql' }],
+    // Settings that make pages of their own from the content folder, which a site made from API files hasn't got.
+    python: [{ file: 'pkg.json', folder: 'py' }],
+    html: ['pages'],
   };
-  const dir = await project({ 'api/plainnib.json': json(settings), 'api/site.css': 'body { color: red; }\n' });
+  const dir = await project({
+    'api/plainnib.json': json(settings),
+    'api/site.css': 'body { color: red; }\n',
+    'api/pkg.json': json({ pkg: { kind: 'module', name: 'pkg', members: {} } }),
+    'api/pages/hello.html': '<h1>Hello</h1>\n',
+  });
   const site = await build(dir, ['api/shop.yaml']);
   assert.deepEqual(warningsBut(site), [
     'plainnib.json: "openapi" and "graphql" are ignored, since this site is made from the API files named, not from the settings\' entries.',
-    'plainnib.json: "logo" and "styles" are ignored, since a site made from API files has only their pages, and reads no file but them and the files their $refs reach. Logos and pictures can still be full web addresses.',
+    'plainnib.json: "python", "logo", "styles" and "html" are ignored, since a site made from API files has only their pages, and reads no file but them and the files their $refs reach. Logos and pictures can still be full web addresses.',
   ]);
+  assert.ok(![...site.files.keys()].some((path) => path.startsWith('py/') || path.startsWith('pages/') || path.endsWith('pkg.json')));
   const info = pagesJson(site);
   assert.equal(info.title, 'Shop reference');
   assert.equal(info.url, 'https://api.example.com/');
@@ -289,6 +346,25 @@ test("the settings file beside the first file is read, but not its API entries o
   assert.match(text(site, 'index.html'), /light-dark\(#0b5cad,#7fb2ec\)/);
   // --title comes before the settings file's title.
   assert.equal(pagesJson(await build(dir, ['api/shop.yaml'], 'From the command line')).title, 'From the command line');
+});
+
+test('a site made from API files without "url" says where to write it: in the settings file, or in one beside the first file', async () => {
+  const uses = 'so llms.txt, llms-full.txt and the Markdown copies use paths instead of full URLs';
+  const urlNotes = (site: SiteBuild) => site.notes.filter((note) => note.includes(uses));
+  // No settings file: the note says to write one, and where.
+  const dir = await project();
+  assert.deepEqual(urlNotes(await build(dir, ['api/shop.yaml', 'events/greenhouse.yaml'])), [
+    `The site has no "url", ${uses}. To give its address, write {"url": "https://docs.example.com/"} in a plainnib.json beside api/shop.yaml.`,
+  ]);
+  assert.deepEqual(urlNotes(await build(dir, ['api/shop.yaml'])), [
+    `The site has no "url", ${uses}. To give its address, write {"url": "https://docs.example.com/"} in a plainnib.json beside shop.yaml.`,
+  ]);
+  // A settings file without it: the note names that file.
+  await writeFile(join(dir, 'api/plainnib.json'), json({ title: 'Shop' }));
+  assert.deepEqual(urlNotes(await build(dir, ['api/shop.yaml', 'events/greenhouse.yaml'])), [`api/plainnib.json has no "url", ${uses}.`]);
+  // With it, no note.
+  await writeFile(join(dir, 'api/plainnib.json'), json({ title: 'Shop', url: 'https://api.example.com/' }));
+  assert.deepEqual(urlNotes(await build(dir, ['api/shop.yaml'])), []);
 });
 
 test('plainnib build, check and mcp take API files, with --title, and refuse a folder and files together', async () => {

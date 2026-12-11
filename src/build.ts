@@ -2,8 +2,8 @@ import { readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SiteWriter } from './build/writer.ts';
-import { addApiPages } from './api/pages.ts';
-import { readApiSite, type ApiSiteFiles } from './api/site.ts';
+import { addApiPages, apiEditFile } from './api/pages.ts';
+import { readApiSite, type ApiSite, type ApiSiteFiles } from './api/site.ts';
 import { CONFIG_FILE, loadConfig, siteUrls, TOP_FILES, VERSIONS_FOLDER, type NavLink, type SiteConfig, type SiteUrls, type VersionSetting } from './config.ts';
 import { readFrontmatterSchema } from './content/frontmatter.ts';
 import { addUntranslatedPages, Languages } from './content/i18n.ts';
@@ -239,6 +239,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     // Then each page not yet translated into a language is shown there as it is, so every language has every page.
     addUntranslatedPages(part);
   }
+  // A file a reader keeps out of the site, such as griffe's JSON, stays out of every version, whichever version's entry read it.
+  if (parts.length > 1) for (const part of parts) apis.leaveOutHidden(part);
   // A version without pages has no home page for the version menu's link to it to go to.
   for (const part of versions ? parts : []) {
     if (part.pages.length > 0) continue;
@@ -543,6 +545,13 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
         })
       : undefined;
   const editLink = await editLinks(root, config.github, (message) => warnings.push(message));
+  /** Where a page's edit link goes: its file, the file it is made from, or the file its reader names (see `ReaderPage.edit`). */
+  const editUrlOf = (page: Page): string | undefined => {
+    if (!editLink) return undefined;
+    const own = apiEditFile(page);
+    if (own === null) return undefined;
+    return own === undefined ? editLink(page.generated?.from ?? page.file) : editLink(own, true);
+  };
 
   /** The path of every file given to the sink, for the check of links to site paths at the end. */
   const made = new Set<string>();
@@ -630,8 +639,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
       history: history.get(page.generated?.from ?? page.file),
       image: drawn?.url ?? pictureOf(page),
       imageDetails: drawn,
-      // A page made from an OpenAPI file links to that file.
-      editUrl: editLink?.(page.generated?.from ?? page.file),
+      // A page made from an OpenAPI file links to that file; a Python page, to its module's source, or nowhere.
+      editUrl: editUrlOf(page),
       prev: position > 0 ? inSidebar[position - 1] : undefined,
       next: position !== -1 ? inSidebar[position + 1] : undefined,
       tryIt: rendered.tryIt,
@@ -969,11 +978,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     }
   }
 
-  if (!config.url && !options.dev) {
-    notes.push(
-      'plainnib.json has no "url", so llms.txt, llms-full.txt and the Markdown copies use paths instead of full URLs.',
-    );
-  }
+  if (!config.url && !options.dev) notes.push(noUrlNote(apiSite));
   return { root, config, urls, pages, warnings, notes, externalLinks };
 }
 
@@ -992,6 +997,17 @@ function folderLinks(folder: TreeFolder): ExternalLink[] {
     if (node.type !== 'link') return [];
     return [{ url: node.href, where: node.where }];
   });
+}
+
+/**
+ * The note for a site without `url`, saying where to give it: in the settings file, or for a site
+ * made from API files with none, in a settings file beside the first file.
+ */
+function noUrlNote(apiSite: ApiSite | undefined): string {
+  const uses = 'so llms.txt, llms-full.txt and the Markdown copies use paths instead of full URLs';
+  if (!apiSite) return `${CONFIG_FILE} has no "url", ${uses}.`;
+  if (apiSite.settings.found) return `${apiSite.settings.file} has no "url", ${uses}.`;
+  return `The site has no "url", ${uses}. To give its address, write {"url": "https://docs.example.com/"} in a ${CONFIG_FILE} beside ${apiSite.settings.beside}.`;
 }
 
 /**

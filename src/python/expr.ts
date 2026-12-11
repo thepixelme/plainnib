@@ -82,8 +82,12 @@ function precedence(expr: unknown): number {
   }
 }
 
-/** The expression as Python source, in pieces, with each name a piece of its own. */
-export function exprParts(expr: PyExpr): ExprPart[] {
+/**
+ * The expression as Python source, in pieces, with each name a piece of its own. `depth` is how
+ * deep inside another expression this one is, for one written as a part of another, so that
+ * nesting is counted from the top whichever way it is reached.
+ */
+export function exprParts(expr: PyExpr, depth = 0): ExprPart[] {
   const parts: ExprPart[] = [];
   const add = (piece: string) => {
     const last = parts.at(-1);
@@ -263,7 +267,9 @@ export function exprParts(expr: PyExpr): ExprPart[] {
         add('lambda');
         const parameters = listOf(expr.parameters).filter(isNode);
         if (parameters.length > 0) add(' ');
-        add(parameterItems(parameters.map((parameter) => ({ name: stringOf(parameter.name), kind: stringOf(parameter.kind), default: parameter.default }))).join(', '));
+        // The defaults are written as parts of this expression, nested as deep as it is.
+        const items = parameters.map((parameter) => ({ name: stringOf(parameter.name), kind: stringOf(parameter.kind), default: parameter.default }));
+        add(parameterItems(items, depth).join(', '));
         add(': ');
         write(expr.body, depth, LAMBDA);
         return;
@@ -339,13 +345,13 @@ export function exprParts(expr: PyExpr): ExprPart[] {
     }
   };
 
-  write(expr, 0);
+  write(expr, depth);
   return parts;
 }
 
-/** The expression as Python source. */
-export function exprText(expr: PyExpr): string {
-  return exprParts(expr)
+/** The expression as Python source. `depth` is as for `exprParts`. */
+export function exprText(expr: PyExpr, depth = 0): string {
+  return exprParts(expr, depth)
     .map((part) => (typeof part === 'string' ? part : part.name))
     .join('');
 }
@@ -354,9 +360,11 @@ export function exprText(expr: PyExpr): string {
  * Parameters as a `def` or `lambda` writes them between its brackets, each an item of the list:
  * `x`, `/`, `y=1`, `*args`, `z`, `**kw`, with `/` after the last positional-only one and `*`
  * before the first keyword-only one when no `*args` comes before it. Annotations are given as
- * source text; defaults as source text or expressions.
+ * source text; defaults as source text or expressions. `depth` is how deep the list is inside an
+ * expression, such as a `lambda`'s, so its defaults are cut short as deep as the expression's
+ * other parts are (see `MAX_NESTING`).
  */
-export function parameterItems(parameters: { name: string; kind: string; annotation?: string; default?: unknown }[]): string[] {
+export function parameterItems(parameters: { name: string; kind: string; annotation?: string; default?: unknown }[], depth = 0): string[] {
   const written: string[] = [];
   let starred = false;
   parameters.forEach((parameter, i) => {
@@ -374,7 +382,7 @@ export function parameterItems(parameters: { name: string; kind: string; annotat
     if (parameter.annotation !== undefined) item += `: ${parameter.annotation}`;
     const variadic = parameter.kind === 'variadic positional' || parameter.kind === 'variadic keyword';
     if (!variadic && parameter.default !== undefined && parameter.default !== null) {
-      const shown = typeof parameter.default === 'string' ? parameter.default : exprText(parameter.default as PyExpr);
+      const shown = typeof parameter.default === 'string' ? parameter.default : exprText(parameter.default as PyExpr, depth);
       item += parameter.annotation === undefined ? `=${shown}` : ` = ${shown}`;
     }
     written.push(item);
