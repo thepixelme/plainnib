@@ -1,0 +1,28 @@
+---
+attributes:
+  title: text
+  tone: text
+  more: text
+  open: boolean
+required: [title]
+styles: [./note.css]
+scripts: [./note.js]
+---
+
+## {props.title}
+
+<show when={props.tone}>
+Tone: <Badge label={props.tone} tone={props.tone} />
+</show>
+
+{props.children}
+
+<show when={props.open}>
+This note is open.
+</show>
+
+<show when={props.more}>
+<a href={props.more}>Read more</a>
+</show>
+
+See [the setup guide](../guides/setup.md) for the rest.

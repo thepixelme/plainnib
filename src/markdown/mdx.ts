@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import remarkGfm from 'remark-gfm';
 import remarkMdx from 'remark-mdx';
 import remarkParse from 'remark-parse';
@@ -15,7 +16,8 @@ import { mathSyntax } from './math-syntax.ts';
 import { expandMcpTools } from './mcp-tools.ts';
 import type { CalloutType, DataValue, EsNode, MdNode, MdxAttribute, Position, PropValue, Props, TocHeading } from './nodes.ts';
 import { el, mdText, paragraph, strong, text, walk } from './nodes.ts';
-import { missingValue, NotAllowed, propName, readWhen, WHEN_PARTS } from './show.ts';
+import type { ComponentUse, ComponentValues, OwnComponent } from './own-components.ts';
+import { listed, missingValue, NotAllowed, propName, readWhen, WHEN_PARTS } from './show.ts';
 import { readTypeTable, typeTableHtml, typeTableMarkdown } from './type-table.ts';
 import { isScriptUrl } from '../util.ts';
 
@@ -25,7 +27,7 @@ import { isScriptUrl } from '../util.ts';
  * Fumadocs (MIT), so pages can move between the two; the code is ours.
  */
 
-type AttributeKind = 'text' | 'number' | 'boolean' | 'list' | 'object';
+export type AttributeKind = 'text' | 'number' | 'boolean' | 'list' | 'object';
 
 interface ComponentSpec {
   attributes: Record<string, AttributeKind>;
@@ -127,9 +129,15 @@ const mdxParser = unified().use(remarkParse).use(remarkMdx).use(remarkGfm);
 const mdxMathParser = unified().use(remarkParse).use(remarkMdx).use(remarkGfm).use(mathSyntax);
 
 /** Where a node starts, as `file:line:column`, counted from the top of the file. */
-function where(page: Page, node: { position?: MdNode['position'] }): string {
+function spot(page: Page, node: { position?: MdNode['position'] }): string {
   const start = node.position?.start;
   return start?.line ? `${page.file}:${start.line + page.bodyLine - 1}:${start.column ?? 1}` : page.file;
+}
+
+/** Where a node starts, as `spot` says, and in one of the site's own components, where that is used. */
+function where(page: Page, node: { position?: MdNode['position'] }): string {
+  const at = spot(page, node);
+  return page.component ? `${at} (${page.component.trail})` : at;
 }
 
 function fail(page: Page, node: { position?: MdNode['position'] }, message: string): never {
@@ -151,6 +159,8 @@ export interface MdxCheck {
    * A new map when missing.
    */
   ids?: Map<string, string>;
+  /** The site's own components, in the language of the page's words, by name. */
+  components?: Map<string, OwnComponent>;
 }
 
 /**
@@ -163,7 +173,8 @@ export function parseMdx(page: Page, options: { math?: boolean } = {}): MdNode {
   } catch (error) {
     const problem = error as { line?: number; column?: number; reason?: string; message: string };
     const at = problem.line ? `:${problem.line + page.bodyLine - 1}:${problem.column ?? 1}` : '';
-    throw new Error(`${page.file}${at}: ${problem.reason ?? problem.message}`);
+    const trail = page.component ? ` (${page.component.trail})` : '';
+    throw new Error(`${page.file}${at}${trail}: ${problem.reason ?? problem.message}`);
   }
 }
 
@@ -177,6 +188,9 @@ export function parseMdx(page: Page, options: { math?: boolean } = {}): MdNode {
 export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
   const ids = check.ids ?? new Map<string, string>();
   const { page } = check;
+  /** One of the site's own components, by its tag's name. */
+  const ownComponent = (name: string | null | undefined) => (name && !isHtmlTag(name) && !COMPONENTS[name] ? check.components?.get(name) : undefined);
+  const inlineOwn = (name: string) => ownComponent(name)?.inline === true;
 
   const claimId = (id: PropValue | undefined, node: MdNode) => {
     if (typeof id !== 'string') return;
@@ -211,6 +225,9 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
   }
 
   const readValue = (attribute: MdxAttribute, element: MdNode): PropValue => {
+    // A value a component's tag gave, placed by `{props.name}` (see `applyProps`).
+    const given = givenValues.get(attribute);
+    if (given !== undefined) return given;
     const value = attribute.value;
     if (value === null || value === undefined) return true;
     if (typeof value === 'string') return value;
@@ -229,14 +246,15 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
         page,
         at,
         `the value of "${attribute.name}" is code, and plainnib pages run no code: ${error.message}. ` +
-          `Use plain data: text ("…"), numbers ({2}), true, false, null, lists ({['a', 'b']}) and objects ({{ a: 1 }}).${propsHint(value.value)}`,
+          `Use plain data: text ("…"), numbers ({2}), true, false, null, lists ({['a', 'b']}) and objects ({{ a: 1 }}).${propsHint(value.value, page)}`,
       );
     }
   };
 
-  const linkProp = (value: PropValue | undefined, node: MdNode, label: string) => {
+  /** Resolves an address in an attribute, read from the file it is written in: `from`, when a component's tag gave it. */
+  const linkProp = (value: PropValue | undefined, node: MdNode, label: string, from = page.file) => {
     if (typeof value !== 'string') return undefined;
-    const resolved = resolveLink(value, page.file, check.targets);
+    const resolved = resolveLink(value, from, check.targets);
     // The message reads "page.mdx:6:1: the card links to …".
     check.noteLink(value, resolved && { ...resolved, broken: undefined }, `${where(page, node)}:`);
     if (resolved?.broken) check.warn(`${where(page, node)}: ${label} ${resolved.broken}.`);
@@ -262,6 +280,53 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
     return { type: 'lgInclude', position: node.position, data: { include: { path, props, at: where(page, node) } } };
   };
 
+  /** Whether a tag may sit inside a sentence: an HTML tag, or one of the site's own components with "inline: true". */
+  const wordTag = (node: MdNode | undefined) => node?.type === 'mdxJsxFlowElement' && node.name !== 'include' && (isHtmlTag(node.name ?? '') || inlineOwn(node.name ?? ''));
+  /**
+   * The tags on one line, from `node` on and the next in `queue`, when one of them is one of the
+   * site's own components that sits inside a sentence: MDX reads them as blocks, one after another.
+   */
+  const wordRun = (node: MdNode, queue: MdNode[]): MdNode[] | undefined => {
+    if (!wordTag(node)) return undefined;
+    const run = [node];
+    for (const next of queue) {
+      if (!wordTag(next) || next.position?.start.line !== run.at(-1)?.position?.end.line) break;
+      run.push(next);
+    }
+    return run.some((element) => inlineOwn(element.name ?? '')) ? run : undefined;
+  };
+
+  /**
+   * A tag of one of the site's own components: its attributes checked as a built-in component's
+   * are, and what it holds read here, in the file it is written in. Its place is kept, for
+   * `src/markdown/include.ts` to put the component's content in, as it does an included file's.
+   */
+  const ownSlot = (node: MdNode, component: OwnComponent, values: Props, origins: Record<string, string>): MdNode => {
+    const name = component.name;
+    if (node.type === 'mdxJsxTextElement' && !component.inline) {
+      fail(page, node, `<${name}> has to start on a line of its own, with a blank line before it. To use it inside a sentence, set "inline: true" in ${component.file}.`);
+    }
+    const props: Props = {};
+    const from: Record<string, string> = {};
+    for (const [key, value] of Object.entries(values)) {
+      const kind = component.attributes[key];
+      if (!kind) {
+        check.warn(`${where(page, node)}: <${name}> has no "${key}" attribute, so it is ignored. ${component.file} lists its attributes.`);
+        continue;
+      }
+      props[key] = asKind(value, kind) ?? fail(page, node, `"${key}" on <${name}> must be ${KIND_NAMES[kind]}.`);
+      from[key] = origins[key] ?? page.file;
+    }
+    for (const key of component.required) {
+      if (props[key] === undefined) fail(page, node, `<${name}> needs a "${key}".`);
+    }
+    if (component.empty && (node.children ?? []).length > 0) fail(page, node, `<${name}> holds nothing. Write it as <${name} … />.`);
+    prepareChildren(node, name);
+    const slot: MdNode = { type: 'lgComponent', position: node.position, children: node.children ?? [] };
+    componentUses.set(slot, { component, values: props, origins: from, spot: spot(page, node), at: where(page, node), ...(page.component ? { trail: page.component.trail } : {}) });
+    return slot;
+  };
+
   /** Checks an element and reads its attributes. Returns the blocks that take its place, for a component that expands. */
   const prepareElement = (node: MdNode, parentName: string | undefined): MdNode[] | undefined => {
     const name = node.name;
@@ -271,14 +336,19 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
       fail(page, node, '<include> has to be on a line of its own, with a blank line before and after it.');
     }
     const values: Props = {};
+    /** The file each value is written in: this one, or for a value a component's tag gave, the file that wrote it. */
+    const origins: Record<string, string> = {};
     for (const attribute of node.attributes ?? []) {
       if (attribute.type !== 'mdxJsxAttribute' || !attribute.name) {
         fail(page, node, `<${name}> takes its attributes one by one; {...} can't be used, because pages run no code.`);
       }
       if (!isHtmlTag(name) && COMPONENTS[name]?.ignored?.includes(attribute.name)) continue;
       values[attribute.name] = readValue(attribute, node);
+      origins[attribute.name] = valueOrigins.get(attribute) ?? page.file;
     }
     delete node.attributes;
+    const own = ownComponent(name);
+    if (own) return [ownSlot(node, own, values, origins)];
     const props: Props = {};
     const copyProps: Props = {};
     /** The file an `<img>` shows, whose size is read (see `src/markdown/images.ts`). */
@@ -290,7 +360,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
         props[key] = value;
         copyProps[key] = value;
         if (key === 'href' || key === 'src') {
-          const resolved = linkProp(value, node, `<${name}>`);
+          const resolved = linkProp(value, node, `<${name}>`, origins[key]);
           if (resolved?.refused) {
             delete props[key];
             delete copyProps[key];
@@ -309,11 +379,13 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
     } else {
       const spec = COMPONENTS[name];
       if (!spec) {
+        const names = [...(check.components?.keys() ?? [])];
         fail(
           page,
           node,
           `<${name}> isn't one of plainnib's components. They are: ${Object.keys(COMPONENTS).join(', ')}. ` +
-            'Lowercase tags such as <kbd> are kept as HTML.',
+            'Lowercase tags such as <kbd> are kept as HTML. ' +
+            (names.length > 0 ? `This site's own are: ${names.join(', ')}.` : `A site's own components are .mdx files in ${COMPONENTS_FOLDER}/, named after them.`),
         );
       }
       if (node.type === 'mdxJsxTextElement') {
@@ -337,6 +409,8 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
           continue;
         }
         props[key] = asKind(value, kind) ?? fail(page, node, `"${key}" on <${name}> must be ${KIND_NAMES[kind]}.`);
+        // A file a component's tag names is read from the file that names it, as an address is.
+        if (FILE_ATTRIBUTES.has(key) && typeof props[key] === 'string') props[key] = rebase(props[key], origins[key] ?? page.file, page.file);
       }
       for (const key of spec.required ?? []) {
         if (props[key] === undefined) fail(page, node, `<${name}> needs a "${key}".`);
@@ -349,7 +423,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
       }
       Object.assign(copyProps, props);
       if (name === 'Card') {
-        const href = linkProp(props.href, node, 'the card');
+        const href = linkProp(props.href, node, 'the card', origins.href);
         if (href?.refused) {
           delete props.href;
           delete copyProps.href;
@@ -358,7 +432,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
           copyProps.href = href.markdown;
         }
         if (typeof props.icon === 'string' && IMAGE_PATH.test(props.icon)) {
-          const icon = linkProp(props.icon, node, 'the card icon');
+          const icon = linkProp(props.icon, node, 'the card icon', origins.icon);
           if (!icon?.refused) {
             props.iconSrc = icon?.html ?? props.icon;
             props.iconMask = /\.svg$/i.test(props.icon) && !/\.color\.svg$/i.test(props.icon);
@@ -394,6 +468,8 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
     const holds = isHtmlTag(name) ? undefined : COMPONENTS[name]?.holds;
     if (holds) {
       for (const child of node.children ?? []) {
+        // What one of the site's own components holds is checked when it is put in (see `src/markdown/include.ts`).
+        if (child.type === 'lgChildren') continue;
         if (!isElement(child) || !holds.includes(child.name ?? '')) {
           fail(page, child, `<${name}> can only hold ${holds.map((h) => `<${h}>`).join(' and ')}.`);
         }
@@ -446,7 +522,7 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
           fail(
             page,
             node,
-            `a {…} expression is code, and plainnib pages run no code. Write the text out, or use {/* … */} for a comment.${propsHint(node.value)}`,
+            `a {…} expression is code, and plainnib pages run no code. Write the text out, or use {/* … */} for a comment.${propsHint(node.value, page)}`,
           );
         }
         continue; // a comment
@@ -457,8 +533,21 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
         kept.push(includeSlot(include));
         continue;
       }
+      // A component that sits inside a sentence, on a line of its own, is a line of words, with the tags beside it on the same line.
+      const run = wordRun(node, queue);
+      if (run) {
+        queue.splice(0, run.length - 1);
+        const words = run.flatMap((element, i) => {
+          const why = `<${element.name}> sits inside a sentence ("inline: true"), so it holds only words`;
+          const inline: MdNode = { ...element, type: 'mdxJsxTextElement', children: toInline(element.children ?? [], page, inlineOwn, why) };
+          return i > 0 ? [text(' '), inline] : [inline];
+        });
+        const end = run.at(-1)?.position?.end;
+        queue.unshift({ type: 'paragraph', children: words, ...(node.position && end ? { position: { start: node.position.start, end } } : {}) });
+        continue;
+      }
       // A line holding only components, such as `<Tab value="npm">Text</Tab>`, is read as those components.
-      if (node.type === 'paragraph' && onlyComponents(node)) {
+      if (node.type === 'paragraph' && onlyComponents(node, inlineOwn)) {
         const elements = (node.children ?? []).filter(isElement).map((element) => {
           const inline = element.children ?? [];
           return {
@@ -497,12 +586,90 @@ export function prepareMdx(tree: MdNode, check: MdxCheck): Map<string, string> {
   return ids;
 }
 
+/** Where the site's own components are: `.mdx` files in this folder, at the top of the content folder. */
+export const COMPONENTS_FOLDER = '_components';
+
+/** A tag of one of the site's own components, read by `prepareMdx`, by the node that keeps its place. */
+export const componentUses = new WeakMap<MdNode, ComponentUse>();
+/** Values that a component's tag gave, placed in an attribute by `{props.name}` (see `applyProps`). */
+const givenValues = new WeakMap<MdxAttribute, PropValue>();
+/** The file each placed value is written in, so an address in it is read from there. */
+const valueOrigins = new WeakMap<MdxAttribute, string>();
+
+/** The attributes of built-in components that name a file, read from the file that names it. */
+const FILE_ATTRIBUTES = new Set(['src', 'file', 'path']);
+
+/**
+ * A relative path written in `from`, rewritten to be read from `to` instead, such as a schema's
+ * path that a page gives one of its components. Anything else is left as it is.
+ */
+function rebase(path: string, from: string, to: string): string {
+  if (from === to || path === '' || path.startsWith('/') || path.startsWith('#') || /^[a-z][a-z\d+.-]*:/i.test(path)) return path;
+  const target = posix.join(posix.dirname(from), path);
+  const rebased = posix.relative(posix.dirname(to), target);
+  return rebased.startsWith('.') ? rebased : `./${rebased}`;
+}
+
+/** Nodes that are words already, such as those `{props.name}` gives inside a tag. */
+const PHRASING = new Set(['text', 'emphasis', 'strong', 'delete', 'inlineCode', 'link', 'linkReference', 'image', 'imageReference', 'break', 'mdxTextExpression', 'mdxJsxTextElement', 'inlineMath', 'footnoteReference']);
+
+/** What each kind of block is called, for messages about content that must be words. */
+const BLOCK_NAMES: Record<string, string> = {
+  heading: 'a heading',
+  list: 'a list',
+  code: 'a code block',
+  blockquote: 'a quote',
+  thematicBreak: 'a line across',
+  table: 'a table',
+  lgMath: 'a block of math',
+  paragraph: 'a second paragraph',
+};
+
+/**
+ * Turns the blocks of a component that sits inside a sentence into words: its body, or what a tag
+ * of it on a line of its own holds. A paragraph becomes its words; tags and `{…}` on lines of their
+ * own become the same inside the sentence, with a space between them. Anything else, such as a
+ * heading, a list, a blank line or one of the built-in components, stops the build, with `why`.
+ */
+export function toInline(nodes: MdNode[], page: Page, inlineOwn: (name: string) => boolean, why: string): MdNode[] {
+  const words: MdNode[] = [];
+  let paragraphs = 0;
+  for (const node of nodes) {
+    // A comment.
+    if (node.type === 'mdxFlowExpression' && (node.data?.estree?.body.length ?? 0) === 0) continue;
+    let inline: MdNode;
+    if (node.type === 'paragraph' && ++paragraphs === 1) {
+      if (words.length > 0) words.push(text(' '));
+      words.push(...(node.children ?? []));
+      continue;
+    }
+    const name = node.name ?? '';
+    if (PHRASING.has(node.type)) inline = node;
+    else if (node.type === 'mdxFlowExpression') inline = { ...node, type: 'mdxTextExpression' };
+    else if (node.type === 'mdxJsxFlowElement' && name !== 'include' && (isHtmlTag(name) || inlineOwn(name))) {
+      inline = { ...node, type: 'mdxJsxTextElement', children: toInline(node.children ?? [], page, inlineOwn, why) };
+    } else {
+      const what = node.type === 'mdxJsxFlowElement' ? `<${name}>, which has to start on a line of its own` : (BLOCK_NAMES[node.type] ?? 'a block');
+      fail(page, node, `${why}: one paragraph, with no blank lines, lists or headings in it, but this is ${what}.`);
+    }
+    // Words already in a line, such as those `{props.name}` gives inside a tag, stay as they are; blocks get a space between them.
+    if (words.length > 0 && inline !== node) words.push(text(' '));
+    words.push(inline);
+  }
+  return words;
+}
+
 const SHOW_EXAMPLE = "<show when={props.framework === 'astro'}>";
 const AUTO_TYPE_TABLE_EXAMPLE = 'Name a TypeScript file, written relative to this page, and the type it exports: <AutoTypeTable path="./types.ts" name="Options" />.';
 
 /** Added to the "is code" messages when the code reads `props`. */
-const propsHint = (source: string | undefined) =>
-  /\bprops\b/.test(source ?? '') ? ' Only props.name on its own is read, as the value of the [name] folder the page sits in.' : '';
+const propsHint = (source: string | undefined, page: Page) => {
+  if (!/\bprops\b/.test(source ?? '')) return '';
+  const own = page.component?.component;
+  return own
+    ? ` Only props.name on its own is read, as one of <${own.name}>'s attributes, or \`…\${props.name}…\` in an attribute.`
+    : ' Only props.name on its own is read, as the value of the [name] folder the page sits in.';
+};
 
 /** The one expression in `{…}`, when there is exactly one. */
 const onlyExpression = (estree: { body: EsNode[] } | undefined) => (estree?.body.length === 1 ? estree.body[0]?.expression : undefined);
@@ -517,6 +684,9 @@ const propsApplied = new WeakSet<MdNode>();
  * false. Names and conditions in hidden content are checked too, so a mistake stops every
  * variant's build, not only the one that shows it. Anything else in `{…}` is left for the usual checks.
  *
+ * In one of the site's own components (`page.component`), `props` is its tag's attributes instead
+ * (see `componentValues`).
+ *
  * `prepareMdx` does this first. It is done earlier, by itself, when part of a file is looked for
  * in what the page shows, such as an included section (see `src/markdown/include.ts`). A tree is
  * read once: reading it again would number its tabs again, without the hidden ones.
@@ -524,38 +694,14 @@ const propsApplied = new WeakSet<MdNode>();
 export function applyProps(tree: MdNode, page: Page): void {
   if (propsApplied.has(tree)) return;
   propsApplied.add(tree);
+  if (page.component) {
+    componentValues(tree, page);
+    return;
+  }
   const valueOf = (name: string, subject: string, at: { position?: Position }): string => {
     const props = page.props ?? {};
     if (Object.hasOwn(props, name)) return props[name] ?? '';
     fail(page, at, missingValue(subject, name, Object.keys(props)));
-  };
-
-  /** Whether a `<show>`'s condition holds. */
-  const condition = (node: MdNode): boolean => {
-    let when: MdxAttribute | undefined;
-    for (const attribute of node.attributes ?? []) {
-      const at = attribute.position ? attribute : node;
-      if (attribute.type !== 'mdxJsxAttribute' || !attribute.name) {
-        fail(page, node, "<show> takes its attributes one by one; {...} can't be used, because pages run no code.");
-      }
-      if (attribute.name !== 'when') fail(page, at, `<show> takes only "when", not "${attribute.name}", such as ${SHOW_EXAMPLE}.`);
-      if (when) fail(page, at, '<show> has "when" twice. Join the conditions with && or || in one "when".');
-      when = attribute;
-    }
-    if (!when) fail(page, node, `<show> needs a "when", such as ${SHOW_EXAMPLE}.`);
-    const value = when.value;
-    const expression = typeof value === 'object' && value !== null ? onlyExpression(value.data?.estree) : undefined;
-    if (!expression) fail(page, when.position ? when : node, `"when" on <show> needs a condition in braces, such as ${SHOW_EXAMPLE}.`);
-    try {
-      return readWhen(expression, page.body, (name, part) => valueOf(name, '"when" on <show>', { position: esPosition(part) ?? node.position }));
-    } catch (error) {
-      if (!(error instanceof NotAllowed)) throw error;
-      fail(
-        page,
-        { position: esPosition(error.node) ?? node.position },
-        `"when" on <show> ${error.message}. It may use only ${WHEN_PARTS}, because pages run no code.`,
-      );
-    }
   };
 
   /** Reads a node's children. Hidden content is only checked, and left for its `<show>` to take out. */
@@ -564,7 +710,7 @@ export function applyProps(tree: MdNode, page: Page): void {
     const kept: MdNode[] = [];
     for (const node of parent.children) {
       if (isElement(node) && node.name === 'show') {
-        const shown = condition(node);
+        const shown = condition(node, page, (name, at) => valueOf(name, '"when" on <show>', at));
         visit(node, hidden || !shown);
         if (shown) kept.push(...(node.children ?? []));
         continue;
@@ -586,19 +732,179 @@ export function applyProps(tree: MdNode, page: Page): void {
           if (!hidden) attribute.value = words;
         }
       }
-      const tabs = isElement(node) && node.name === 'Tabs' ? tabsOf(node) : [];
-      tabs.forEach((tab, i) => {
-        tab.data = { ...tab.data, tabIndex: i };
-      });
+      const tabs = numberTabs(node);
       visit(node, hidden);
       // A tab group whose tabs are all hidden is left out, rather than shown as an empty row of buttons.
-      if (tabs.length > 0 && tabsOf(node).length === 0) continue;
+      if (tabs > 0 && tabsOf(node).length === 0) continue;
       kept.push(node);
     }
     if (!hidden) parent.children = kept;
   };
 
   visit(tree, false);
+}
+
+/** Whether a `<show>`'s condition holds, reading each `props.name` with `valueOf`. */
+function condition(node: MdNode, page: Page, valueOf: (name: string, at: { position?: Position }) => string): boolean {
+  let when: MdxAttribute | undefined;
+  for (const attribute of node.attributes ?? []) {
+    const at = attribute.position ? attribute : node;
+    if (attribute.type !== 'mdxJsxAttribute' || !attribute.name) {
+      fail(page, node, "<show> takes its attributes one by one; {...} can't be used, because pages run no code.");
+    }
+    if (attribute.name !== 'when') fail(page, at, `<show> takes only "when", not "${attribute.name}", such as ${SHOW_EXAMPLE}.`);
+    if (when) fail(page, at, '<show> has "when" twice. Join the conditions with && or || in one "when".');
+    when = attribute;
+  }
+  if (!when) fail(page, node, `<show> needs a "when", such as ${SHOW_EXAMPLE}.`);
+  const value = when.value;
+  const expression = typeof value === 'object' && value !== null ? onlyExpression(value.data?.estree) : undefined;
+  if (!expression) fail(page, when.position ? when : node, `"when" on <show> needs a condition in braces, such as ${SHOW_EXAMPLE}.`);
+  try {
+    return readWhen(expression, page.body, (name, part) => valueOf(name, { position: esPosition(part) ?? node.position }));
+  } catch (error) {
+    if (!(error instanceof NotAllowed)) throw error;
+    fail(
+      page,
+      { position: esPosition(error.node) ?? node.position },
+      `"when" on <show> ${error.message}. It may use only ${WHEN_PARTS}, because pages run no code.`,
+    );
+  }
+}
+
+/**
+ * Numbers a tab group's tabs as written, so `items` and `defaultIndex` keep pointing at the same
+ * tabs when some are hidden, and says how many there are: none for anything but a tab group.
+ */
+function numberTabs(node: MdNode): number {
+  const tabs = isElement(node) && node.name === 'Tabs' ? tabsOf(node) : [];
+  tabs.forEach((tab, i) => {
+    tab.data = { ...tab.data, tabIndex: i };
+  });
+  return tabs.length;
+}
+
+/**
+ * Reads what one of the site's own components does with the values its tag gives
+ * (`page.component`): `{props.name}` in text becomes the value as text (`{props.name}` on a line of
+ * its own, outside any tag, a paragraph); as an attribute's whole value, the value itself, of any
+ * kind, with the file it is written in, so an address is read from there, or no attribute when the
+ * tag doesn't give it; and `${props.name}` inside backticks, as text. `{props.children}` keeps the
+ * place of what the tag holds, as an `lgChildren` node. `<show when>` works as in pages, where a
+ * missing value and `false` count as false. A name the component doesn't list stops the build.
+ */
+function componentValues(tree: MdNode, page: Page): void {
+  const own = page.component as ComponentValues;
+  const { component } = own;
+  const tag = `<${component.name}>`;
+  /** `{props.children}` placed outside hidden content, which can be once. */
+  let placed = 0;
+
+  const valueOf = (name: string, subject: string, at: { position?: Position }): PropValue | undefined => {
+    if (name === 'children') fail(page, at, `${subject} can't use {props.children}, which places what ${tag} holds. Write it on a line of its own.`);
+    if (!Object.hasOwn(component.attributes, name)) {
+      const names = Object.keys(component.attributes);
+      const has = names.length > 0 ? `it has ${listed(names)}` : 'it has none';
+      fail(page, at, `${subject} asks for "${name}", but ${tag} has no such attribute: ${has}. List it in "attributes" in the frontmatter, such as attributes: { ${name}: text }.`);
+    }
+    return own.values[name];
+  };
+  /** A value as text: nothing when the tag doesn't give it. A list or an object can't be text. */
+  const textOf = (name: string, subject: string, at: { position?: Position }): string => {
+    const value = valueOf(name, subject, at);
+    if (value === undefined || value === null) return '';
+    if (typeof value === 'object') {
+      fail(page, at, `${subject} writes "${name}" as text, but it is ${Array.isArray(value) ? 'a list' : 'an object'}. Give it whole to an attribute, such as items={props.${name}}.`);
+    }
+    return String(value);
+  };
+  /** A value as `<show when>` reads it: a missing value and `false` are empty, so they count as false. */
+  const whenOf = (name: string, at: { position?: Position }): string => {
+    const value = valueOf(name, '"when" on <show>', at);
+    if (value === undefined || value === false) return '';
+    return textOf(name, '"when" on <show>', at);
+  };
+
+  const attributes = (node: MdNode, hidden: boolean) => {
+    const dropped = new Set<MdxAttribute>();
+    for (const attribute of node.attributes ?? []) {
+      const value = attribute.type === 'mdxJsxAttribute' && typeof attribute.value === 'object' && attribute.value !== null ? attribute.value : undefined;
+      const expression = onlyExpression(value?.data?.estree);
+      const at = attribute.position ? attribute : node;
+      const subject = `"${attribute.name}" on <${node.name}>`;
+      const name = propName(expression);
+      if (name !== undefined) {
+        const given = valueOf(name, subject, at);
+        if (hidden) continue;
+        if (given === undefined) {
+          dropped.add(attribute);
+          continue;
+        }
+        givenValues.set(attribute, given);
+        valueOrigins.set(attribute, own.origins[name] ?? component.file);
+        if (typeof given === 'string') attribute.value = given;
+        continue;
+      }
+      // `${props.name}` inside backticks, such as class={`badge badge-${props.tone}`}.
+      const parts = expression?.type === 'TemplateLiteral' ? (expression.expressions ?? []) : [];
+      const quasis = expression?.quasis ?? [];
+      if (parts.length === 0 || quasis.some((quasi) => typeof quasi.value.cooked !== 'string')) continue;
+      let words = quasis[0]?.value.cooked ?? '';
+      parts.forEach((part, i) => {
+        const inner = propName(part);
+        if (inner === undefined) {
+          fail(page, { position: esPosition(part) ?? attribute.position ?? node.position }, `${subject}: inside backticks, only \${props.name} is read, because components run no code.`);
+        }
+        words += textOf(inner, subject, at) + (quasis[i + 1]?.value.cooked ?? '');
+      });
+      if (hidden) continue;
+      // An address that starts with a value is read from the file the value is written in.
+      const first = quasis[0]?.value.cooked === '' ? propName(parts[0]) : undefined;
+      attribute.value = words;
+      valueOrigins.set(attribute, (first !== undefined ? own.origins[first] : undefined) ?? component.file);
+    }
+    if (dropped.size > 0) node.attributes = node.attributes?.filter((attribute) => !dropped.has(attribute));
+  };
+
+  /** Reads a node's children. `inTag` is set inside a tag, where `{props.name}` on a line of its own is text. */
+  const visit = (parent: MdNode, hidden: boolean, inTag: boolean) => {
+    if (!parent.children) return;
+    const kept: MdNode[] = [];
+    for (const node of parent.children) {
+      if (isElement(node) && node.name === 'show') {
+        const shown = condition(node, page, whenOf);
+        visit(node, hidden || !shown, inTag);
+        if (shown) kept.push(...(node.children ?? []));
+        continue;
+      }
+      if (node.type === 'mdxFlowExpression' || node.type === 'mdxTextExpression') {
+        const name = propName(onlyExpression(node.data?.estree));
+        if (name === 'children') {
+          if (!own.children) fail(page, node, `{props.children} places what ${tag} holds, and works only in ${component.file} itself, not in a file it includes.`);
+          if (component.empty) fail(page, node, `{props.children} places what ${tag} holds, but it holds nothing ("empty: true" in its frontmatter). Take out one of the two.`);
+          if (node.type === 'mdxTextExpression' && !component.inline) {
+            fail(page, node, `{props.children} has to be on a line of its own, since what ${tag} holds is blocks, such as paragraphs and lists.`);
+          }
+          if (!hidden && ++placed > 1) fail(page, node, `{props.children} is here a second time. What ${tag} holds can be placed once.`);
+          kept.push({ type: 'lgChildren', position: node.position });
+          continue;
+        }
+        if (name !== undefined) {
+          const words: MdNode = { type: 'text', value: textOf(name, `{props.${name}}`, node), position: node.position };
+          kept.push(node.type === 'mdxFlowExpression' && !inTag ? { type: 'paragraph', children: [words], position: node.position } : words);
+          continue;
+        }
+      }
+      if (isElement(node)) attributes(node, hidden);
+      const tabs = numberTabs(node);
+      visit(node, hidden, inTag || isElement(node));
+      if (tabs > 0 && tabsOf(node).length === 0) continue;
+      kept.push(node);
+    }
+    if (!hidden) parent.children = kept;
+  };
+
+  visit(tree, false, false);
 }
 
 /** A tab group's tabs in the order written, with those on a line of their own and those inside `<show>`. */
@@ -747,8 +1053,13 @@ function onlyInclude(paragraph: MdNode): MdNode | undefined {
   return children.every((child) => child === element || (child.type === 'text' && !child.value?.trim())) ? element : undefined;
 }
 
-function onlyComponents(paragraph: MdNode): boolean {
+/**
+ * Whether a paragraph holds only components, which are then read as blocks. One of the site's own
+ * components that sits inside a sentence (`inlineOwn`) keeps its paragraph.
+ */
+function onlyComponents(paragraph: MdNode, inlineOwn: (name: string) => boolean): boolean {
   const children = paragraph.children ?? [];
+  if (children.some((child) => isElement(child) && inlineOwn(child.name ?? ''))) return false;
   return (
     children.some((child) => isElement(child) && !isHtmlTag(child.name ?? '')) &&
     children.every(
@@ -789,7 +1100,8 @@ function cardIcon(props: Props): MdNode[] {
  */
 export function componentsToHtml(tree: MdNode, strings: Text = ENGLISH): void {
   const counts = { tabs: 0, accordions: 0, schemas: 0 };
-  const all = (nodes: MdNode[] | undefined) => (nodes ?? []).map(convert);
+  // One of the site's own components is its content, in its place.
+  const all = (nodes: MdNode[] | undefined): MdNode[] => (nodes ?? []).flatMap((node) => (node.type === 'lgOwn' ? all(node.children) : [convert(node)]));
 
   const convert = (node: MdNode): MdNode => {
     const alert = node.data?.alert;
@@ -918,8 +1230,8 @@ export function componentsToMarkdown(tree: MdNode, renderHtml: (node: MdNode) =>
     const alert = node.data?.alert;
     if (alert) return [{ type: 'blockquote', children: [paragraph([strong(alert.label)]), ...all(node.children)] }];
     if (node.type === 'schemaView') return schemaViewMarkdown(node, all);
-    // An element a component made shows its copy, or else what it holds.
-    if (node.type === 'lgElement') return node.data?.copy ? all(node.data.copy) : all(node.children);
+    // An element a component made shows its copy, or else what it holds. So does one of the site's own components, whose copy is its Markdown form.
+    if (node.type === 'lgElement' || node.type === 'lgOwn') return node.data?.copy ? all(node.data.copy) : all(node.children);
     // A code block's title goes on a line of its own above it, like a tab's label.
     const title = node.type === 'code' ? node.data?.code?.title : undefined;
     if (title) return [paragraph([strong(title)]), node];

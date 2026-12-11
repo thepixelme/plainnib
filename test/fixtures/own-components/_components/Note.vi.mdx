@@ -1,0 +1,24 @@
+---
+attributes:
+  title: text
+  tone: text
+  more: text
+  open: boolean
+required: [title]
+styles: [./note.css]
+scripts: [./note.js]
+---
+
+## {props.title}
+
+<show when={props.tone}>
+Kiểu: <Badge label={props.tone} tone={props.tone} />
+</show>
+
+{props.children}
+
+<show when={props.more}>
+<a href={props.more}>Đọc thêm</a>
+</show>
+
+Xem [hướng dẫn cài đặt](../guides/setup.md).
