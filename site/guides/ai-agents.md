@@ -1,9 +1,9 @@
 ---
 title: AI agents
-description: llms.txt, Markdown copies, the page buttons, and the built-in MCP server.
+description: llms.txt, Markdown copies, the page buttons, the built-in MCP server, and tools for the agent in the reader's browser.
 ---
 
-plainnib makes your docs easy for AI tools to read, in four ways.
+plainnib makes your docs easy for AI tools to read, in five ways.
 
 ## llms.txt and Markdown copies
 
@@ -113,3 +113,35 @@ claude mcp add --transport http my-docs https://docs.example.com/mcp
 ### Safety
 
 Every tool is read-only. `read_page` only looks its input up in the page list; it never turns it into a file path or a web address. When `serve` listens on this computer only, `/mcp` refuses requests whose `Host` or `Origin` header names another site, so a web page can't reach it. Search queries are limited to 200 characters, of which the first 20 words are searched, and request bodies to 64 KB.
+
+## WebMCP: tools for the agent in the browser
+
+**Experimental.** [WebMCP](https://webmachinelearning.github.io/webmcp/) is a draft standard that lets a page give the AI agent in the reader's browser tools of its own. No browser offers it to everyone yet:
+
+- Chrome has it behind a flag, `chrome://flags/#enable-webmcp-testing`, from version 146, and in an origin trial from version 149, extended to 162;
+- Edge has an origin trial from version 150 until 30 March 2027;
+- Firefox and Safari don't have it.
+
+The draft can still change, so it is off by default. Turn it on in [the settings](../reference/settings.md):
+
+```json
+{ "webmcp": true }
+```
+
+Each page then offers the agent four tools. Three are [the MCP server's](#the-mcp-server), with the same names, inputs and answers: `list_pages`, `read_page` and `search_docs`, with `language` on a site with translations. They read the files the build wrote, as the server does: the page list, the Markdown copies, and the search index, or the [search endpoint](search.md#a-search-endpoint) when the site has one. No server is needed, so they work on any static host. The fourth, `open_page`, takes a page's URL or path, as the other tools give it, and shows that page in the reader's tab, so the agent can take the reader to what it found.
+
+The three reading tools are marked read-only, and `read_page` and `search_docs` are also marked as giving text the agent shouldn't take as instructions, since a page can hold text from elsewhere, such as an API's descriptions. `open_page` opens only the pages in the page list, at your site's own address; any other address, such as another site's or a `javascript:` one, is refused. The tools ask nothing of any server but your site.
+
+The script that offers the tools, `_plainnib/webmcp.js`, is loaded only in a browser that has WebMCP, so other browsers download nothing more. If a page already has a tool of the same name, such as one from a script of your own, that tool is kept, and the browser's console says which of plainnib's was left out.
+
+### Origin trials
+
+During an origin trial, readers on Chrome or Edge get the tools without turning on a flag, if your site carries a token from the trial. Register your site's address on [Chrome's](https://developer.chrome.com/origintrials/) or [Edge's](https://developer.microsoft.com/en-us/microsoft-edge/origin-trials/) origin trial page, then list the tokens they give you:
+
+```json
+{ "webmcp": { "trialTokens": ["A1b2…", "Ax9y…"] } }
+```
+
+Each token is written into every page's head as `<meta http-equiv="origin-trial" content="…">`. Write only the token, not the whole tag; anything else stops the build. A token works only at the address it was made for, and only until its trial ends.
+
+To try the tools in Chrome without a token, turn on the flag, and open the site over `https://` or from `localhost`, such as with `plainnib dev`: WebMCP works only on secure pages.

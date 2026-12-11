@@ -1,7 +1,8 @@
 // @ts-check
 // plainnib browser script: the theme switch, the banner, the menu drawer, the language menu,
 // tabs, the table of contents that follows the reader, "Copy Markdown", the code blocks' copy
-// buttons, search, image zoom, the GitHub star count, and "Was this page helpful?". Every part is
+// buttons, search, image zoom, the GitHub star count, "Was this page helpful?", and with the
+// `webmcp` setting, loading the tools for the agent in the reader's browser. Every part is
 // optional: without it, pages still read fine. Its words follow the page's language.
 
 const root = document.documentElement;
@@ -66,6 +67,7 @@ setupSearch();
 setupZoom();
 setupStars();
 setupFeedback();
+setupWebMcp();
 
 /**
  * The strings the page carries for this script, or nothing when it carries none or they can't be read.
@@ -1270,3 +1272,19 @@ function issueAddress(repo, feedback) {
   ].join('\n');
   return `https://github.com/${repo}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
 }
+
+/**
+ * With the `webmcp` setting, the page's `<html>` carries `data-webmcp`, and in a browser that has
+ * WebMCP, this loads the script that offers the agent in the browser the site's tools (see
+ * webmcp.js, which sits beside this script). Other browsers, and sites without the setting,
+ * download nothing more.
+ * @param {() => Promise<unknown>} load
+ */
+function setupWebMcp(load = () => import('./webmcp.js')) {
+  if (!root.hasAttribute('data-webmcp') || !('modelContext' in document) || !document.modelContext) return;
+  load().catch((error) => console.error('plainnib: the tools for the agent in the browser (WebMCP) could not be loaded.', error));
+}
+
+// The search rules, for webmcp.js, which searches as this script does. It imports them from this
+// same file, so this script runs once.
+export { findResults, makeSnippet, searchTerms };
