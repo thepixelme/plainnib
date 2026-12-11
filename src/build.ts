@@ -157,6 +157,12 @@ export interface BuildOptions {
    * takumi-js isn't looked for, and no picture is made.
    */
   pictures?: 'draw' | 'check' | 'skip';
+  /**
+   * With the `versions` setting, build only the version of this name, at its own addresses, as
+   * `plainnib dev --only-version` does for speed on a large site. A name that isn't one of the
+   * versions built here stops the build.
+   */
+  onlyVersion?: string;
 }
 
 const MINISEARCH_FILE = fileURLToPath(import.meta.resolve('minisearch'));
@@ -199,7 +205,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
    * content folder's.
    */
   const parts: Content[] = [];
-  for (const version of versions?.local ?? [undefined]) {
+  const built = options.onlyVersion === undefined ? versions?.local : [onlyVersionOf(config.versions, options.onlyVersion)];
+  for (const version of built ?? [undefined]) {
     const part = await loadContent(root, { ignore: options.ignore, frontmatter, i18n: languages, ...(version ? { version: versions?.place(version.name) } : {}) });
     if (fonts.size > 0) part.assets = part.assets.filter((file) => !fonts.has(file));
     // A page in `[name]` folders becomes a page for each value, before API pages and copies of untranslated pages take their addresses.
@@ -225,7 +232,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   /** The default version's content, the only one without versions. */
   const main = parts[0] as Content;
   // The default version's addresses have no prefix, so none may start where another version's pages are.
-  if (versions) {
+  // (With `onlyVersion`, the default version may not be built.)
+  if (versions && main.version?.prefix === '') {
     for (const page of main.pages) versions.checkPage(page);
     for (const file of main.assets) versions.checkAsset(file, servedPath(main, file));
   }
@@ -380,7 +388,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     /** A version's home page in the page's language: the page at its first address, or else the first page in its sidebar. */
     const homeIn = (name: string): string => {
       const prefix = versions.place(name).prefix;
-      const home = translations.get(`${language}\n${prefix}`) ?? pagesInOrder(trees.get(scope(name, language)) ?? tree, [])[0];
+      const sidebar = trees.get(scope(name, language));
+      const home = translations.get(`${language}\n${prefix}`) ?? (sidebar && pagesInOrder(sidebar, [])[0]);
       return home ? home.path : (languages?.address(language, prefix) ?? prefix);
     };
     const sameIn = (name: string) => (page ? byPlace.get(`${scope(name, language)}\n${page.baseFile}`) : undefined);
@@ -977,6 +986,20 @@ async function unlistedVersions(root: string, versions: Versions | undefined): P
     `${folders} ${unlisted.length > 1 ? 'are' : 'is'} left out of the site: the folder ${VERSIONS_FOLDER}/ holds copies of the docs' versions, ` +
       `built only when the "versions" setting in ${CONFIG_FILE} lists them, such as {"name": "${unlisted[0]}"}.`,
   ];
+}
+
+/**
+ * The version `onlyVersion` names, to build alone: one of the versions built here. Any other name
+ * stops the build, listing them.
+ */
+export function onlyVersionOf(setting: VersionSetting[] | undefined, name: string): VersionSetting {
+  if (!setting) throw new Error(`Only the version "${name}" was asked for, but ${CONFIG_FILE} has no "versions" setting, so the docs have no versions.`);
+  const local = new Versions(setting).local;
+  const found = local.find((version) => version.name === name);
+  if (found) return found;
+  const elsewhere = setting.some((version) => version.name === name);
+  const why = elsewhere ? `The version "${name}" is hosted elsewhere, at its "url", so it has no pages to build here.` : `There is no version "${name}" in ${CONFIG_FILE}.`;
+  throw new Error(`${why} The versions built here are ${listOf(local.map((version) => `"${version.name}"`), 'en')}.`);
 }
 
 /**

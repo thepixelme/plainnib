@@ -2,7 +2,8 @@ import { watch, type FSWatcher } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
-import { buildSite, type SiteBuild } from '../build.ts';
+import { buildSite, onlyVersionOf, type SiteBuild } from '../build.ts';
+import { loadConfig } from '../config.ts';
 import { MarkdownRenderer } from '../markdown/render.ts';
 import { TypeScriptService } from '../markdown/typescript.ts';
 import { handleNodeRequest } from '../mcp/http.ts';
@@ -15,9 +16,16 @@ export interface DevOptions {
   port: number;
   host: string;
   log?: (message: string) => void;
+  /**
+   * With the `versions` setting, build and serve only the version of this name, at its own
+   * addresses, for speed on a large site. A name that isn't one of the versions built here stops
+   * the server before it starts.
+   */
+  onlyVersion?: string;
 }
 
 export interface DevServer {
+  /** Where the preview starts: the site's home page, or with `onlyVersion`, that version's. */
   url: string;
   close(): Promise<void>;
 }
@@ -26,6 +34,16 @@ export interface DevServer {
 export async function startDev(folder: string, options: DevOptions): Promise<DevServer> {
   const root = resolve(folder);
   const log = options.log ?? console.log;
+  /** Where the site's preview starts: with `onlyVersion`, that version's home page, under its name unless it is the default. */
+  let home = '';
+  if (options.onlyVersion !== undefined) {
+    // Settings that can't be read are shown in the browser, as always, once the server is up.
+    const config = await loadConfig(root).catch(() => undefined);
+    if (config) {
+      const version = onlyVersionOf(config.versions, options.onlyVersion);
+      if (!version.default) home = `${encodeURIComponent(version.name)}/`;
+    }
+  }
   const renderer = new MarkdownRenderer();
   // TypeScript, once a page needs it, runs until the server stops, so a rebuild needn't start it again.
   const typescript = new TypeScriptService(root);
@@ -36,7 +54,7 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
   const rebuild = async () => {
     const started = performance.now();
     try {
-      build = await buildSite(root, { dev: true, renderer, typescript });
+      build = await buildSite(root, { dev: true, renderer, typescript, onlyVersion: options.onlyVersion });
       error = undefined;
       for (const warning of build.warnings) log(`warning: ${withoutControls(warning)}`);
       log(`Built ${build.pages.length} pages in ${Math.round(performance.now() - started)} ms`);
@@ -118,7 +136,7 @@ export async function startDev(folder: string, options: DevOptions): Promise<Dev
 
   const host = options.host === '127.0.0.1' || options.host === '::1' ? 'localhost' : options.host;
   return {
-    url: `http://${host}:${port}${base()}`,
+    url: `http://${host}:${port}${base()}${home}`,
     async close() {
       clearTimeout(timer);
       for (const watcher of watchers) watcher.close();

@@ -119,3 +119,27 @@ For now, the search box finds pages in every version, and `llms.txt` and `llms-f
 ## While you write
 
 `plainnib dev` builds every version, and rebuilds when a file in any version's folder changes.
+
+## Making a version
+
+```bash
+npx plainnib version 2.0
+```
+
+`plainnib version` copies the current docs into `versions/2.0/` and adds the version to `plainnib.json`, so the docs of 2.0 stay as they are while the current docs move on. Run it in the content folder, or give the folder after the name: `plainnib version 2.0 docs`.
+
+It copies the files the build reads from the content folder: pages, `_meta.json` files, components, snippets, images and API files. What the build leaves out stays out: files and folders whose names start with `.`, `node_modules` and links, and at the top of the content folder, `versions/` itself, `plainnib.json`, `package.json` and lock files, and the output folder, `dist` or the one `--out` names.
+
+Then it changes the settings, and says what it changed:
+
+- It adds `{ "name": "2.0" }` to `versions`, after the first entry, the current docs. A site without versions gets the setting, with the current docs first as `{ "name": "latest", "label": "Latest" }`, which you can rename.
+- Each [`openapi` entry](api-reference.md) whose file it copied gets a copy, with its `file` and its `folder` in the version's folder, so the version keeps the API it had.
+- It writes `plainnib.json` back with two spaces for each level, keeping the other settings and their order.
+
+`--default` makes the new version the default one, whose addresses have no prefix, for sites whose current docs are for a release that isn't out yet. A site without versions then names the current docs `next`, at `/next/`.
+
+It refuses, and changes nothing, when `versions/2.0/` is already there, when `versions` lists the name already or `plainnib.json` can't be read, or when the name breaks the rules in [Addresses](#addresses). The files are copied into a hidden folder first, which takes the version's place once they are all there, so a copy that fails leaves nothing behind.
+
+[Edit links](github.md#edit-links) on the new version's pages go to its copy in `versions/`, which is the file to change from then on.
+
+On a large site, `plainnib dev --only-version 2.0` builds and serves only that version, at its own addresses, so you needn't wait for the others. Its version menu still lists them all.
