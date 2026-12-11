@@ -119,7 +119,7 @@ curl -X POST "$MEILISEARCH_URL/keys" -H "Authorization: Bearer $MEILI_MASTER_KEY
   --data '{"description": "Upload the docs", "actions": ["indexes.create", "indexes.get", "indexes.delete", "indexes.swap", "settings.update", "documents.add", "tasks.get"], "indexes": ["docs", "docs-plainnib-*"], "expiresAt": null}'
 ```
 
-Each upload fills a new index, `docs-plainnib-` and the time, sets which fields are searched and filtered, then swaps it with `docs` in one step and deletes the old records. On the first upload, the new index is renamed to `docs`, which needs Meilisearch 1.18 or later; with an older server, make an empty index `docs` first, and the upload swaps instead. Settings changed by hand on `docs`, such as synonyms or ranking rules, aren't carried over. An index `docs-plainnib-` and a time that an upload left more than an hour earlier, as one stopped half-way does, is deleted by the next upload.
+Each upload fills a new index, `docs-plainnib-` and the time, sets which fields are searched and filtered, then swaps it with `docs` in one step and deletes the old records. The upload key reaches only those indexes, and that is enough: Meilisearch shows the task that swaps them only to keys that reach every index, so the upload checks the swap by `docs` itself, which takes the new index's creation time. On the first upload, the new index is renamed to `docs`, which needs Meilisearch 1.18 or later; with an older server, make an empty index `docs` first, and the upload swaps instead. Settings changed by hand on `docs`, such as synonyms or ranking rules, aren't carried over. An index `docs-plainnib-` and a time that an upload left more than an hour earlier, as one stopped half-way does, is deleted by the next upload.
 
 ### Typesense
 

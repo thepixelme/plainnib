@@ -163,6 +163,8 @@ export interface MeiliIndex {
   primaryKey: string | null;
   docs: Map<string, Doc>;
   settings: Record<string, unknown>;
+  /** When the index was made. It moves with the index when indexes are swapped or renamed, as Meilisearch's does. */
+  createdAt: string;
 }
 
 export interface MeiliTask {
@@ -181,16 +183,41 @@ export interface MeiliStandIn extends StandIn {
   tasks: MeiliTask[];
   /** Stops tasks from finishing, so a wait runs out. */
   hold(): void;
+  /** An empty index, as one made by hand. */
+  add(uid: string): void;
+}
+
+export interface MeiliStandInOptions extends StandInOptions {
+  /** Answers as Meilisearch before 1.18 did, without `rename` in swaps. */
+  beforeRename?: boolean;
+  /**
+   * The indexes the key that can write may reach, as a key made with `"indexes"` is limited: names,
+   * or the start of names followed by `*`. Meilisearch refuses it the other indexes, lists only
+   * these, and shows it only their tasks: not those that swap indexes, which have no index of their
+   * own and are shown only to keys that may reach every index. Every index, `["*"]`, by default.
+   */
+  writeIndexes?: string[];
 }
 
 const meiliError = (message: string, code: string, type = 'invalid_request') => ({ message, code, type, link: `https://docs.meilisearch.com/errors#${code}` });
 
-export async function meilisearchStandIn(options: StandInOptions & { beforeRename?: boolean }): Promise<MeiliStandIn> {
+export async function meilisearchStandIn(options: MeiliStandInOptions): Promise<MeiliStandIn> {
   const indexes = new Map<string, MeiliIndex>();
   const tasks: MeiliTask[] = [];
   const seen: Seen[] = [];
   const queue = new Queue(options.delay ?? 2);
   let held = false;
+  // Creation times, a millisecond apart at least, so no two indexes share one.
+  let clock = 0;
+  const now = () => new Date((clock = Math.max(clock + 1, Date.now()))).toISOString();
+  const reach = options.writeIndexes ?? ['*'];
+  /** Whether the key that can write may reach an index, or see a task of it: a task with no index only a key that reaches every index sees. */
+  const reaches = (uid: string | null) =>
+    reach.includes('*') || (uid !== null && reach.some((name) => (name.endsWith('*') ? uid.startsWith(name.slice(0, -1)) : uid === name)));
+  const unreachable = (uid: string): Reply => ({
+    status: 403,
+    body: meiliError(`The API key cannot access the index \`${uid}\`, authorized indexes are ${JSON.stringify(reach)}.`, 'invalid_api_key', 'auth'),
+  });
   const enqueue = (indexUid: string | null, type: string, work: () => MeiliTask['error'], details: MeiliTask['details'] = null): Reply => {
     const task: MeiliTask = { uid: tasks.length, indexUid, status: 'enqueued', type, error: null, details, enqueuedAt: new Date().toISOString() };
     tasks.push(task);
@@ -205,12 +232,13 @@ export async function meilisearchStandIn(options: StandInOptions & { beforeRenam
   const indexOf = (uid: string) => {
     let index = indexes.get(uid);
     if (!index) {
-      index = { primaryKey: null, docs: new Map(), settings: {} };
+      index = { primaryKey: null, docs: new Map(), settings: {}, createdAt: now() };
       indexes.set(uid, index);
     }
     return index;
   };
   const notFound = (uid: string) => meiliError(`Index \`${uid}\` not found.`, 'index_not_found');
+  const described = (uid: string, index: MeiliIndex) => ({ uid, createdAt: index.createdAt, updatedAt: index.createdAt, primaryKey: index.primaryKey });
 
   const stand = await listenOn(async (req, text) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -226,6 +254,9 @@ export async function meilisearchStandIn(options: StandInOptions & { beforeRenam
     if (key !== options.writeKey && !(search && key === options.searchKey)) {
       return { status: 403, body: meiliError('The provided API key is invalid.', 'invalid_api_key', 'auth') };
     }
+    // The index a request names, in its path or, to make one, its body.
+    const named = /^\/indexes\/([^/]+)/.exec(path)?.[1] ?? (path === '/indexes' && method === 'POST' ? (body as { uid?: string })?.uid : undefined);
+    if (key === options.writeKey && named !== undefined && !reaches(named)) return unreachable(named);
     if (search && method === 'POST') {
       const index = indexes.get(search[1] ?? '');
       if (!index) return { status: 404, body: notFound(search[1] ?? '') };
@@ -236,7 +267,7 @@ export async function meilisearchStandIn(options: StandInOptions & { beforeRenam
       const { uid, primaryKey } = body as { uid: string; primaryKey?: string };
       return enqueue(uid, 'indexCreation', () => {
         if (indexes.has(uid)) return meiliError(`Index \`${uid}\` already exists.`, 'index_already_exists');
-        indexes.set(uid, { primaryKey: primaryKey ?? null, docs: new Map(), settings: {} });
+        indexes.set(uid, { primaryKey: primaryKey ?? null, docs: new Map(), settings: {}, createdAt: now() });
         return null;
       });
     }
@@ -246,6 +277,8 @@ export async function meilisearchStandIn(options: StandInOptions & { beforeRenam
       if (options.beforeRename && swaps.some((swap) => 'rename' in swap)) {
         return { status: 400, body: meiliError('Unknown field `rename` inside `[0]`: expected one of `indexes`', 'bad_request') };
       }
+      const outside = swaps.flatMap((swap) => swap.indexes).find((uid) => !reaches(uid));
+      if (outside !== undefined) return unreachable(outside);
       return enqueue(null, 'indexSwap', () => {
         for (const { indexes: [a, b], rename } of swaps) {
           if (!indexes.has(a)) return notFound(a);
@@ -266,20 +299,24 @@ export async function meilisearchStandIn(options: StandInOptions & { beforeRenam
     if (path === '/tasks' && method === 'GET') {
       // Newest first, as Meilisearch lists them.
       const types = url.searchParams.get('types')?.split(',');
-      const results = tasks.filter((each) => !types || types.includes(each.type)).reverse().slice(0, Number(url.searchParams.get('limit') ?? 20));
+      const results = tasks
+        .filter((each) => reaches(each.indexUid) && (!types || types.includes(each.type)))
+        .reverse()
+        .slice(0, Number(url.searchParams.get('limit') ?? 20));
       return { status: 200, body: { results, total: results.length, limit: results.length, from: results[0]?.uid ?? null, next: null } };
     }
     if (path === '/indexes' && method === 'GET') {
       const offset = Number(url.searchParams.get('offset') ?? 0);
       const limit = Number(url.searchParams.get('limit') ?? 20);
-      const all = [...indexes.keys()].sort();
-      const results = all.slice(offset, offset + limit).map((uid) => ({ uid, primaryKey: indexes.get(uid)?.primaryKey ?? null }));
+      const all = [...indexes.keys()].filter(reaches).sort();
+      const results = all.slice(offset, offset + limit).map((uid) => described(uid, indexes.get(uid) as MeiliIndex));
       return { status: 200, body: { results, offset, limit, total: all.length } };
     }
     const task = /^\/tasks\/(\d+)$/.exec(path);
     if (task && method === 'GET') {
       const found = tasks[Number(task[1])];
-      if (!found) return { status: 404, body: meiliError(`Task \`${task[1]}\` not found.`, 'task_not_found') };
+      // A task the key may not see is answered as one that isn't there, as Meilisearch does.
+      if (!found || !reaches(found.indexUid)) return { status: 404, body: meiliError(`Task \`${task[1]}\` not found.`, 'task_not_found') };
       return { status: 200, body: found };
     }
     const settings = /^\/indexes\/([^/]+)\/settings$/.exec(path);
@@ -310,7 +347,7 @@ export async function meilisearchStandIn(options: StandInOptions & { beforeRenam
     const one = /^\/indexes\/([^/]+)$/.exec(path);
     if (one && method === 'GET') {
       const index = indexes.get(one[1] ?? '');
-      return index ? { status: 200, body: { uid: one[1], primaryKey: index.primaryKey } } : { status: 404, body: notFound(one[1] ?? '') };
+      return index ? { status: 200, body: described(one[1] ?? '', index) } : { status: 404, body: notFound(one[1] ?? '') };
     }
     if (one && method === 'DELETE') {
       const uid = one[1] ?? '';
@@ -324,6 +361,9 @@ export async function meilisearchStandIn(options: StandInOptions & { beforeRenam
     tasks,
     hold: () => {
       held = true;
+    },
+    add: (uid) => {
+      indexes.set(uid, { primaryKey: 'id', docs: new Map(), settings: {}, createdAt: now() });
     },
   };
 }

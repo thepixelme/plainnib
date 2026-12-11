@@ -19,7 +19,10 @@ import { searchedDuring, type Snapshot } from '../search-stand-ins.ts';
  *
  * Each test makes a key that can only search, as the search guide says to, uploads the sample
  * site twice, searching the live index all through the second upload, checks that the search key
- * finds records, filters them and can't write, then deletes everything it made.
+ * finds records, filters them and can't write, then deletes everything it made. The Meilisearch
+ * test also uploads with a key it makes as the guide does, limited to its index and the upload's
+ * own: Meilisearch never shows such a key the task that swaps them, so the upload has to check
+ * the swap by the index itself.
  */
 
 const SAMPLE = new URL('../fixtures/sample/', import.meta.url).pathname;
@@ -69,19 +72,36 @@ test('Meilisearch: upload, search with a search-only key, upload again in one sw
   assert.equal(made.status, 201, JSON.stringify(made.body));
   const { key: searchKey, uid } = made.body as { key: string; uid: string };
   const asReader = { authorization: `Bearer ${searchKey}` };
+  let writerUid: string | undefined;
   try {
+    // The key that can write, made as the search guide makes it.
+    const writer = await call(base, '/keys', {
+      method: 'POST',
+      headers: admin,
+      body: JSON.stringify({
+        description: `${NAME} upload`,
+        actions: ['indexes.create', 'indexes.get', 'indexes.delete', 'indexes.swap', 'settings.update', 'documents.add', 'tasks.get'],
+        indexes: [NAME, `${NAME}-plainnib-*`],
+        expiresAt: null,
+      }),
+    });
+    assert.equal(writer.status, 201, JSON.stringify(writer.body));
+    const { key: writeKey } = writer.body as { key: string };
+    writerUid = (writer.body as { uid: string }).uid;
     const service = { name: 'meilisearch', host: base, index: NAME, searchKey };
-    const env = { PLAINNIB_EXTRAS_KEY: MEILI_KEY };
+    const env = { PLAINNIB_EXTRAS_KEY: writeKey };
     const first = await built(service);
     const result = await uploadSearch(first, { keyEnv: 'PLAINNIB_EXTRAS_KEY', env });
     assert.match(result.summary, /^Replaced Meilisearch index /);
+    assert.deepEqual(result.notes, []);
     const { records } = await readSearchRecords(first);
 
-    const found = await call(base, `/indexes/${NAME}/search`, { method: 'POST', headers: asReader, body: JSON.stringify({ q: 'install', filter: 'lang = "en" AND section = "guides"' }) });
+    // The sample's pages sit outside any section, so the first upload is searched by language only.
+    const found = await call(base, `/indexes/${NAME}/search`, { method: 'POST', headers: asReader, body: JSON.stringify({ q: 'install', filter: 'lang = "en"' }) });
     assert.equal(found.status, 200, JSON.stringify(found.body));
     const hits = (found.body as { hits: Record<string, unknown>[] }).hits;
     assert.ok(hits.length > 0);
-    assert.ok(hits.every((hit) => hit.section === 'guides' && hit.lang === 'en' && String(hit.url).startsWith('/')));
+    assert.ok(hits.every((hit) => hit.lang === 'en' && String(hit.url).startsWith('/')));
     const settings = await call(base, `/indexes/${NAME}/settings`, { method: 'GET', headers: admin });
     assert.deepEqual((settings.body as { searchableAttributes: string[] }).searchableAttributes, ['title', 'heading', 'text']);
     assert.deepEqual([...(settings.body as { filterableAttributes: string[] }).filterableAttributes].sort(), ['lang', 'section', 'version']);
@@ -95,13 +115,24 @@ test('Meilisearch: upload, search with a search-only key, upload again in one sw
       const all = await call(base, `/indexes/${NAME}/search`, { method: 'POST', headers: asReader, body: JSON.stringify({ q: '', limit: 1000, attributesToRetrieve: ['id'] }) });
       return (all.body as { hits: { id: string }[] }).hits.map((hit) => hit.id);
     };
-    await searchedDuring(uploadSearch(second, { keyEnv: 'PLAINNIB_EXTRAS_KEY', env }), snapshot, records.map((record) => record.id), next.map((record) => record.id));
+    const again = uploadSearch(second, { keyEnv: 'PLAINNIB_EXTRAS_KEY', env });
+    await searchedDuring(again, snapshot, records.map((record) => record.id), next.map((record) => record.id));
+    assert.deepEqual((await again).notes, []);
     const indexes = await call(base, '/indexes?limit=1000', { method: 'GET', headers: admin });
     const names = (indexes.body as { results: { uid: string }[] }).results.map((index) => index.uid).filter((name) => name.startsWith(NAME));
     assert.deepEqual(names, [NAME], 'only the live index is left');
+    // The second upload's new page is in the section "guides", which the tab filter asks for.
+    const inGuides = await call(base, `/indexes/${NAME}/search`, { method: 'POST', headers: asReader, body: JSON.stringify({ q: 'installing', filter: 'lang = "en" AND section = "guides"' }) });
+    const guideHits = (inGuides.body as { hits: Record<string, unknown>[] }).hits;
+    assert.ok(guideHits.length > 0);
+    assert.ok(guideHits.every((hit) => hit.section === 'guides'));
   } finally {
-    await call(base, `/indexes/${NAME}`, { method: 'DELETE', headers: admin });
+    // The live index, and any an upload that failed left.
+    const indexes = await call(base, '/indexes?limit=1000', { method: 'GET', headers: admin });
+    const names = ((indexes.body as { results?: { uid: string }[] } | undefined)?.results ?? []).map((index) => index.uid).filter((name) => name === NAME || name.startsWith(`${NAME}-plainnib-`));
+    for (const name of names) await call(base, `/indexes/${name}`, { method: 'DELETE', headers: admin });
     await call(base, `/keys/${uid}`, { method: 'DELETE', headers: admin });
+    if (writerUid) await call(base, `/keys/${writerUid}`, { method: 'DELETE', headers: admin });
   }
 });
 
@@ -122,11 +153,12 @@ test('Typesense: upload, search with a search-only key, upload again by moving t
     assert.match(result.summary, /^Pointed Typesense alias /);
     const { records } = await readSearchRecords(first);
 
-    const found = await search('install', 'lang:=en && section:=guides');
+    // The sample's pages sit outside any section, so the first upload is searched by language only.
+    const found = await search('install', 'lang:=en');
     assert.equal(found.status, 200, JSON.stringify(found.body));
     const hits = (found.body as { hits: { document: Record<string, unknown> }[] }).hits;
     assert.ok(hits.length > 0);
-    assert.ok(hits.every(({ document }) => document.section === 'guides' && document.lang === 'en' && String(document.url).startsWith('/') && typeof document.path === 'string'));
+    assert.ok(hits.every(({ document }) => document.lang === 'en' && String(document.url).startsWith('/') && typeof document.path === 'string'));
     const write = await call(base, `/collections/${NAME}/documents`, { method: 'POST', headers: asReader, body: JSON.stringify({ id: 'x', title: 'x', heading: '', text: '', lang: 'en', version: '', section: '' }) });
     assert.ok(write.status === 401 || write.status === 403, String(write.status));
 
@@ -136,6 +168,11 @@ test('Typesense: upload, search with a search-only key, upload again by moving t
     const firstCollection = ((await call(base, `/aliases/${NAME}`, { method: 'GET', headers: admin })).body as { collection_name: string }).collection_name;
     await searchedDuring(uploadSearch(second, { keyEnv: 'PLAINNIB_EXTRAS_KEY', env }), snapshot, records.map((record) => record.id), next.map((record) => record.id));
     assert.equal((await call(base, `/collections/${firstCollection}`, { method: 'GET', headers: admin })).status, 404, 'the old collection was removed');
+    // The second upload's new page is in the section "guides", which the tab filter asks for.
+    const inGuides = await search('installing', 'lang:=en && section:=guides');
+    const guideHits = (inGuides.body as { hits: { document: Record<string, unknown> }[] }).hits;
+    assert.ok(guideHits.length > 0);
+    assert.ok(guideHits.every(({ document }) => document.section === 'guides'));
   } finally {
     const alias = await call(base, `/aliases/${NAME}`, { method: 'GET', headers: admin });
     const collection = (alias.body as { collection_name?: string } | undefined)?.collection_name;

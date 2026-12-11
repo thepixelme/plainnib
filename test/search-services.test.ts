@@ -607,7 +607,7 @@ test('Meilisearch: a lost answer or a late task is checked before the live index
       uploadSearch(site.dist, uploadOptions({ fetch: blind })),
       new RegExp(
         `^Error: ${reach}: other side closed\\. Looking for its task failed too: ${reach}: connection reset\\. So it may have been queued, and nothing was deleted\\. ` +
-          'See GET /tasks\\?types=indexSwap on the server\\. If a task to swap "(docs-plainnib-\\d+t\\d+)" with "docs" is there and succeeds, "docs" has the new records, and "\\1" the old ones: delete "\\1" by hand\\. ' +
+          'See GET /tasks\\?types=indexSwap on the server, with the master key\\. If a task to swap "(docs-plainnib-\\d+t\\d+)" with "docs" is there and succeeds, "docs" has the new records, and "\\1" the old ones: delete "\\1" by hand\\. ' +
           'If there is none, or it fails, "docs" is as it was: delete "\\1" by hand\\.$',
       ),
     );
@@ -640,13 +640,140 @@ test('Meilisearch before 1.18, which has no "rename": the first upload says what
     );
     assert.deepEqual([...stand.indexes.keys()], [], 'the new index was deleted');
     // With an empty index made first, the upload swaps, which older servers know.
-    stand.indexes.set('docs', { primaryKey: 'id', docs: new Map(), settings: {} });
+    stand.add('docs');
     const result = await uploadSearch(site.dist, uploadOptions());
     assert.match(result.summary, /^Replaced Meilisearch index "docs" at /);
     assert.deepEqual([...stand.indexes.keys()], ['docs']);
     assert.ok((stand.indexes.get('docs')?.docs.size ?? 0) > 0);
   } finally {
     await stand.close();
+  }
+});
+
+test("Meilisearch with the guide's key, which can't see swaps: the live index's creation time shows the swap is done", async () => {
+  // As the search guide makes it: limited to the live index and the upload's own.
+  const limited = { writeKey: WRITE_KEY, searchKey: SEARCH_KEY, writeIndexes: ['docs', 'docs-plainnib-*'] };
+  const stand = await meilisearchStandIn({ ...limited, delay: 15 });
+  try {
+    const site = await builtWith(meili(stand.url), SAMPLE);
+    const { records } = await readSearchRecords(site.dist);
+    const ids = (list: { id: string }[]) => list.map((record) => record.id).sort();
+    const isSwap = (method: string, url: string) => method === 'POST' && url.endsWith('/swap-indexes');
+    const reach = `Couldn't reach Meilisearch at ${literal(stand.url)}`;
+    /** The last swap's task, which the key that can write is told isn't there, as Meilisearch tells it. */
+    const lastSwap = async () => {
+      const swap = stand.tasks.filter((task) => task.type === 'indexSwap').at(-1);
+      assert.ok(swap);
+      const asked = await fetch(`${stand.url}/tasks/${swap.uid}`, { headers: { authorization: `Bearer ${WRITE_KEY}` } });
+      assert.equal(asked.status, 404);
+      return swap;
+    };
+    const clear = async () => {
+      await pause(50);
+      for (const name of stand.indexes.keys()) if (name !== 'docs') stand.indexes.delete(name);
+    };
+
+    // The first upload names the new index "docs", and says nothing more.
+    const first = await uploadSearch(site.dist, uploadOptions());
+    assert.match(first.summary, /^Replaced Meilisearch index "docs" at http:\/\/127\.0\.0\.1:\d+ with \d+ records, swapped in at once, in \d+\.\d s\.$/);
+    assert.deepEqual(first.notes, []);
+    assert.deepEqual([...stand.indexes.keys()], ['docs']);
+    assert.deepEqual([...(stand.indexes.get('docs')?.docs.keys() ?? [])].sort(), ids(records));
+    assert.equal((await lastSwap()).status, 'succeeded');
+
+    // A later upload swaps the new index in at once, with the live index searched all through it, then deletes the old records.
+    const second = await builtWith(meili(stand.url), SAMPLE, NEW_PAGE);
+    const next = (await readSearchRecords(second.dist)).records;
+    const snapshot: Snapshot = async () => {
+      const response = await fetch(`${stand.url}/indexes/docs/search`, { method: 'POST', headers: { authorization: `Bearer ${SEARCH_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ q: '' }) });
+      return ((await response.json()) as { hits: { id: string }[] }).hits.map((hit) => hit.id);
+    };
+    const later = uploadSearch(second.dist, uploadOptions());
+    await searchedDuring(later, snapshot, ids(records), ids(next));
+    assert.deepEqual((await later).notes, []);
+    assert.deepEqual([...stand.indexes.keys()], ['docs'], 'the old records were deleted');
+    assert.equal((await lastSwap()).status, 'succeeded');
+    assert.ok(stand.tasks.every((task) => task.status === 'succeeded'));
+
+    // The swap carried out, its answer lost: the key sees no swaps at all, so the live index tells.
+    const lost = await uploadSearch(site.dist, uploadOptions({ fetch: losing(isSwap) }));
+    assert.match(
+      lost.notes[0] ?? '',
+      new RegExp(`^Meilisearch's answer when asked to swap "docs-plainnib-\\d+t\\d+" with "docs" was lost \\(${reach}: other side closed\\), but "docs" has the new records now, as its creation time shows, so it was carried out all the same\\.$`),
+    );
+    assert.deepEqual([...stand.indexes.keys()], ['docs']);
+    const kept = [...(stand.indexes.get('docs')?.docs.keys() ?? [])];
+
+    // Never carried out: "docs" doesn't change before the wait runs out, and nothing is deleted, as the swap may still be waiting.
+    const dropping: typeof fetch = (input, init) => (isSwap(init?.method ?? 'GET', String(input)) ? unreached() : fetch(input, init));
+    const deletes = () => stand.seen.filter((seen) => seen.method === 'DELETE').length;
+    let before = deletes();
+    const notQueued = await uploadSearch(site.dist, uploadOptions({ fetch: dropping, taskTimeout: 300 })).then(
+      () => assert.fail('the upload goes through'),
+      (error: Error) => error.message,
+    );
+    const said = new RegExp(
+      `^${reach}: other side closed\\. The key sees no task to swap "(docs-plainnib-\\d+t\\d+)" with "docs", but Meilisearch shows tasks that swap indexes only to keys that may reach every index, ` +
+        'and after 0\\.3 s "docs" doesn\'t have the new records\\. So it may not have been queued, or may still be waiting, and nothing was deleted\\. ' +
+        'If GET /indexes/docs shows "createdAt": "([^"]+)" later, the time "\\1" was made, "docs" has the new records, and "\\1" the old ones: delete "\\1" by hand\\. ' +
+        'If it doesn\'t, "docs" is as it was: delete "\\1" by hand\\.$',
+    ).exec(notQueued);
+    assert.ok(said, notQueued);
+    assert.equal(stand.indexes.get(said[1] ?? '')?.createdAt, said[2], 'the message gives the time the new index was made');
+    assert.equal(deletes(), before, 'nothing was deleted');
+    assert.deepEqual([...(stand.indexes.get('docs')?.docs.keys() ?? [])], kept);
+    await clear();
+
+    // Carried out, and then "docs" can't be read: nothing is deleted, and the message says what to check.
+    let broken = false;
+    const blind = losing(isSwap, () => (broken = true), (input, init) => (broken && String(input).endsWith('/indexes/docs') ? unreached('connection reset') : fetch(input, init)));
+    before = deletes();
+    await assert.rejects(
+      uploadSearch(site.dist, uploadOptions({ fetch: blind })),
+      new RegExp(
+        `^Error: ${reach}: other side closed\\. Checking "docs" failed too: ${reach}: connection reset\\. So it may have been queued, and nothing was deleted\\. ` +
+          'If GET /indexes/docs shows "createdAt": "[^"]+" later, the time "(docs-plainnib-\\d+t\\d+)" was made, "docs" has the new records, and "\\1" the old ones: delete "\\1" by hand\\. ' +
+          'If it doesn\'t, "docs" is as it was: delete "\\1" by hand\\.$',
+      ),
+    );
+    assert.equal(deletes(), before, 'nothing was deleted');
+    await clear();
+
+    // The swap never happens: the wait runs out, and the message says what happens either way.
+    const holding: typeof fetch = (input, init) => {
+      if (isSwap(init?.method ?? 'GET', String(input))) stand.hold();
+      return fetch(input, init);
+    };
+    await assert.rejects(
+      uploadSearch(site.dist, uploadOptions({ fetch: holding, taskTimeout: 300 })),
+      /^Error: Meilisearch hasn't finished its task to swap "(docs-plainnib-\d+t\d+)" with "docs" \(task (\d+)\) after 0\.3 s, as "docs" shows: the key can't see the task itself, since Meilisearch shows tasks that swap indexes only to keys that may reach every index\. It may still finish: see GET \/tasks\/\2 on the server with the master key, then run the upload again\. Until task \2 is done, "docs" keeps the old records\. If it succeeds, "docs" has the new ones, and "\1" the old ones: delete "\1" by hand\. If it fails, "docs" is as it was: delete "\1" by hand\.$/,
+    );
+    assert.equal(stand.indexes.size, 2, 'nothing was deleted');
+  } finally {
+    await stand.close();
+  }
+
+  // The first upload's renaming, its answer lost, then one that never happens.
+  const fresh = await meilisearchStandIn(limited);
+  try {
+    const site = await builtWith(meili(fresh.url), SAMPLE);
+    const isSwap = (method: string, url: string) => method === 'POST' && url.endsWith('/swap-indexes');
+    const lost = await uploadSearch(site.dist, uploadOptions({ fetch: losing(isSwap) }));
+    assert.match(lost.notes[0] ?? '', /^Meilisearch's answer when asked to name "docs-plainnib-\d+t\d+" "docs" was lost \(.*\), but "docs" has the new records now, as its creation time shows, so it was carried out all the same\.$/);
+    assert.deepEqual([...fresh.indexes.keys()], ['docs']);
+
+    fresh.indexes.delete('docs');
+    const holding: typeof fetch = (input, init) => {
+      if (isSwap(init?.method ?? 'GET', String(input))) fresh.hold();
+      return fetch(input, init);
+    };
+    await assert.rejects(
+      uploadSearch(site.dist, uploadOptions({ fetch: holding, taskTimeout: 300 })),
+      /^Error: Meilisearch hasn't finished its task to name "(docs-plainnib-\d+t\d+)" "docs" \(task (\d+)\) after 0\.3 s, as "docs" shows: the key can't see the task itself, since Meilisearch shows tasks that swap indexes only to keys that may reach every index\. It may still finish: see GET \/tasks\/\2 on the server with the master key, then run the upload again\. Until task \2 is done, there is no index "docs"\. If it succeeds, "docs" has the new records\. If it fails, delete "\1" by hand\.$/,
+    );
+    assert.deepEqual([...fresh.indexes.keys()].filter((name) => name === 'docs'), [], 'there is still no index "docs"');
+  } finally {
+    await fresh.close();
   }
 });
 
@@ -709,7 +836,7 @@ test('Meilisearch and Algolia: an upload deletes indexes uploads left more than 
     const left = `docs-plainnib-${ago.long}`;
     // One from five minutes ago may belong to an upload still running.
     const others = [`docs-plainnib-${ago.recent}`, 'docs-by-hand', 'docs-plainnib-latest', `other-plainnib-${ago.long}`];
-    for (const name of [left, ...others]) meiliStand.indexes.set(name, { primaryKey: 'id', docs: new Map(), settings: {} });
+    for (const name of [left, ...others]) meiliStand.add(name);
     const result = await uploadSearch(site.dist, uploadOptions());
     assert.match(result.summary, new RegExp(`swapped in at once, and deleted "${left}", left by an earlier upload, in `));
     assert.deepEqual([...meiliStand.indexes.keys()].sort(), ['docs', ...others].sort());
