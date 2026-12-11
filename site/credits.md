@@ -32,7 +32,8 @@ Ideas we borrowed:
 - translations, and page variants;
 - math, Mermaid diagrams, TypeScript hover info, JavaScript tabs and type tables generated from TypeScript;
 - a site's own components, used in any page without an import, and a stylesheet of the site's own;
-- the notebook, spacious, glass and flux layouts, with tabs in the header.
+- the notebook, spacious, glass and flux layouts, with tabs in the header;
+- offering the docs' tools to the agent in the reader's browser through WebMCP.
 
 Some syntax comes from other projects, so pages move between tools as they are: GitHub's alerts (`> [!NOTE]`), Shiki's `[!code …]` marks, remark-math's `$` and `$$`, and Twoslash's `^?` and `@errors` marks.
 

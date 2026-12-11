@@ -37,6 +37,7 @@
     "assets/mermaid.js",
     "assets/mermaid.css",
     "assets/frames/*.css",
+    "assets/webmcp.js",
     "starter",
     "README.md",
     "LICENSE"
