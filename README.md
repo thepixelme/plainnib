@@ -2,7 +2,9 @@
 
 Turn a folder of Markdown into a docs website, with a built-in MCP server so AI agents can list, read and search your docs.
 
-No framework to learn, nothing to configure, and the output is plain static files you can host anywhere.
+**No framework.** plainnib isn't built on Next.js, React, Vue or any other framework, and it doesn't ask you to use one. You don't set up an app, learn a framework or write any code: you write Markdown and run one command. What you get is plain static files: HTML, CSS, and a few small scripts in plain JavaScript for things like search, which you can host on any static host.
+
+Nothing to configure, either: every setting is optional.
 
 ```bash
 npx plainnib init docs     # start a site in a new docs folder
@@ -61,7 +63,9 @@ npm run dev    # the project's own docs at http://localhost:4180
 
 ## Credits
 
-[Fumadocs](https://fumadocs.dev) (MIT) is our reference for features: we learn what a feature does from its docs and write our own code. See [Credits](site/credits.md) for the details.
+plainnib is made by its contributors: thank you to everyone who has written code or docs, reported a problem, suggested an idea or reviewed a change.
+
+plainnib takes ideas from [Fumadocs](https://fumadocs.dev) and [Docusaurus](https://docusaurus.io), both MIT, but **contains no code from either**. We learn what a feature does from their documentation and write every line ourselves. See [Credits](site/credits.md) for the ideas we borrowed and the packages plainnib is built on.
 
 ## Licence
 
