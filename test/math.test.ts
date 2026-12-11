@@ -211,6 +211,7 @@ test('with "math": true, math is drawn by Temml, loads its stylesheet only where
   assert.match(more, /<div class="callout-content"><div class="math-display"><math display="block">z<\/math><\/div><\/div>/);
   assert.doesNotMatch(String(site.files.get('index.html')?.data), /math\.css/);
 
+  // The stand-in has no licence file, so a line names Temml's licence.
   const css = String(site.files.get('_plainnib/math/math.css')?.data);
   assert.match(css, /^\/\* Temml 0\.14\.1, MIT licence, Copyright \(c\) 2020 Ron Kok: its stylesheet Temml-Local\.css\. \*\/\nmath \{ font-family: math; \}\n\n\/\* plainnib:/);
   assert.match(css, /\.math-display \{/);
@@ -233,6 +234,13 @@ test('with "math": true, math is drawn by Temml, loads its stylesheet only where
 async function mathSite(files: Record<string, string>, settings = '{"math": true}'): Promise<string> {
   return folder({ ...FAKE_TEMML, 'plainnib.json': settings, ...files });
 }
+
+test("math.css starts with the text of Temml's licence file, which can't end the comment early", async () => {
+  const site = await buildSite(await mathSite({ 'node_modules/temml/LICENSE': 'MIT License\n\nCopyright (c) A */ math { color: red }\n', 'index.md': '# Home\n\n$x$\n' }));
+  const css = String(site.files.get('_plainnib/math/math.css')?.data);
+  const licence = 'MIT License\n\nCopyright (c) A * / math { color: red }';
+  assert.ok(css.startsWith(`/*!\nTemml 0.14.1: its stylesheet Temml-Local.css, under this licence, from its file LICENSE:\n\n${licence}\n*/\nmath { font-family: math; }\n`), css);
+});
 
 test('a formula past the limits is shown as code, with a warning naming its file, line and the limit, and the rest is drawn', async () => {
   const long = 'x'.repeat(MAX_MATH_TEX + 1);

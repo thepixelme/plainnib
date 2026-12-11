@@ -269,7 +269,8 @@ test('a hostile OpenAPI file and tool list give warnings, a quick and small buil
 
   let size = 0;
   for (const [path, file] of site.files) {
-    if (file.data === undefined) continue;
+    // What the files make is counted: not the files copied as they are, nor MiniSearch's script, the same in every site.
+    if (file.data === undefined || path === '_plainnib/minisearch.js') continue;
     const data = String(file.data);
     size += Buffer.byteLength(data);
     if (path.endsWith('.html')) {

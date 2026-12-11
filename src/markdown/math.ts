@@ -7,7 +7,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { findExtra, TEMML } from '../extras.ts';
 import { MATH_MEMORY_MB, MAX_MATH_EXPANSIONS, MAX_MATH_HTML, MAX_MATH_TEX, MAX_PAGE_MATH_HTML } from '../limits.ts';
-import { ASSETS_DIR, esc } from '../util.ts';
+import { ASSETS_DIR, esc, licenceComment, readLicence } from '../util.ts';
 import { mathSyntax } from './math-syntax.ts';
 import type { Drawing, Formula, FromMathThread, MathSetup } from './math-worker.ts';
 import { inlineCode, walk, type MdNode } from './nodes.ts';
@@ -69,7 +69,12 @@ export async function loadMath(folder: string): Promise<MathDrawer> {
   }
   theirs = theirs.replace(/@font-face\s*\{[^}]*\}\s*/g, '');
   const ours = await readFile(join(ASSETS_DIR, 'math.css'), 'utf8');
-  const css = `/* Temml ${found.version}, MIT licence, Copyright (c) 2020 Ron Kok: its stylesheet Temml-Local.css. */\n${theirs.trim()}\n\n${ours}`;
+  // Temml's licence, as MIT asks of every copy: the text of its licence file, or without one, a line that names it.
+  const licence = await readLicence(found.folder);
+  const credit = licence
+    ? licenceComment(`Temml ${found.version}: its stylesheet Temml-Local.css, under this licence, from its file ${licence.file}:\n\n${licence.text}`)
+    : `/* Temml ${found.version}, MIT licence, Copyright (c) 2020 Ron Kok: its stylesheet Temml-Local.css. */\n`;
+  const css = `${credit}${theirs.trim()}\n\n${ours}`;
   return {
     css,
     async draw(formulas) {

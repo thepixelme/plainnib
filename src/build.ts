@@ -1,5 +1,5 @@
-import { readdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { readdir, readFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SiteWriter } from './build/writer.ts';
 import { addApiPages, apiEditFile } from './api/pages.ts';
@@ -33,7 +33,7 @@ import { notFoundHtml, renderPage, type LanguageVersion, type VersionLink, type 
 import { previewPictures } from './theme/social.ts';
 import { loadSocialImages, socialFontFiles } from './theme/social-images.ts';
 import { listOf, readSiteText } from './theme/text.ts';
-import { ASSETS_DIR } from './util.ts';
+import { ASSETS_DIR, licenceComment, readLicence } from './util.ts';
 
 /** A file of the built site: either its contents, or the path of a file to copy. */
 export interface OutputFile {
@@ -178,6 +178,39 @@ export interface BuildOptions {
 }
 
 const MINISEARCH_FILE = fileURLToPath(import.meta.resolve('minisearch'));
+let minisearch: Promise<Uint8Array> | undefined;
+
+/**
+ * MiniSearch's module, which the browser loads to search, as sites serve it: the file as it is,
+ * after a comment holding MiniSearch's licence, as MIT asks of every copy. The licence is the file
+ * beside its package.json; without one, the comment names the licence its package.json gives.
+ * Made once, for every build, `dev` and `build` alike.
+ */
+function minisearchScript(): Promise<Uint8Array> {
+  minisearch ??= (async () => {
+    const code = await readFile(MINISEARCH_FILE);
+    const found = await packageHolding(MINISEARCH_FILE, 'minisearch');
+    const named = found?.version ? `MiniSearch ${found.version}` : 'MiniSearch';
+    const licence = found && (await readLicence(found.folder));
+    const text = licence ? `${named}, under this licence, from its file ${licence.file}:\n\n${licence.text}` : `${named}${found?.license ? `, ${found.license} licence` : ''}.`;
+    return Buffer.concat([Buffer.from(licenceComment(text)), code]);
+  })();
+  return minisearch;
+}
+
+/** The package named `name` whose folder holds `file`: the folder, and the version and licence its package.json gives. */
+async function packageHolding(file: string, name: string): Promise<{ folder: string; version?: string; license?: string } | undefined> {
+  for (let at = dirname(file); ; at = dirname(at)) {
+    const manifest = await readFile(join(at, 'package.json'), 'utf8')
+      .then((text) => JSON.parse(text) as Record<string, unknown>)
+      .catch(() => undefined);
+    if (manifest?.name === name) {
+      const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+      return { folder: at, version: text(manifest.version), license: text(manifest.license) };
+    }
+    if (dirname(at) === at) return undefined;
+  }
+}
 
 /** Builds a content folder into the files of a static site, in memory. */
 export async function buildSite(folder: string, options: BuildOptions = {}): Promise<SiteBuild> {
@@ -886,7 +919,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     generated(GRAPH_CSS, { source: join(ASSETS_DIR, 'graph.css') });
     generated(GRAPH_SCRIPT, { source: join(ASSETS_DIR, 'graph.js') });
   }
-  generated('_plainnib/minisearch.js', { source: MINISEARCH_FILE });
+  generated('_plainnib/minisearch.js', { data: await minisearchScript() });
   // With `search.service`, the script that asks that service, which app.js loads when a reader first searches. The index is built either way, for the fallback.
   const service = config.search.service?.name;
   if (service) generated(serviceScript(service), { source: join(ASSETS_DIR, 'search', `${service}.js`) });

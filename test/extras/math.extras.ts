@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -76,12 +76,16 @@ test('math works in tables, alerts, included files, MDX components and translate
   assert.match(article('vi/formulas/index.html'), /<p>Công thức <math><mrow><mi>E<\/mi>/);
 });
 
-test('only pages with math load the stylesheet, which is copied once, without Temml\'s font', () => {
+test('only pages with math load the stylesheet, which is copied once, with Temml\'s licence and without its font', async () => {
   const link = '<link rel="stylesheet" href="/docs/_plainnib/math/math.css">';
   for (const path of ['formulas/index.html', 'components/index.html', 'vi/formulas/index.html']) assert.ok(html(path).includes(link), path);
   for (const path of ['index.html', 'vi/index.html']) assert.ok(!html(path).includes('math.css'), path);
   const css = html('_plainnib/math/math.css');
-  assert.match(css, /^\/\* Temml 0\.14\.\d+, MIT licence, Copyright \(c\) 2020 Ron Kok: its stylesheet Temml-Local\.css\. \*\/\n/);
+  // It starts with Temml's licence, the text of its LICENSE file.
+  const licence = (await readFile(new URL('./node_modules/temml/LICENSE', import.meta.url), 'utf8')).trim();
+  assert.match(css, /^\/\*!\nTemml 0\.14\.\d+: its stylesheet Temml-Local\.css, under this licence, from its file LICENSE:\n\n/);
+  assert.ok(css.includes(`LICENSE:\n\n${licence}\n*/\n`), css.slice(0, 300));
+  assert.match(licence, /Copyright \(c\) 2020 Ron Kok/);
   assert.doesNotMatch(css, /@font-face|url\(['"]?Temml\.woff2/);
   assert.match(css, /\.math-display \{/);
   assert.equal(site.files.has('_plainnib/math/Temml.woff2'), false);
