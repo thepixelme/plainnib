@@ -187,7 +187,8 @@ let minisearch: Promise<Uint8Array> | undefined;
  * Made once, for every build, `dev` and `build` alike.
  */
 function minisearchScript(): Promise<Uint8Array> {
-  minisearch ??= (async () => {
+  if (minisearch) return minisearch;
+  const made = (async () => {
     const code = await readFile(MINISEARCH_FILE);
     const found = await packageHolding(MINISEARCH_FILE, 'minisearch');
     const named = found?.version ? `MiniSearch ${found.version}` : 'MiniSearch';
@@ -195,7 +196,12 @@ function minisearchScript(): Promise<Uint8Array> {
     const text = licence ? `${named}, under this licence, from its file ${licence.file}:\n\n${licence.text}` : `${named}${found?.license ? `, ${found.license} licence` : ''}.`;
     return Buffer.concat([Buffer.from(licenceComment(text)), code]);
   })();
-  return minisearch;
+  minisearch = made;
+  // A failed read isn't kept, so the next build in a `dev` process tries again.
+  made.catch(() => {
+    if (minisearch === made) minisearch = undefined;
+  });
+  return made;
 }
 
 /** The package named `name` whose folder holds `file`: the folder, and the version and licence its package.json gives. */

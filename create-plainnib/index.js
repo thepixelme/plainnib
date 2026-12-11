@@ -11,4 +11,6 @@ const { bin } = JSON.parse(readFileSync(new URL(manifest), 'utf8'));
 const command = fileURLToPath(new URL(bin.plainnib, manifest));
 const run = spawnSync(process.execPath, [command, 'init', ...process.argv.slice(2)], { stdio: 'inherit' });
 if (run.error) throw run.error;
+// Stopped by a signal, such as Ctrl+C: stop the same way, so npm and the shell see it.
+if (run.signal) process.kill(process.pid, run.signal);
 process.exitCode = run.status ?? 1;
