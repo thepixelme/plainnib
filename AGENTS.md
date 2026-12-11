@@ -29,7 +29,7 @@ Source files are TypeScript that Node runs as-is, so there is no build step whil
 ## Rules
 
 - **No framework.** plainnib works without Next.js or any other framework, for users, contributors and the core alike.
-- **Write it ourselves.** Fumadocs (MIT) is the reference for features. Learn what a feature does from its docs; never copy, translate or port its code. When a design borrows an idea, say so in the pull request.
+- **Write it ourselves.** Fumadocs and Docusaurus (both MIT) are the references for features. Learn what a feature does from their docs; never copy, translate or port their code. When a design borrows an idea, say so in the pull request and on the [credits page](site/credits.md).
 - **Dependencies need a maintainer's yes**, and each is added at its newest stable version that day. Prefer a few lines of our own code to a small package.
 - **Browser scripts** in `assets/` are plain JavaScript with JSDoc types, checked by `npm run check`.
 - **`main` takes changes only by pull request.** Work on a branch and open a pull request into `main`; GitHub refuses direct pushes, force-pushes and deleting `main`. Merging into `main` deploys the docs to [www.plainnib.com](https://www.plainnib.com) on Vercel, so merge only what is ready. Other branches never deploy (see `vercel.json`).
