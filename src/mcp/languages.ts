@@ -1,4 +1,4 @@
-import type { LanguageInfo, PageInfo, PagesFile } from '../build.ts';
+import type { LanguageInfo, PageInfo, PagesFile, VersionInfo } from '../build.ts';
 import type { SearchHit, SearchIndex } from '../search/index.ts';
 import type { LoadedDocs } from './source.ts';
 
@@ -110,12 +110,16 @@ export function translationsOf(site: PagesFile, page: PageInfo): LanguageInfo[] 
   return languagesOf(site).filter((language) => language.code !== languageOf(page) && pageIn(site, language, basePath));
 }
 
-/** The search index of a language's pages: `docs.search` for the default language; each other has its own. */
-export function searchIndexOf(docs: LoadedDocs, language: LanguageInfo): Promise<SearchIndex> {
+/**
+ * The search index of a language's pages: `docs.search` for the default language; each other has
+ * its own. With `version`, other than the default one, that version's, which has one for each language.
+ */
+export function searchIndexOf(docs: LoadedDocs, language: LanguageInfo, version?: VersionInfo): Promise<SearchIndex> {
+  if (version !== undefined && !version.default) return docs.languageSearch(language.code, version.name);
   return language.code === defaultLanguage(docs.site).code ? Promise.resolve(docs.search) : docs.languageSearch(language.code);
 }
 
-/** Searches the pages of one language, in the language's own index. */
-export async function searchIn(docs: LoadedDocs, language: LanguageInfo, query: string, limit: number, section?: string): Promise<SearchHit[]> {
-  return (await searchIndexOf(docs, language)).search(query, limit, section);
+/** Searches the pages of one language, in the language's own index, and with `version`, in that version's. */
+export async function searchIn(docs: LoadedDocs, language: LanguageInfo, query: string, limit: number, section?: string, version?: VersionInfo): Promise<SearchHit[]> {
+  return (await searchIndexOf(docs, language, version)).search(query, limit, section);
 }

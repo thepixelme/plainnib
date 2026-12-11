@@ -112,9 +112,19 @@ Every page's `<html>` element carries the name of its version, such as `data-ver
 html[data-version="1.x"] .topbar { border-bottom: 3px solid orange; }
 ```
 
-## Search, llms files and agents
+## Search and agents
 
-For now, the search box finds pages in every version, and `llms.txt` and `llms-full.txt` list the default version's pages. `/_plainnib/pages.json` lists the versions and gives each page its `version`.
+Readers search the version they are reading, in their language. Each version has its own [search index](search.md#versions) for each language, such as `/_plainnib/versions/1.x/search.json` and `/_plainnib/versions/1.x/search.vi.json`, and the default version's are where a site without versions has them, `/_plainnib/search.json` and `/_plainnib/search.vi.json`. The [search endpoint](search.md#a-search-endpoint) takes the version as `version`, such as `version=1.x`, and searches the default version without it.
+
+Each version has its own [llms files](ai-agents.md#llmstxt-and-markdown-copies), with only its pages: `/1.x/llms.txt`, `/1.x/llms-full.txt` and `/1.x/guides/llms-full.txt`, and with translations `/vi/1.x/llms.txt` and the rest. The default version's are at the top, `/llms.txt` and the rest, as without versions. Each `llms.txt` says which version it lists, and links to the other versions' own, in the same language, and to the versions on sites of their own. Markdown copies stay one per page, such as `/1.x/guides/install.md`, and their links stay in their version, as the page's do.
+
+The tools of the [MCP server](ai-agents.md#versions) and of [WebMCP](ai-agents.md#webmcp-tools-for-the-agent-in-the-browser) take a `version`, and use the default version without it. Their descriptions list the versions, so an agent knows what it can pass:
+
+- `list_pages` and `search_docs` work in one version at a time.
+- `read_page` takes a page's address in any version. With `version`, it reads that version's page: `guides/install` with `"version": "1.x"` reads `/1.x/guides/install/`. Without it, it reads the version the address names, or the default one.
+- A version with `url` isn't part of the site, so asking for it gets an answer giving its address. An unknown version gets one listing the versions.
+
+`/_plainnib/pages.json` lists the versions, and gives each page its `version`.
 
 ## While you write
 

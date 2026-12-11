@@ -6,7 +6,8 @@ import { encodePath, VERSION } from '../util.ts';
 
 /**
  * What the MCP tools read: the build's output only. `pages.json`, the search index of each
- * language and the Markdown copies, from a build in memory, a built folder, or a site's URL.
+ * language, and of each version, and the Markdown copies, from a build in memory, a built folder,
+ * or a site's URL.
  */
 export interface DocsSource {
   /** Where the docs come from, for messages. */
@@ -16,13 +17,15 @@ export interface DocsSource {
 
 export interface LoadedDocs {
   site: PagesFile;
-  /** The default language's search index, `search.json`. */
+  /** The default language's search index, `search.json`: with versions, the default version's. */
   search: SearchIndex;
   /**
    * A language's search index, by its code as pages.json lists it: `search.vi.json` for `vi`, read
-   * the first time it is asked for. The default language's is `search`.
+   * the first time it is asked for. The default language's is `search`. With `version`, the name of
+   * a version as pages.json lists it, that version's: `versions/1.x/search.vi.json`. Without it, or
+   * with the default version's name, the default version's.
    */
-  languageSearch(code: string): Promise<SearchIndex>;
+  languageSearch(code: string, version?: string): Promise<SearchIndex>;
   markdown(page: PageInfo): Promise<string>;
 }
 
@@ -41,21 +44,32 @@ function checkPages(value: unknown, where: string): PagesFile {
 }
 
 /**
- * Gives each language's search index, reading its file with `read` the first time it is asked
- * for. A site without languages, or built before they were listed, has only the default one.
+ * Gives each language's search index, in each version, reading its file with `read` the first time
+ * it is asked for. A site without languages, or built before they were listed, has only the
+ * default one, in each version; a site without versions has only the default version.
  */
-function languageSearches(site: PagesFile, search: SearchIndex, read: (path: string) => Promise<string>): (code: string) => Promise<SearchIndex> {
+function languageSearches(site: PagesFile, search: SearchIndex, read: (path: string) => Promise<string>): (code: string, version?: string) => Promise<SearchIndex> {
   const loaded = new Map<string, Promise<SearchIndex>>();
-  return (code) => {
+  return (code, version) => {
     const language = site.languages?.find((each) => each.code === code);
-    if (!site.languages?.length || language?.default) return Promise.resolve(search);
-    if (!language) return Promise.reject(new Error(`These docs have no language ${JSON.stringify(code)}.`));
-    let index = loaded.get(code);
+    // The default version's indexes are those of a site without versions.
+    const other = version === undefined ? undefined : site.versions?.find((each) => each.name === version);
+    if (version !== undefined && (!other || other.url !== undefined)) {
+      return Promise.reject(new Error(`These docs have no version ${JSON.stringify(version)} built with them.`));
+    }
+    const inVersion = other?.default ? undefined : other?.name;
+    if (!site.languages?.length || language?.default) {
+      if (inVersion === undefined) return Promise.resolve(search);
+    } else if (!language) {
+      return Promise.reject(new Error(`These docs have no language ${JSON.stringify(code)}.`));
+    }
+    const path = searchFilePath(language && !language.default ? code : undefined, inVersion);
+    let index = loaded.get(path);
     if (!index) {
-      index = read(searchFilePath(code)).then((text) => loadSearchFile(JSON.parse(text) as SearchFile));
-      loaded.set(code, index);
+      index = read(path).then((text) => loadSearchFile(JSON.parse(text) as SearchFile));
+      loaded.set(path, index);
       // A file that couldn't be read is read again next time.
-      index.catch(() => loaded.delete(code));
+      index.catch(() => loaded.delete(path));
     }
     return index;
   };

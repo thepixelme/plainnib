@@ -8,11 +8,21 @@ import { esc } from '../util.ts';
  * Graph's and Twitter's tags. The picture is the page's `image`, or else the site's.
  */
 
+/** With versions, the top of a page's version, which paths starting with `/` are read from, as its links are. */
+export interface VersionTop {
+  /** The version's folder in the content folder, such as `versions/1.x`; `''` for the current docs. */
+  folder: string;
+  /** Whether a path written from the version's top goes elsewhere, such as `versions/2.0/img/logo.png`, and so is read from the content folder's top. */
+  outside: (path: string) => boolean;
+}
+
 /**
  * Returns what finds each page's preview picture: its own `image`, read from the page's folder, or
  * else the site's `image`, read from the content folder. A picture is a full `https://` address or
  * a file of the content folder, given as `urls.absolute` gives it. A file that isn't there is a
  * warning naming the page or the settings, and a page whose own picture is missing gets the site's.
+ * With versions, `topOf` gives a page's version's top: a page's `image` starting with `/` is read
+ * from there, as its links are, so a copied version keeps its pictures.
  */
 export function previewPictures(
   config: SiteConfig,
@@ -20,8 +30,9 @@ export function previewPictures(
   assets: Set<string>,
   warn: (message: string) => void,
   assetPaths?: Map<string, string>,
+  topOf?: (page: Page) => VersionTop | undefined,
 ): (page: Page) => string | undefined {
-  const find = (value: string, fromFile: string): string | undefined => {
+  const find = (value: string, fromFile: string, top?: VersionTop): string | undefined => {
     // A full address stays as it is, tidied by the URL parser.
     if (/^https:\/\//i.test(value)) return new URL(value).href;
     let path = value;
@@ -30,16 +41,19 @@ export function previewPictures(
     } catch {
       // Look for it as written.
     }
-    // A path starting with `/` is read from the content folder's top, as links are.
+    // A path starting with `/` is read from the content folder's top, as links are, and in a version from the version's folder.
     path = path.replaceAll('\\', '/');
-    const fromDir = path.startsWith('/') ? '' : posix.dirname(fromFile);
-    const file = posix.normalize(posix.join(fromDir === '.' ? '' : fromDir, path.replace(/^\/+/, '')));
+    const fromTop = path.startsWith('/');
+    const written = path.replace(/^\/+/, '');
+    const folder = fromTop && top?.folder && !top.outside(written) ? top.folder : '';
+    const fromDir = fromTop ? folder : posix.dirname(fromFile);
+    const file = posix.normalize(posix.join(fromDir === '.' ? '' : fromDir, written));
     if (assets.has(file)) return urls.absolute(assetPaths?.get(file) ?? file);
-    warn(`${fromFile}: the image ${value} isn't a file in the content folder.`);
+    warn(`${fromFile}: the image ${value} isn't a file in ${folder ? `${folder}/, the folder of its version, which paths starting with / are read from` : 'the content folder'}.`);
     return undefined;
   };
   const site = config.image ? find(config.image, CONFIG_FILE) : undefined;
-  return (page) => (page.image ? find(page.image, page.file) : undefined) ?? site;
+  return (page) => (page.image ? find(page.image, page.file, topOf?.(page)) : undefined) ?? site;
 }
 
 export interface SocialView {

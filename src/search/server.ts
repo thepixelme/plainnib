@@ -1,5 +1,6 @@
-import type { LanguageInfo, PagesFile } from '../build.ts';
+import type { LanguageInfo, PagesFile, VersionInfo } from '../build.ts';
 import { defaultLanguage, languagesOf, searchIndexOf } from '../mcp/languages.ts';
+import { defaultVersion, isVersioned, versionsOf } from '../mcp/versions.ts';
 import { openSource, type DocsSource } from '../mcp/source.ts';
 import { MAX_QUERY, OLD_SEARCH_FILE, SHOWN_RESULTS, type SearchHit } from './index.ts';
 
@@ -22,10 +23,11 @@ export interface SearchAnswer {
 }
 
 /**
- * The search endpoint: `GET <base>_plainnib/search?q=…&lang=…&section=…&limit=…`, answered with JSON
- * from the site's own search index of the language asked for, the default one without `lang`, with
- * the same results as the browser's search. It reads only the query, so any path can be sent to
- * it. Works on any host that speaks `Request`/`Response`, and inside `plainnib serve` and `dev`.
+ * The search endpoint: `GET <base>_plainnib/search?q=…&lang=…&version=…&section=…&limit=…`, answered
+ * with JSON from the site's own search index of the language asked for, the default one without
+ * `lang`, and with versions, of the version asked for, the default one without `version`, with the
+ * same results as the browser's search. It reads only the query, so any path can be sent to it.
+ * Works on any host that speaks `Request`/`Response`, and inside `plainnib serve` and `dev`.
  *
  * It sets no CORS headers, and refuses requests a browser marks as coming from another site's
  * page, so other sites can't use it through their readers' browsers.
@@ -67,9 +69,11 @@ export function createDocsSearchHandler(options: DocsSearchHandlerOptions): Docs
       }
       const language = pickLang(docs.site, asked.lang);
       if ('error' in language) return answer(400, language, head);
+      const version = pickVersionOf(docs.site, asked.version);
+      if (version && 'error' in version) return answer(400, version, head);
       let index;
       try {
-        index = await searchIndexOf(docs, language);
+        index = await searchIndexOf(docs, language, version);
       } catch {
         return answer(500, unavailable, head);
       }
@@ -83,13 +87,14 @@ export function createDocsSearchHandler(options: DocsSearchHandlerOptions): Docs
 interface Query {
   query: string;
   lang?: string;
+  version?: string;
   section?: string;
   limit: number;
 }
 
-/** Reads `q`, `lang`, `section` and `limit`, or says in plain words what is wrong with them. */
+/** Reads `q`, `lang`, `version`, `section` and `limit`, or says in plain words what is wrong with them. */
 function readQuery(params: URLSearchParams): Query | { error: string } {
-  for (const name of ['q', 'lang', 'section', 'limit']) {
+  for (const name of ['q', 'lang', 'version', 'section', 'limit']) {
     if (params.getAll(name).length > 1) return { error: `Give "${name}" once.` };
   }
   const query = (params.get('q') ?? '').trim();
@@ -99,6 +104,8 @@ function readQuery(params: URLSearchParams): Query | { error: string } {
   }
   const lang = params.get('lang') ?? '';
   if (lang.length > MAX_QUERY) return { error: `"lang" is the code of one of the site's languages, such as "vi", at most ${MAX_QUERY} characters long.` };
+  const version = params.get('version') ?? '';
+  if (version.length > MAX_QUERY) return { error: `"version" is the name of one of the docs' versions, such as "1.x", at most ${MAX_QUERY} characters long.` };
   const section = params.get('section') ?? '';
   if (section.length > MAX_QUERY) return { error: `"section" is the name of a top-level folder, at most ${MAX_QUERY} characters long.` };
   let limit = SHOWN_RESULTS;
@@ -109,7 +116,7 @@ function readQuery(params: URLSearchParams): Query | { error: string } {
       return { error: `"limit" must be a whole number from 1 to ${MAX_LIMIT}, not ${JSON.stringify(written)}.` };
     }
   }
-  return { query, limit, ...(lang ? { lang } : {}), ...(section ? { section } : {}) };
+  return { query, limit, ...(lang ? { lang } : {}), ...(version ? { version } : {}), ...(section ? { section } : {}) };
 }
 
 /**
@@ -128,6 +135,23 @@ function pickLang(site: PagesFile, lang: string | undefined): LanguageInfo | { e
       ? `Give "lang" as one of ${codes.join(', ')}, or leave it out to search the default language, ${JSON.stringify(main.code)}.`
       : `These docs are in one language, ${JSON.stringify(main.code)}, so leave out "lang".`;
   return { error: `There is no language ${JSON.stringify(lang)}. ${valid}` };
+}
+
+/**
+ * The version `version` names, matched without regard to capitals, or the default one when it is
+ * left out; nothing for docs without versions. An unknown name is an error that lists the
+ * versions, and a version on a site of its own is one that says where it is.
+ */
+function pickVersionOf(site: PagesFile, version: string | undefined): VersionInfo | { error: string } | undefined {
+  if (!isVersioned(site)) return version ? { error: 'These docs have no versions, so leave out "version".' } : undefined;
+  const main = defaultVersion(site);
+  if (!version) return main;
+  const versions = versionsOf(site);
+  const found = versions.find((each) => each.name.toLowerCase() === version.toLowerCase());
+  if (found?.url !== undefined) return { error: `The version ${JSON.stringify(found.name)} is on a site of its own, ${found.url}, so search it there.` };
+  if (found) return found;
+  const names = versions.filter((each) => each.url === undefined).map((each) => JSON.stringify(each.name));
+  return { error: `There is no version ${JSON.stringify(version)}. Give "version" as one of ${names.join(', ')}, or leave it out to search the default version, ${JSON.stringify(main?.name)}.` };
 }
 
 function answer(status: number, body: object, head: boolean, headers: Record<string, string> = {}): Response {

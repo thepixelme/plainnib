@@ -499,6 +499,11 @@ function setupSearch() {
   // other language has its own, `search.vi.json`, which the endpoint is asked for with `lang`.
   const path = location.pathname.startsWith(base) ? location.pathname.slice(base.length) : '';
   const language = searchLanguage(root.lang, path);
+  // With versions, search looks in the page's version too. The default version's indexes are those
+  // above; each other version has its own, `versions/1.x/search.json`. The endpoint is asked for
+  // the page's version with `version`.
+  const pageVersion = root.dataset.version ?? '';
+  const version = searchVersion(pageVersion, language ? path.slice(language.length + 1) : path);
 
   // With `"search": {"server": true}`, each search asks the site's search endpoint, so the index
   // isn't downloaded. If the endpoint fails once, the rest of the visit searches the index instead,
@@ -521,16 +526,22 @@ function setupSearch() {
 
   /** @type {Promise<Index> | undefined} */
   let loading;
-  const indexFile = `search${language && `.${language}`}.json`;
+  const indexFile = `${version && `versions/${version}/`}search${language && `.${language}`}.json`;
+  // A site in one language, which may have a folder named like a language, has only `search.json`;
+  // likewise, a folder of the default version may be named like the version.
+  const fallbacks = [...new Set([indexFile, `search${language && `.${language}`}.json`, 'search.json'])];
   const load = () => {
     loading ??= Promise.all([
       import(`${base}_plainnib/minisearch.js`),
-      fetch(`${base}_plainnib/${indexFile}`).then(async (response) => {
-        // A site in one language, which may have a folder named like a language, has only `search.json`.
-        if (response.status === 404 && language) response = await fetch(`${base}_plainnib/search.json`);
-        if (!response.ok) throw new Error(`${indexFile}: ${response.status}`);
+      (async () => {
+        let response;
+        for (const file of fallbacks) {
+          response = await fetch(`${base}_plainnib/${file}`);
+          if (response.status !== 404) break;
+        }
+        if (!response?.ok) throw new Error(`${indexFile}: ${response?.status}`);
         return response.json();
-      }),
+      })(),
     ]).then(([module, file]) => module.default.loadJS(file.index, { ...file.options, tokenize: searchTerms, searchOptions: file.searchOptions }));
     loading.catch(() => {
       loading = undefined;
@@ -575,6 +586,7 @@ function setupSearch() {
       // A longer query is searched by its start, as the endpoint takes no more.
       const params = new URLSearchParams({ q: query.slice(0, MAX_QUERY), limit: String(SHOWN) });
       if (language) params.set('lang', language);
+      if (pageVersion) params.set('version', pageVersion);
       if (section) params.set('section', section);
       const response = await fetch(`${base}_plainnib/search?${params}`, {
         signal: controller.signal,
@@ -858,6 +870,18 @@ function termSpans(text, terms) {
 function searchLanguage(lang, path) {
   const first = path.split('/')[0] ?? '';
   return lang && first.toLowerCase() === lang.toLowerCase() ? lang : '';
+}
+
+/**
+ * The version search looks in: the page's own, or `''` for the default version, whose indexes are
+ * `search.json` and the others above. With versions, the other versions' addresses start with
+ * their name, after the language's code, `1.x/guides/install/`, and the default version's never do.
+ * @param {string} version the page's version, from `<html data-version>`
+ * @param {string} path the page's address after the site's base and the language's code
+ */
+function searchVersion(version, path) {
+  const first = path.split('/')[0] ?? '';
+  return version && first.toLowerCase() === version.toLowerCase() ? version : '';
 }
 
 /**

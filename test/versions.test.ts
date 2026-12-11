@@ -378,10 +378,10 @@ test('edit links point at the file in the version\'s folder', () => {
   assert.equal(edit('vi/guides/install/index.html'), 'https://github.com/acme/acme/edit/main/docs/versions/2.0/guides/install.vi.mdx');
 });
 
-test('the llms files list the default version, for now', () => {
+test('the top llms files list the default version (see versions-search.test.ts for the others)', () => {
   const llms = text(site, 'llms.txt');
   assert.match(llms, /\[Install\]\(https:\/\/example.com\/docs\/guides\/install.md\)/);
-  assert.doesNotMatch(llms, /\/next\/|\/1\.x\//);
+  assert.doesNotMatch(llms, /\/(next|1\.x)\/guides\//);
   // Every page still has its Markdown copy.
   assert.ok(site.files.has('1.x/guides/legacy-setup.md'));
   assert.ok(site.files.has('next/guides/streaming.md'));
@@ -478,12 +478,12 @@ test('dev builds every version, and a change in a version\'s file rebuilds it', 
   }
 });
 
-test('the MCP tools still read and search a site with versions, every version for now', async () => {
+test('the MCP tools read and search a site with versions (see versions-search.test.ts for more)', async () => {
   const handler = createDocsMcpHandler({ site: buildSource(site) });
   try {
     const page = await call(handler, 'read_page', { url: '/1.x/guides/legacy-setup/' });
     assert.ok(page.text.startsWith('# Legacy setup\n'), page.text.slice(0, 80));
-    const found = await call(handler, 'search_docs', { query: 'config file by hand' });
+    const found = await call(handler, 'search_docs', { query: 'config file by hand', version: '1.x' });
     assert.match(found.text, /https:\/\/example\.com\/docs\/1\.x\/guides\/legacy-setup\//);
     const listed = await call(handler, 'list_pages', {});
     assert.match(listed.text, /https:\/\/example\.com\/docs\/guides\/install\//);
