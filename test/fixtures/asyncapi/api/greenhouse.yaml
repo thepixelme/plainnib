@@ -1,0 +1,214 @@
+# An AsyncAPI 3.0 file, written for plainnib's tests from the AsyncAPI 3.0.0 specification.
+asyncapi: 3.0.0
+info:
+  title: Greenhouse monitor
+  version: 1.4.0
+  description: Reads the sensors in each greenhouse, raises alerts, and opens and closes the vents when asked.
+  tags:
+    - name: Sensors
+      description: Readings from the sensors in each house, and the alerts they raise.
+    - name: Vents
+defaultContentType: application/json
+servers:
+  broker:
+    host: '{region}.broker.example.com:8883'
+    protocol: mqtt
+    protocolVersion: '5'
+    title: Cloud broker
+    description: The broker every greenhouse connects to.
+    variables:
+      region:
+        enum: [eu, us]
+        default: eu
+        description: Where the greenhouse is.
+    security:
+      - $ref: '#/components/securitySchemes/brokerLogin'
+      - $ref: '#/components/securitySchemes/deviceCertificate'
+    bindings:
+      mqtt:
+        clientId: greenhouse-monitor
+        cleanSession: false
+        keepAlive: 60
+  local:
+    host: localhost:1883
+    protocol: mqtt
+    description: A broker on your own computer, for testing.
+channels:
+  readings:
+    address: greenhouse/{houseId}/readings
+    title: Sensor readings
+    description: Each sensor sends a reading every minute.
+    messages:
+      temperature:
+        $ref: '#/components/messages/temperature'
+      humidity:
+        $ref: '#/components/messages/humidity'
+    parameters:
+      houseId:
+        $ref: '#/components/parameters/houseId'
+  alerts:
+    address: greenhouse/{houseId}/alerts
+    messages:
+      alert:
+        $ref: '#/components/messages/alert'
+    parameters:
+      houseId:
+        $ref: '#/components/parameters/houseId'
+    servers:
+      - $ref: '#/servers/broker'
+  ventCommands:
+    address: greenhouse/{houseId}/vents/set
+    messages:
+      setVents:
+        $ref: '#/components/messages/setVents'
+    parameters:
+      houseId:
+        $ref: '#/components/parameters/houseId'
+  ventReplies:
+    address: greenhouse/{houseId}/vents/done
+    messages:
+      ventsSet:
+        $ref: '#/components/messages/ventsSet'
+    parameters:
+      houseId:
+        $ref: '#/components/parameters/houseId'
+operations:
+  receiveReadings:
+    action: receive
+    channel:
+      $ref: '#/channels/readings'
+    title: Receive sensor readings
+    summary: Reads each temperature and humidity reading as it arrives.
+    tags:
+      - name: Sensors
+    traits:
+      - $ref: 'common.yaml#/components/operationTraits/atLeastOnce'
+    messages:
+      - $ref: '#/channels/readings/messages/temperature'
+      - $ref: '#/channels/readings/messages/humidity'
+  sendAlert:
+    action: send
+    channel:
+      $ref: '#/channels/alerts'
+    summary: Raise an alert
+    description: Sent when a reading is outside the range set for the house.
+    tags:
+      - name: Sensors
+    traits:
+      - $ref: 'common.yaml#/components/operationTraits/atLeastOnce'
+  setVents:
+    action: receive
+    channel:
+      $ref: '#/channels/ventCommands'
+    title: Open or close the vents
+    tags:
+      - name: Vents
+    reply:
+      channel:
+        $ref: '#/channels/ventReplies'
+      messages:
+        - $ref: '#/channels/ventReplies/messages/ventsSet'
+    bindings:
+      mqtt:
+        qos: 2
+components:
+  parameters:
+    houseId:
+      description: The greenhouse's number, as painted on its door.
+      examples: ['12', '40']
+  securitySchemes:
+    brokerLogin:
+      type: userPassword
+      description: The user name and password each greenhouse was given.
+    deviceCertificate:
+      type: X509
+  correlationIds:
+    commandId:
+      description: The same in a command and in its reply.
+      location: $message.header#/commandId
+  messages:
+    temperature:
+      name: temperature
+      title: Temperature reading
+      payload:
+        $ref: 'common.yaml#/components/schemas/Reading'
+      traits:
+        - $ref: 'common.yaml#/components/messageTraits/sensorMessage'
+    humidity:
+      name: humidity
+      title: Humidity reading
+      headers:
+        type: object
+        properties:
+          calibrated:
+            type: boolean
+            description: Whether the sensor was calibrated this month.
+      payload:
+        $ref: 'common.yaml#/components/schemas/Reading'
+      traits:
+        - $ref: 'common.yaml#/components/messageTraits/sensorMessage'
+      examples:
+        - name: Damp morning
+          headers:
+            sensorId: h-7
+            calibrated: true
+          payload:
+            value: 81.5
+            unit: '%'
+            takenAt: '2026-05-01T06:00:00Z'
+    alert:
+      name: alert
+      title: Alert
+      contentType: application/vnd.apache.avro+json
+      correlationId:
+        description: The ID of the reading that raised the alert.
+        location: $message.header#/readingId
+      headers:
+        type: object
+        properties:
+          readingId:
+            type: string
+            format: uuid
+      payload:
+        schemaFormat: application/vnd.apache.avro;version=1.9.0
+        schema:
+          type: record
+          name: Alert
+          namespace: com.example.greenhouse
+          fields:
+            - name: houseId
+              type: string
+            - name: level
+              type:
+                type: enum
+                name: Level
+                symbols: [WARNING, DANGER]
+            - name: message
+              type: string
+    setVents:
+      name: setVents
+      title: Set the vents
+      correlationId:
+        $ref: '#/components/correlationIds/commandId'
+      payload:
+        type: object
+        required: [open]
+        properties:
+          open:
+            type: integer
+            minimum: 0
+            maximum: 100
+            description: How far to open the vents, in percent.
+    ventsSet:
+      name: ventsSet
+      title: Vents set
+      correlationId:
+        $ref: '#/components/correlationIds/commandId'
+      payload:
+        type: object
+        properties:
+          open:
+            type: integer
+          at:
+            type: string
+            format: date-time

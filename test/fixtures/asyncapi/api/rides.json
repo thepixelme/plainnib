@@ -1,0 +1,125 @@
+{
+  "asyncapi": "3.1.0",
+  "info": {
+    "title": "Ride tracker",
+    "version": "2.0.0",
+    "description": "Follows each ride as it happens.\n\nRiders ask for rides, and drivers' cars send where they are every few seconds.",
+    "tags": [
+      { "name": "Rides", "description": "Asking for rides, and following them." },
+      { "name": "Drivers" }
+    ]
+  },
+  "servers": {
+    "live": {
+      "host": "rides.example.com",
+      "pathname": "/ws",
+      "protocol": "wss",
+      "summary": "The service riders and drivers use.",
+      "security": [{ "$ref": "#/components/securitySchemes/apiKey" }]
+    }
+  },
+  "channels": {
+    "position": {
+      "address": "rides/{rideId}/position",
+      "parameters": { "rideId": { "description": "The ride's ID." } },
+      "messages": { "position": { "$ref": "#/components/messages/position" } },
+      "bindings": { "ws": { "method": "GET", "bindingVersion": "0.1.0" } }
+    },
+    "requests": {
+      "address": "rides/requests",
+      "messages": { "rideRequest": { "$ref": "#/components/messages/rideRequest" } }
+    },
+    "answers": {
+      "address": null,
+      "description": "Each rider's own channel, named in the request.",
+      "messages": {
+        "accepted": { "$ref": "#/components/messages/accepted" },
+        "declined": { "$ref": "#/components/messages/declined" }
+      }
+    },
+    "heartbeat": {
+      "address": "heartbeat",
+      "messages": { "beat": { "payload": { "type": "object", "properties": { "at": { "type": "string", "format": "date-time" } } } } }
+    }
+  },
+  "operations": {
+    "sendPosition": {
+      "action": "send",
+      "channel": { "$ref": "#/channels/position" },
+      "title": "Send the car's position",
+      "tags": [{ "name": "Rides" }, { "name": "Drivers" }]
+    },
+    "receiveRideRequest": {
+      "action": "receive",
+      "channel": { "$ref": "#/channels/requests" },
+      "summary": "Take a request for a ride",
+      "tags": [{ "name": "Rides" }],
+      "security": [{ "$ref": "#/components/securitySchemes/riderToken" }],
+      "reply": {
+        "address": { "location": "$message.header#/replyTo", "description": "The rider's own channel." },
+        "channel": { "$ref": "#/channels/answers" }
+      }
+    },
+    "sendHeartbeat": {
+      "action": "send",
+      "channel": { "$ref": "#/channels/heartbeat" }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": { "type": "httpApiKey", "name": "X-Api-Key", "in": "header", "description": "The key each driver's app is given." },
+      "riderToken": {
+        "type": "oauth2",
+        "flows": {
+          "clientCredentials": {
+            "tokenUrl": "https://auth.example.com/token",
+            "availableScopes": { "rides:read": "Read rides.", "rides:write": "Ask for rides." }
+          }
+        },
+        "scopes": ["rides:write"]
+      }
+    },
+    "messages": {
+      "position": {
+        "name": "position",
+        "title": "Car position",
+        "contentType": "application/x-protobuf",
+        "payload": {
+          "schemaFormat": "application/vnd.google.protobuf;version=3",
+          "schema": "syntax = \"proto3\";\n\nmessage Position {\n  double lat = 1;\n  double lng = 2;\n  int64 at = 3;\n}\n"
+        }
+      },
+      "rideRequest": {
+        "name": "rideRequest",
+        "title": "Ride request",
+        "headers": {
+          "type": "object",
+          "required": ["replyTo"],
+          "properties": { "replyTo": { "type": "string", "description": "Where to send the answer." } }
+        },
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-07",
+          "schema": {
+            "type": "object",
+            "required": ["from", "to"],
+            "properties": {
+              "from": { "type": "string", "example": "Main St 1" },
+              "to": { "type": "string", "example": "Station" },
+              "seats": { "type": "integer", "default": 1 }
+            }
+          }
+        }
+      },
+      "accepted": {
+        "name": "accepted",
+        "title": "Ride accepted",
+        "payload": { "type": "object", "properties": { "driver": { "type": "string" }, "minutes": { "type": "integer" } } }
+      },
+      "declined": {
+        "name": "declined",
+        "title": "Ride declined",
+        "payload": { "type": "object", "properties": { "reason": { "type": "string" } } }
+      }
+    }
+  }
+}

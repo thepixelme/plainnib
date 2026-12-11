@@ -1,0 +1,37 @@
+# Parts shared by plainnib's AsyncAPI test files: schemas, and traits that operations and messages apply.
+components:
+  schemas:
+    Reading:
+      type: object
+      required: [value, unit]
+      properties:
+        value:
+          type: number
+          example: 21.5
+        unit:
+          type: string
+          enum: [C, '%']
+        takenAt:
+          type: string
+          format: date-time
+    SensorHeaders:
+      type: object
+      properties:
+        sensorId:
+          type: string
+          description: The sensor that took the reading.
+  operationTraits:
+    atLeastOnce:
+      description: A message may arrive more than once, so each has the ID of its reading, to spot repeats.
+      bindings:
+        mqtt:
+          qos: 1
+  messageTraits:
+    sensorMessage:
+      summary: Sent by a sensor.
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/SensorHeaders'
+      bindings:
+        mqtt:
+          payloadFormatIndicator: 1
