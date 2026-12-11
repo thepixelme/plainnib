@@ -59,6 +59,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `frontmatter` | none | A JSON Schema that each page's frontmatter is checked against: the path of a JSON or YAML file in the content folder, or the schema itself. See [Your own keys](../guides/writing-pages.md#your-own-keys) |
 | `openapi` | none | Makes API reference pages from OpenAPI files: a list of entries, described [below](#openapi) |
 | `asyncapi` | none | Makes pages from AsyncAPI files: a list of entries, described [below](#asyncapi) |
+| `graphql` | none | Makes pages from GraphQL schemas: a list of entries, described [below](#graphql) |
 | `typeSources` | none | Folders besides the content folder whose TypeScript files [`<AutoTypeTable>`](../guides/typescript.md#generated-type-tables) may read, such as a package's own source: `["../src"]`. Each is written relative to `plainnib.json`, and must be there. See [Where types are read from](../guides/typescript.md#where-types-are-read-from) |
 | `i18n` | none | Makes the site in several languages, or in one that isn't English: described [below](#i18n). See [Translations](../guides/translations.md) |
 | `versions` | none | Keeps the docs of several versions of your project in one site, each in a folder of `versions/`, with a menu to move between them: a list of entries, newest first, such as `[{"name": "2.0"}, {"name": "1.x"}]`. See [Versions](../guides/versions.md) |
@@ -68,13 +69,14 @@ Without `url`, links in `llms.txt` and the Markdown copies are paths, and `build
 
 ## Optional packages
 
-Three settings, and the [TypeScript features](../guides/typescript.md), use a package that plainnib doesn't install. A site that uses one installs its package itself:
+Four settings, and the [TypeScript features](../guides/typescript.md), use a package that plainnib doesn't install. A site that uses one installs its package itself:
 
 | Used by | Package | Versions that work | Install it with |
 |---|---|---|---|
 | `math` | `temml` | 0.14.0 or a newer 0.14.x | `npm i -D temml@^0.14.1` |
 | `mermaid` | `mermaid` | 12.0.0 or a newer 12.x | `npm i -D mermaid@^12.4.1` |
 | `socialImages` | `takumi-js` | 2.22.0 or a newer 2.x | `npm i -D takumi-js@^2.22.1` |
+| `graphql`, for a schema in a `.graphql` or `.gql` file, and for `examples` | `graphql` | 17.0.0 or a newer 17.x | `npm i -D graphql@^17.1.0` |
 | `ts2js` and `twoslash` code blocks, and `<AutoTypeTable>` | `typescript` | 7.1.0 or a newer 7.x, and their release candidates, such as 7.1.1-rc and 7.1.2-rc.1 | `npm i -D typescript@^7.1.1-rc` |
 
 A newer major version, such as Mermaid 13, may change what plainnib relies on, so it isn't used until a version of plainnib is made for it. For a package whose version starts with `0.`, such as Temml, a new minor version, such as 0.15, counts as a major one. Pre-releases, such as `12.5.0-rc.1`, aren't used either, except TypeScript's release candidates: on 10 December 2026, TypeScript 7.1 is still a release candidate, and the command above installs its release once there is one. A release candidate's version ends in `-rc`, or `-rc.` and a number. TypeScript's betas and nightly builds aren't used.
@@ -164,6 +166,29 @@ Each entry of `asyncapi` makes the pages for one AsyncAPI file. [AsyncAPI pages]
 | `per` | `"operation"` | `"operation"` makes one page per operation; `"tag"` makes one page per tag |
 
 `file` and `folder` must be inside the content folder. An entry with another key, or a path that leaves the content folder, stops the build.
+
+## graphql
+
+Each entry of `graphql` makes the pages for one GraphQL schema. [GraphQL pages](../guides/graphql.md) shows what they hold.
+
+```json
+{
+  "graphql": [
+    { "file": "api/schema.graphql", "folder": "reference/graphql", "examples": "api/examples.graphql", "types": true, "tryIt": "https://api.example.com/graphql" },
+    { "file": "api/admin.json", "folder": "reference/admin-graphql" }
+  ]
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `file` | none, required | The schema, written relative to the content folder: GraphQL's own language in a `.graphql` or `.gql` file, which needs the [`graphql` package](#optional-packages), or an introspection result in a `.json` file |
+| `folder` | none, required | The folder the pages go in, relative to the content folder |
+| `examples` | none | A `.graphql` file of named operations, each the example on the pages of the fields it selects. Needs the [`graphql` package](#optional-packages) |
+| `types` | `false` | `true` makes a page for each of the schema's types |
+| `tryIt` | none | The address the "Try it" panel sends queries to: a full `https://` address, or `http://localhost` for testing. Without it, there is no panel |
+
+`file`, `folder` and `examples` must be inside the content folder. An entry with another key, or a path that leaves the content folder, stops the build. `plainnib version` copies the schema and its examples file into the version.
 
 ## i18n
 

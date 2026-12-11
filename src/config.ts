@@ -70,9 +70,9 @@ export interface SiteConfig {
   feedback?: FeedbackSetting;
   /** API reference pages made from OpenAPI files. Default: none. */
   openapi: OpenApiSetting[];
-  /** API reference pages made from AsyncAPI files. Read and checked, but not made yet: an entry stops the build. Default: none. */
+  /** Pages made from AsyncAPI files. Default: none. */
   asyncapi: AsyncApiSetting[];
-  /** API reference pages made from GraphQL schemas. Read and checked, but not made yet: an entry stops the build. Default: none. */
+  /** Pages made from GraphQL schemas. Default: none. */
   graphql: GraphQlSetting[];
   /**
    * A JSON Schema for the keys pages add to their frontmatter: the path of a JSON or YAML file in

@@ -1,5 +1,6 @@
 import { asyncApiReader } from '../asyncapi/site.ts';
 import type { ApiSettings } from '../config.ts';
+import { graphQlReader } from '../graphql/site.ts';
 import { openApiReader } from '../openapi/site.ts';
 import type { ApiReader } from './reader.ts';
 
@@ -11,4 +12,5 @@ import type { ApiReader } from './reader.ts';
 export const API_READERS: { [Name in keyof ApiSettings]?: ApiReader<ApiSettings[Name][number]> } = {
   openapi: openApiReader,
   asyncapi: asyncApiReader,
+  graphql: graphQlReader,
 };

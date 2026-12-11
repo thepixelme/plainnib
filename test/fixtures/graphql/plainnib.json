@@ -1,0 +1,8 @@
+{
+  "title": "Lending library",
+  "description": "A GraphQL schema's pages, made from an introspection result.",
+  "url": "https://docs.example.com/",
+  "graphql": [
+    { "file": "api/schema.json", "folder": "reference/graphql", "types": true, "tryIt": "http://localhost:4181/graphql" }
+  ]
+}
