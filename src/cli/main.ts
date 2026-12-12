@@ -13,6 +13,7 @@ import { CONFIG_FILE } from '../config.ts';
 import { makeVersion } from '../content/make-version.ts';
 import { closeTypeScript } from '../markdown/typescript.ts';
 import { initSite } from './init.ts';
+import { initTheme } from './theme-init.ts';
 import { saveReleases } from './releases.ts';
 import { headersFromEnv, labelOf, listTools, type McpTarget } from '../mcp/client.ts';
 import { docsMcpServerFactory } from '../mcp/server.ts';
@@ -43,6 +44,9 @@ Usage:
   plainnib version <name> [folder]
                             Copy the current docs into versions/<name>/ and add the
                             version to plainnib.json
+  plainnib theme init [name] [folder]
+                            Start a theme of your own in a new folder of the content
+                            folder (default: brand/), and name it in plainnib.json
   plainnib search upload [dist] --key-env <VAR>
                             Replace the search service's index with a built site's
                             search records, as search.service in plainnib.json names it
@@ -106,8 +110,9 @@ async function main(argv: string[]): Promise<number> {
     return values.help ? 0 : 1;
   }
   const takesFiles = SITE_COMMANDS.has(command);
-  // `version` takes the version's name, then the folder, and `search` what to do, then the folder. The commands that make a site take files too, read below.
-  const [folderArg, ...rest] = command === 'version' || command === 'search' ? extra : [undefined, ...(takesFiles ? [] : extra)];
+  // `version` takes the version's name, then the folder, `search` what to do, then the folder, and `theme` what to do, a name, then the folder. The commands that make a site take files too, read below.
+  const [folderArg, ...rest] =
+    command === 'version' || command === 'search' ? extra : command === 'theme' ? extra.slice(1) : [undefined, ...(takesFiles ? [] : extra)];
   if (rest.length > 0) throw new Error(`Unexpected arguments: ${rest.join(' ')}`);
   if (values.title !== undefined && !takesFiles) throw new Error('--title is for a site made from API files, with build, dev, check or mcp.');
   for (const option of ['key-env', 'dry-run'] as const) {
@@ -277,6 +282,20 @@ async function main(argv: string[]): Promise<number> {
       });
       for (const note of uploaded.notes) console.log(`note: ${withoutControls(note)}`);
       console.log(withoutControls(uploaded.summary));
+      return 0;
+    }
+    case 'theme': {
+      if (target !== 'init') throw new Error('Give what to do with theme, as in plainnib theme init brand');
+      const made = await initTheme(folderArg ?? '.', extra[0]);
+      console.log(`Started a theme in ${resolve(folderArg ?? '.', made.setting)}:`);
+      for (const file of made.files) console.log(`  ${file}`);
+      console.log(
+        made.settings === 'set'
+          ? `\n${CONFIG_FILE} now names it: "theme": "${made.setting}".`
+          : `\n${CONFIG_FILE} already names a theme, so it is unchanged. To use this one, set "theme" to "${made.setting}".`,
+      );
+      const into = folderArg === undefined ? '' : ` ${/\s/.test(folderArg) ? JSON.stringify(folderArg) : folderArg}`;
+      console.log(`Preview it with: npx plainnib dev${into}`);
       return 0;
     }
     default:

@@ -1,6 +1,6 @@
 ---
 title: Home page and look
-description: A landing page, header links, a banner, a logo, an accent colour, layouts, your own styles and scripts, and link previews with a picture drawn for each page.
+description: A landing page, header links, a banner, a logo, themes and an accent colour, layouts, your own styles and scripts, and link previews with a picture drawn for each page.
 ---
 
 ## A landing page
@@ -57,15 +57,23 @@ The logo shows before the site's title and is the browser tab's icon. For a diff
 { "logo": { "light": "images/logo.svg", "dark": "images/logo-dark.svg" } }
 ```
 
-## Accent colour
+## Themes and colours
+
+A theme sets the site's colours, fonts and shapes. The default is Airy, which this site uses; Mono, Canvas and Night come as packages, and `npx plainnib theme init` starts one of your own. [Themes](themes.md) shows each one and explains how to choose, make and share them:
+
+```json
+{ "theme": "mono" }
+```
+
+### Accent colour
 
 ```json
 { "theme": { "accent": { "light": "#0b6bcb", "dark": "#58a6ff" } } }
 ```
 
-The accent colours links, the current page in the sidebar, focus rings and buttons. A single colour, such as `"accent": "#0b6bcb"`, is used in both modes.
+The accent colours links, the current page in the sidebar, focus rings and buttons. A single colour, such as `"accent": "#0b6bcb"`, is used in both modes. With a theme, give its name too, as `{"name": "mono", "accent": …}`: the accent applies after the theme.
 
-The build warns when an accent is hard to read on the page's background: below 4.5 to 1, the minimum contrast the web's accessibility guidelines set for text. A single colour often fails in one of the two modes; `#0b6bcb` is 5.3 to 1 on white, but 3.6 to 1 on the dark background, so give a lighter colour for dark mode.
+The build warns when an accent is hard to read on the page's background: below 4.5 to 1, the minimum contrast the web's accessibility guidelines set for text. A single colour often fails in one of the two modes; `#0b6bcb` is 5.3 to 1 on white, but 3.5 to 1 on Airy's dark background, so give a lighter colour for dark mode. With a theme, the accent is checked against the theme's own backgrounds.
 
 ## Layouts
 
@@ -83,7 +91,7 @@ The frame around every page, its header, sidebar and table of contents, comes in
 | `glass` | The header and the sidebar float over the page as rounded, see-through panels. On phones the site's name stays at the top, and the header's buttons sit at the bottom of the screen |
 | `flux` | No header or sidebar on screen: a small panel at the bottom of the screen holds the site's name, search, the language and theme menus, and a button that opens the sidebar over the page. It suits small sites that readers move through by search |
 
-A layout changes only the frame. Each page's content, its address, its Markdown copy, search and the [MCP server](ai-agents.md#the-mcp-server) are the same in every one, and so are dark mode, the accent colour, the banner and the language menu.
+A layout changes only the frame. Each page's content, its address, its Markdown copy, search and the [MCP server](ai-agents.md#the-mcp-server) are the same in every one, and so are dark mode, the accent colour, the banner and the language menu. Layouts and [themes](themes.md) combine: every theme works with every layout, the layout giving the frame its shape and the theme its colours and fonts.
 
 With `notebook`, the sidebar's [tabs](sidebar.md#tabs) can move into a second row of the header, the current one underlined. The sidebar then drops its switcher and its links to the tabs, and shows the current tab's pages:
 
@@ -107,7 +115,7 @@ Each layout is a stylesheet of its own, which pages link after plainnib's, at `/
 { "styles": ["theme/site.css"], "scripts": ["theme/site.js"] }
 ```
 
-For a look past the accent colour, name CSS files in the content folder. Every page links them after plainnib's own stylesheet, in the order given, so your rules win where both set the same thing. plainnib's colours and sizes are CSS variables on `:root`, such as `--content-max` for the width of the page's text, so a few lines change them:
+For changes of your own on top of the theme, name CSS files in the content folder. Every page links them after plainnib's own stylesheet, the layout's and the theme's, in the order given, so your rules win where both set the same thing. plainnib's colours and sizes are CSS variables on `:root`, such as `--content-max` for the width of the page's text, so a few lines change them; [Themes](themes.md#the-variables) lists them all:
 
 ```css
 :root { --content-max: 52rem; }
@@ -167,13 +175,13 @@ The pictures need `url`, as the other preview tags do. Without it, the build war
 
 ### What a picture shows
 
-Each picture is a PNG of 1200 × 630 pixels, the size chat apps and social sites show largest. On a white background, it has a band of the accent colour along the top. Below the band are the logo and the site's title, in the accent colour, and at the foot, the page's title in large bold letters, with its description below in grey.
+Each picture is a PNG of 1200 × 630 pixels, the size chat apps and social sites show largest. On the theme's light page colour, white for Airy, it has a band of the accent colour along the top. Below the band are the logo and the site's title, in the accent colour, and at the foot, the page's title in large bold letters in the theme's text colour, with its description below in its muted colour.
 
 - A long title is drawn smaller, and a title too long for three lines ends in "…". So does a description too long for two.
 - A page without a description shows the site's.
 - On a page whose title is the site's, as the home page's often is, the title is shown once.
 - A page made for each value of a [`[name]` folder](page-variants.md) names its value: "Install (Astro)".
-- The pictures are light, so they use the light accent colour and the light logo.
+- The pictures are light, so they use the theme's light colours, the light accent colour and the light logo.
 
 ### Where they go
 

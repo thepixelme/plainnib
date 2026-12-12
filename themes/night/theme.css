@@ -1,0 +1,57 @@
+/*
+ * Night: made for dark mode, with a light mode to match. Headings are set in Space Grotesk,
+ * labels in JetBrains Mono in spaced capitals, section headings carry a "#", and the first
+ * page action is filled with the accent.
+ */
+:root {
+  --radius-sm: 6px;
+  --radius: 9px;
+  --radius-lg: 12px;
+}
+
+.brand { font-family: var(--font-heading); font-weight: 600; }
+
+/* Buttons are rounded rectangles; the light/dark switch stays a pill. */
+.nav-links a,
+.icon-btn,
+.search-btn,
+.page-action,
+.button {
+  border-radius: var(--radius);
+}
+.search-btn { height: 38px; background: light-dark(#ffffff, var(--bg-soft)); }
+.page-actions > .page-action:first-child {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.page-actions > .page-action:first-child:hover { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); color: var(--on-accent); }
+
+/* Type. */
+h1 { font-size: clamp(2.25rem, 1.4rem + 2.8vw, 3.25rem); font-weight: 600; line-height: 1.05; letter-spacing: -0.035em; }
+.hero h1 { font-weight: 600; letter-spacing: -0.04em; }
+.prose :is(h2, h3) { font-weight: 600; letter-spacing: -0.02em; }
+.prose > h2::before {
+  content: "#" / "";
+  margin-right: 0.4em;
+  color: color-mix(in srgb, var(--accent) 60%, var(--bg));
+  font: 500 0.75em var(--mono);
+}
+.breadcrumbs ol,
+.sidebar-sep,
+.toc-title,
+.code-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.breadcrumbs ol { font-size: 12px; }
+.code-title { font-size: 11.5px; letter-spacing: 0.06em; text-transform: none; }
+.sidebar-sep:not(:empty) { color: var(--muted); }
+.sidebar a[aria-current="page"] { font-weight: 500; }
+.prose a { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 45%, var(--bg)); }
+.prose a:hover { text-decoration-color: currentColor; }
+.callout { background: light-dark(#ffffff, var(--bg-soft)); }

@@ -42,7 +42,7 @@ When the files are in different folders, messages name them from the nearest fol
 That `plainnib.json`, when there is one, is read for the rest of the site's settings too, such as its address (`url`), its colour (`theme.accent`), and the header's `links`. Without a `url`, `llms.txt`, `llms-full.txt` and the Markdown copies use paths instead of full addresses, and the build says where to write one. Some of its settings are ignored, each with a warning:
 
 - its `openapi`, `asyncapi` and `graphql` entries, since the files named are the site's;
-- the settings that would read other files or make pages of their own, which need a content folder: `python`, `html`, `logo` and `image`, unless they are full web addresses, `styles`, `scripts`, `typeSources`, `frontmatter`, `i18n`, `versions`, and the fonts of `socialImages`.
+- the settings that would read other files or make pages of their own, which need a content folder: `python`, `html`, `logo` and `image`, unless they are full web addresses, `styles`, `scripts`, `typeSources`, `frontmatter`, `i18n`, `versions`, the fonts of `socialImages`, and a `theme` that names a folder. A [theme](themes.md) installed as a package works.
 
 ## When to use a content folder
 

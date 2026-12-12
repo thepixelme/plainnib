@@ -9,7 +9,7 @@ import { API_SETTING_NAMES, API_SETTINGS, CONFIG_FILE, htmlFoldersOnDisk, loadCo
 import { OpenApiFiles } from '../openapi/site.ts';
 import { DataFiles } from '../schema/files.ts';
 import { Languages } from './i18n.ts';
-import { addressKey, loadContent, servedPath, walkLeavesOut } from './load.ts';
+import { addressKey, holdsTheme, loadContent, servedPath, walkLeavesOut } from './load.ts';
 import { addVariantPages } from './variants.ts';
 import { Versions, type VersionPlace } from './versions.ts';
 
@@ -274,7 +274,10 @@ async function docsFiles(root: string, ignore: Set<string>): Promise<{ files: st
   const files: string[] = [];
   const builds: string[] = [];
   const walk = async (dir: string, rel: string): Promise<void> => {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const entries = await readdir(dir, { withFileTypes: true });
+    // A theme's folder is the site's, not one version's: the copy leaves it out, as the build does.
+    if (dir !== root && holdsTheme(entries)) return;
+    for (const entry of entries) {
       if (walkLeavesOut(entry, dir === root)) continue;
       const full = join(dir, entry.name);
       if (ignore.has(full)) continue;

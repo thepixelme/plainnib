@@ -1,0 +1,35 @@
+{
+  "api": 1,
+  "name": "Night",
+  "description": "A warm off-white page by day and a near-black one by night, with an olive or lime accent, Space Grotesk headings and JetBrains Mono for code.",
+  "colours": {
+    "light": {
+      "bg": "#f7f7f2",
+      "bg-soft": "#efefe8",
+      "fg": "#16181d",
+      "muted": "#5c6270",
+      "border": "#e3e3da",
+      "accent": "#3f6212",
+      "accent-soft": "#ebebe3",
+      "on-accent": "#f7f7f2",
+      "code-bg": "#f0f0e9"
+    },
+    "dark": {
+      "bg": "#0d0f0c",
+      "bg-soft": "#131712",
+      "fg": "#eaece9",
+      "muted": "#a3aba1",
+      "border": "#232a21",
+      "accent": "#a6d77e",
+      "accent-soft": "#191e18",
+      "on-accent": "#1b3309",
+      "code-bg": "#111510"
+    }
+  },
+  "fonts": {
+    "text": "inter",
+    "heading": { "family": "Space Grotesk", "file": "fonts/space-grotesk.woff2", "weight": "300 700" },
+    "code": { "family": "JetBrains Mono", "file": "fonts/jetbrains-mono.woff2", "italic": "fonts/jetbrains-mono-italic.woff2", "weight": "100 800" }
+  },
+  "styles": ["theme.css"]
+}

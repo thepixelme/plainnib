@@ -8,7 +8,7 @@ import type { ExpandContext } from '../markdown/expand.ts';
 import type { MdNode } from '../markdown/nodes.ts';
 import type { ComponentValues } from '../markdown/own-components.ts';
 import { missingValue, PROP_IN_TEXT } from '../markdown/show.ts';
-import { humanize } from '../util.ts';
+import { humanize, THEME_FILE } from '../util.ts';
 import { checkFrontmatter, type FrontmatterSchema } from './frontmatter.ts';
 import type { Languages } from './i18n.ts';
 import { inFolder, withPrefix, type VersionPlace } from './versions.ts';
@@ -243,6 +243,7 @@ export async function loadContent(folder: string, options: LoadOptions = {}): Pr
 
   async function walk(dir: string): Promise<void> {
     const entries = await readdir(dir, { withFileTypes: true });
+    if (dir !== top && holdsTheme(entries)) return;
     entries.sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const entry of entries) {
       if (walkLeavesOut(entry, dir === top, version !== undefined)) continue;
@@ -377,6 +378,16 @@ export function walkLeavesOut(entry: Dirent, atTop: boolean, leaveOutVersions = 
   if (entry.name.startsWith('.') || entry.name === 'node_modules') return true;
   if (entry.isDirectory()) return leaveOutVersions && atTop && entry.name === VERSIONS_FOLDER;
   return !entry.isFile() || (atTop && (entry.name === CONFIG_FILE || PACKAGE_FILES.has(entry.name)));
+}
+
+/**
+ * Whether a folder's entries make it a theme: it has a `theme.json` at its top. A theme in the
+ * content folder, such as the `brand/` that `plainnib theme init` writes, is never part of the docs,
+ * whether or not the `theme` setting names it.
+ */
+export function holdsTheme(entries: Dirent[]): boolean {
+  // In any capitals, since a Mac's disk finds `Theme.json` as `theme.json`.
+  return entries.some((entry) => entry.isFile() && entry.name.toLowerCase() === THEME_FILE);
 }
 
 /**

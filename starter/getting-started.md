@@ -26,6 +26,10 @@ description: Headings, links, code and notes.
 
 A folder's `_meta.json` gives the folder its title and puts its pages in order. See [Writing pages](./guides/writing.md) for what a page can hold.
 
+## Change the look
+
+Set `"theme"` in `plainnib.json` to use another look, such as `"mono"`, or run `npx plainnib theme init` to start one of your own. See [Themes](https://www.plainnib.com/guides/themes/).
+
 ## Publish the site
 
 Set `"url"` in `plainnib.json` to the site's address, so the files made for AI tools carry full links. Then build it:

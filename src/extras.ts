@@ -153,6 +153,20 @@ function installIn(project: string | undefined, folder: string, command: string)
     : `the site needs a package.json, which lists the packages it uses: for example, run this in ${above}, the folder above the content folder: ${make}`;
 }
 
+/**
+ * A package's folder and `package.json`, looked for as an optional feature's is, from the site's
+ * project and then beside plainnib, without checking its version. Used for themes.
+ */
+export function locatePackage(name: string, folder: string): { folder: string; manifest: Record<string, unknown> } | undefined {
+  const project = projectFolder(folder);
+  return (project === undefined ? undefined : lookFor(name, project)) ?? lookFor(name, OWN_FOLDER);
+}
+
+/** What a message tells the reader to do to run an install command for the site in `folder`, the content folder. */
+export function installAdvice(folder: string, command: string): string {
+  return installIn(projectFolder(folder), folder, command);
+}
+
 /** The site's project: the nearest folder at or above the content folder that has a `package.json`. */
 export function projectFolder(folder: string): string | undefined {
   let at = resolve(folder);

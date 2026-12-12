@@ -54,10 +54,6 @@ const MAX_LOGO_BYTES = 8 * 1024 * 1024;
 /** How many characters of a title and a description are given to the template, which cuts them shorter to fit. */
 const MAX_TITLE = 200;
 const MAX_DESCRIPTION = 300;
-/** The theme's default accent colour, and its text colours, in light mode: the pictures are light. */
-const DEFAULT_ACCENT = '#2350c8';
-const TEXT = '#1b1f24';
-const MUTED = '#596273';
 
 /**
  * The font files `socialImages` names, as paths in the content folder, read as the other settings
@@ -101,6 +97,8 @@ export interface SocialImages {
 
 export interface SocialImagesOptions {
   config: SiteConfig;
+  /** The theme's colours in light mode, which the pictures are drawn in: `theme.accent`'s accent, if it is set. */
+  colours: PictureColours;
   setting: SocialImagesSetting;
   urls: SiteUrls;
   /** The content folder, holding the settings file. Takumi is looked for from its project. */
@@ -165,12 +163,13 @@ export async function loadSocialImages(options: SocialImagesOptions): Promise<So
     }
   }
   const images = await readLogo(renderer, options);
-  const accent = config.accent?.light ?? DEFAULT_ACCENT;
+  const { colours } = options;
+  const accent = config.accent?.light ?? colours.accent;
   const siteTitle = clip(config.title, MAX_TITLE);
   const cards: Card[] = [];
 
   const draw = (card: Card) =>
-    renderer.render(cardHtml(card, { siteTitle, accent, logo: images.length > 0 }), {
+    renderer.render(cardHtml(card, { siteTitle, accent, background: colours.background, text: colours.text, muted: colours.muted, logo: images.length > 0 }), {
       ...SOCIAL_IMAGE_SIZE,
       images,
       lang: card.page.language,
@@ -282,10 +281,16 @@ async function readLogo(renderer: TakumiRenderer, { config, files, assets, asset
 }
 
 /** What the template shows the same on every picture. */
-interface Look {
-  siteTitle: string;
-  /** The accent colour, as `#rrggbb`. */
+/** The colours pictures are drawn in, as `#rrggbb`: the theme's, in light mode. */
+export interface PictureColours {
+  background: string;
+  text: string;
+  muted: string;
   accent: string;
+}
+
+interface Look extends PictureColours {
+  siteTitle: string;
   /** Whether there is a logo, named `plainnib-logo`. */
   logo: boolean;
 }
@@ -307,11 +312,11 @@ function cardHtml(card: Card, look: Look): string {
   ].join('');
   return [
     `<div lang="${esc(card.page.language)}" style="display:flex;flex-direction:column;justify-content:space-between;width:100%;height:100%;`,
-    `padding:64px 80px 72px;background:#ffffff;color:${TEXT};border-top:16px solid ${look.accent}">`,
+    `padding:64px 80px 72px;background:${look.background};color:${look.text};border-top:16px solid ${look.accent}">`,
     `<div style="display:flex;align-items:center;gap:24px;height:64px">${header}</div>`,
     '<div style="display:flex;flex-direction:column;gap:24px">',
     `<div style="font-size:${size}px;font-weight:700;line-height:1.15;${clamp(3)}">${esc(card.title)}</div>`,
-    card.description ? `<div style="font-size:32px;line-height:1.4;color:${MUTED};${clamp(2)}">${esc(card.description)}</div>` : '',
+    card.description ? `<div style="font-size:32px;line-height:1.4;color:${look.muted};${clamp(2)}">${esc(card.description)}</div>` : '',
     '</div>',
     '</div>',
   ].join('');

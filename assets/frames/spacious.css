@@ -6,7 +6,7 @@
 :root {
   --content-max: 760px;
   /* Around the panel. In dark mode it is darker than the panel, so the panel still stands out. */
-  --frame-bg: light-dark(#eef0f4, #08090c);
+  --frame-bg: light-dark(color-mix(in srgb, var(--fg) 7%, var(--bg)), color-mix(in srgb, #000 40%, var(--bg)));
 }
 
 body { background: var(--frame-bg); }
@@ -21,7 +21,7 @@ body { background: var(--frame-bg); }
 
 /* The table of contents: a box at the top of the page, open to start with, at every width. */
 .toc { display: none; }
-.toc-inline { display: block; margin: 0 0 32px; padding: 12px 16px; border-radius: 10px; background: var(--bg-soft); }
+.toc-inline { display: block; margin: 32px 0 0; padding: 12px 16px; border-radius: var(--radius-lg); background: var(--bg-soft); }
 .toc-inline .toc-list { columns: 2 14rem; column-gap: 24px; border-left: 0; }
 .toc-inline .toc-list li { break-inside: avoid; }
 .toc-inline .toc-list a { margin-left: 0; padding: 3px 0 3px 10px; border-left: 2px solid var(--border); }

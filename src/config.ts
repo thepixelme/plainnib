@@ -44,7 +44,9 @@ export interface SiteConfig {
   links: NavLink[];
   /** A message shown above the header on every page. */
   banner?: Banner;
-  /** The accent colour, as `#rrggbb` for each mode. */
+  /** The theme: Airy, plainnib's own, unless the `theme` setting names another. */
+  theme: ThemeSetting;
+  /** The accent colour, as `#rrggbb` for each mode, from `theme.accent`. */
   accent?: LightDark;
   /** Show "Built with plainnib" in the footer. Default: true. */
   credit: boolean;
@@ -397,6 +399,7 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     styles: readSiteFiles(input.styles, 'styles', /\.css$/i, 'CSS files', 'theme/site.css'),
     scripts: readSiteFiles(input.scripts, 'scripts', /\.m?js$/i, 'JavaScript files (.js or .mjs)', 'theme/site.js'),
     frame: readFrame(input.frame),
+    theme: { name: 'airy', fonts: true },
   };
   const i18n = readI18n(input.i18n);
   if (i18n) config.i18n = i18n;
@@ -425,10 +428,24 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
     throw new Error(`${CONFIG_FILE}: a link in the settings is a javascript: link, which would run code. Use a web address or a path.`);
   }
   if (input.theme !== undefined) {
-    if (typeof input.theme !== 'object' || input.theme === null || Array.isArray(input.theme)) {
-      throw new Error(`${CONFIG_FILE}: "theme" must be an object, such as {"accent": "#0b6bcb"}.`);
+    const theme = typeof input.theme === 'string' ? { name: input.theme } : input.theme;
+    if (!isObject(theme)) {
+      throw new Error(`${CONFIG_FILE}: "theme" must be a theme's name, such as "mono", or an object, such as {"name": "mono", "accent": "#0b6bcb"}.`);
     }
-    const accent = (input.theme as Record<string, unknown>).accent;
+    for (const key of Object.keys(theme)) {
+      if (!THEME_KEYS.includes(key)) throw new Error(`${CONFIG_FILE}: "theme" has "${key}", which isn't one of its settings: ${THEME_KEYS.map((k) => `"${k}"`).join(', ')}.`);
+    }
+    if (theme.name !== undefined) {
+      if (typeof theme.name !== 'string' || theme.name.trim() === '') {
+        throw new Error(`${CONFIG_FILE}: "theme.name" must be a theme's name, such as "mono", an npm package, or a folder such as "./brand".`);
+      }
+      config.theme.name = theme.name.trim();
+    }
+    if (theme.fonts !== undefined) {
+      if (typeof theme.fonts !== 'boolean') throw new Error(`${CONFIG_FILE}: "theme.fonts" must be true or false.`);
+      config.theme.fonts = theme.fonts;
+    }
+    const accent = theme.accent;
     if (accent !== undefined) {
       config.accent = readLightDark(accent, 'theme.accent', 'a colour such as "#0b6bcb"');
       for (const colour of [config.accent.light, config.accent.dark]) {
@@ -443,6 +460,17 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The settings `theme` takes as an object. */
+const THEME_KEYS = ['name', 'accent', 'fonts'];
+
+/** What the `theme` setting chose. */
+export interface ThemeSetting {
+  /** `airy`, a short name such as `mono`, an npm package's name, or a folder such as `./brand`. */
+  name: string;
+  /** Whether to serve the theme's fonts; with false, pages use the computer's own. Default: true. */
+  fonts: boolean;
+}
 
 /** Reads `"value"` or `{"light": "value", "dark": "value"}`. */
 function readLightDark(value: unknown, key: string, what: string): LightDark {

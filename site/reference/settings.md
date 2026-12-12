@@ -42,7 +42,9 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `github` | none | The repository's address adds a GitHub link to the header. `{"repo": "owner/name", …}` can also add edit links and the star count; see [GitHub and page history](../guides/github.md) |
 | `links` | none | Links in the header, and in the menu on phones: a list of `{"text": …, "href": …}` |
 | `banner` | none | A message above the header on every page: `{"text": …}`, with an optional `href`, and an `id` that lets readers close it |
-| `theme.accent` | `#2350c8`, and `#86a8ff` in dark mode | The colour of links, the current page and buttons: `"#0b6bcb"`, or `{"light": …, "dark": …}` |
+| `theme` | `airy` | The site's [theme](../guides/themes.md): `"airy"`, a sample theme's short name such as `"mono"`, an npm package such as `"@acme/docs-theme"`, or a folder such as `"./brand"`. Or an object: `{"name": …, "accent": …, "fonts": …}` |
+| `theme.accent` | Airy's, `#047857`, and `#8ccaa6` in dark mode | The colour of links, the current page and buttons, applied after the theme: `"#0b6bcb"`, or `{"light": …, "dark": …}` |
+| `theme.fonts` | `true` | `false` uses the fonts of the reader's computer, and serves none of the fonts the theme's `theme.json` names |
 | `frame` | `docs` | The layout of the frame around every page: `"docs"`, `"notebook"`, `"spacious"`, `"glass"` or `"flux"`. `{"name": "notebook", "tabs": "header"}` puts the sidebar's tabs in the header. See [Layouts](../guides/home-and-look.md#layouts) |
 | `styles` | none | Stylesheets of your own, linked from every page after plainnib's: a list of CSS files in the content folder, such as `["theme/site.css"]`. See [Your own styles and scripts](../guides/home-and-look.md#your-own-styles-and-scripts) |
 | `scripts` | none | Scripts of your own, loaded as modules on every page after plainnib's: a list of `.js` or `.mjs` files in the content folder, such as `["theme/site.js"]` |
@@ -67,7 +69,7 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `versions` | none | Keeps the docs of several versions of your project in one site, each in a folder of `versions/`, with a menu to move between them: a list of entries, newest first, such as `[{"name": "2.0"}, {"name": "1.x"}]`. See [Versions](../guides/versions.md) |
 | `credit` | `true` | Shows "Built with plainnib" in the footer and a `generator` tag in each page. Set it to `false` to remove both |
 
-Without `url`, links in `llms.txt` and the Markdown copies are paths, and `build` prints a note saying so. Link previews then have no picture, and [changelog pages](../guides/changelog.md) no feed. A `javascript:` link in `links`, `banner` or `github` stops the build, since it would be on every page. [Home page and look](../guides/home-and-look.md) shows the logo, links, banner and accent in use.
+Without `url`, links in `llms.txt` and the Markdown copies are paths, and `build` prints a note saying so. Link previews then have no picture, and [changelog pages](../guides/changelog.md) no feed. A `javascript:` link in `links`, `banner` or `github` stops the build, since it would be on every page. [Home page and look](../guides/home-and-look.md) shows the logo, links, banner and accent in use, and [Themes](../guides/themes.md) the themes.
 
 ## Optional packages
 
@@ -86,7 +88,7 @@ A newer major version, such as Mermaid 13, may change what plainnib relies on, s
 
 ### Where to install them
 
-Install the package in the site's project: the nearest folder at or above the content folder that has a `package.json`. Use npm or another package manager that makes a `node_modules` folder. The build looks for the package as Node would from the project's folder: in its `node_modules`, then in the `node_modules` of each folder above it. When it isn't there, the build looks beside plainnib itself, so a package installed in the same place as plainnib is found too.
+Install the package in the site's project: the nearest folder at or above the content folder that has a `package.json`. Use npm or another package manager that makes a `node_modules` folder. The build looks for the package as Node would from the project's folder: in its `node_modules`, then in the `node_modules` of each folder above it. When it isn't there, the build looks beside plainnib itself, so a package installed in the same place as plainnib is found too. [Theme packages](../guides/themes.md#choosing-a-theme), such as `@plainnib/theme-mono`, are found the same way.
 
 ```text
 shop/

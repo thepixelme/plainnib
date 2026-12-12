@@ -1,0 +1,30 @@
+{
+  "name": "@plainnib/theme-canvas",
+  "version": "0.1.0",
+  "description": "Canvas, a theme for plainnib docs sites: a white sheet on a soft grey page, with a blue accent and Figtree.",
+  "keywords": [
+    "plainnib-theme",
+    "plainnib",
+    "theme",
+    "documentation",
+    "docs"
+  ],
+  "homepage": "https://www.plainnib.com/guides/themes/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thepixelme/plainnib.git",
+    "directory": "themes/canvas"
+  },
+  "license": "MIT AND OFL-1.1",
+  "files": [
+    "theme.json",
+    "theme.css",
+    "fonts/*.woff2",
+    "fonts/*-OFL.txt",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

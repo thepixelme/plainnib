@@ -19,6 +19,7 @@ import { formatDay, type FileHistory } from '../content/git.ts';
 import { esc } from '../util.ts';
 import { icons } from './icons.ts';
 import { socialTags, type PictureDetails } from './social.ts';
+import type { ThemeHead } from './themes.ts';
 import { ENGLISH, fill, fillHtml, listOf, SCRIPT_TEXT_ID, scriptText, type Text } from './text.ts';
 
 /** A page's version in one language, for the language menu and the links for search engines. */
@@ -108,6 +109,8 @@ export interface PageView {
   languages?: LanguageVersion[];
   /** With the `versions` setting, the page's version, the menu and the notice. */
   versions?: VersionView;
+  /** The theme's part of the head: its colours and fonts, and its stylesheets. Without it, pages look as style.css alone draws them. */
+  theme?: ThemeHead;
   /** Stylesheets of the site's own, as paths in the site, linked after plainnib's own, in this order. */
   styles?: string[];
   /** Scripts of the site's own, as paths in the site, loaded as modules after plainnib's own, in this order. */
@@ -186,6 +189,8 @@ export function renderPage(view: PageView): string {
     // With `webmcp`, the origin trial tokens, so readers on Chrome and Edge get the tools without a flag.
     ...(config.webmcp?.trialTokens ?? []).map((token) => `<meta http-equiv="origin-trial" content="${esc(token)}">`),
     `<title>${esc(docTitle)}</title>`,
+    // The colour phones give the browser's bar: the page's.
+    ...(view.theme ? themeColour(view.theme) : []),
     description && `<meta name="description" content="${esc(description)}">`,
     // With `"noIndex": true` on a version, search engines are asked to leave its pages out.
     view.versions?.noIndex && '<meta name="robots" content="noindex">',
@@ -200,6 +205,8 @@ export function renderPage(view: PageView): string {
       logo.light !== logo.dark &&
       `<link rel="icon" href="${esc(assetHref(logo.light, urls))}" media="(prefers-color-scheme: light)">\n` +
         `<link rel="icon" href="${esc(assetHref(logo.dark, urls))}" media="(prefers-color-scheme: dark)">`,
+    // The text font is wanted as soon as the page draws, so it is asked for with the stylesheet.
+    view.theme?.preload && `<link rel="preload" href="${esc(view.theme.preload.href)}" as="font" type="${esc(view.theme.preload.type)}" crossorigin>`,
     `<link rel="stylesheet" href="${esc(urls.href('_plainnib/style.css'))}">`,
     view.tryIt && `<link rel="stylesheet" href="${esc(urls.href('_plainnib/try-it.css'))}">`,
     (view.math || titleMath) && `<link rel="stylesheet" href="${esc(urls.href(MATH_CSS))}">`,
@@ -207,8 +214,12 @@ export function renderPage(view: PageView): string {
     view.graph && `<link rel="stylesheet" href="${esc(urls.href(GRAPH_CSS))}">`,
     // The layout's stylesheet comes after plainnib's others, so it can change any of them.
     frame && `<link rel="stylesheet" href="${esc(urls.href(frameStylesheet(frame)))}">`,
+    // Then the theme's colours and fonts, then its own stylesheets.
+    view.theme?.css && `<style>${view.theme.css}</style>`,
+    ...(view.theme?.styles ?? []).map((href) => `<link rel="stylesheet" href="${esc(href)}">`),
+    // `theme.accent` comes after the theme. The pill and the text on buttons follow it, as Airy's do.
     config.accent &&
-      `<style>:root{--accent:light-dark(${config.accent.light},${config.accent.dark});--accent-soft:color-mix(in srgb,var(--accent) 14%,var(--bg))}</style>`,
+      `<style>:root{--accent:light-dark(${config.accent.light},${config.accent.dark});--accent-soft:light-dark(color-mix(in srgb,var(--accent) 9%,var(--bg)),color-mix(in srgb,var(--accent) 14%,var(--bg)));--on-accent:var(--bg)}</style>`,
     // The site's own stylesheets come after plainnib's and the accent colour, so they can change either.
     ...(view.styles ?? []).map((path) => `<link rel="stylesheet" href="${esc(urls.href(path))}">`),
     `<script>${headScript(config.banner?.id)}</script>`,
@@ -270,7 +281,7 @@ export function renderPage(view: PageView): string {
   return [
     '<!doctype html>',
     // `data-webmcp` has app.js load the tools for the agent in the browser, where the browser has WebMCP.
-    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${searchAttributes(config)}${config.webmcp ? ' data-webmcp' : ''}${frameAttributes(frame, headerTabs)}${view.versions ? ` data-version="${esc(view.versions.name)}"` : ''}>`,
+    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${searchAttributes(config)}${config.webmcp ? ' data-webmcp' : ''}${frameAttributes(frame, headerTabs)}${view.theme?.id ? ` data-theme-name="${esc(view.theme.id)}"` : ''}${view.versions ? ` data-version="${esc(view.versions.name)}"` : ''}>`,
     `<head>\n${head.filter(Boolean).join('\n')}\n</head>`,
     `<body>\n${body.filter(Boolean).join('\n')}\n</body>`,
     '</html>',
@@ -288,6 +299,14 @@ function searchAttributes(config: SiteConfig): string {
   const { server, service } = config.search;
   const asked = server === true ? ' data-search-server' : typeof server === 'string' ? ` data-search-server="${esc(server)}"` : '';
   return `${asked}${service ? ` data-search-service="${esc(JSON.stringify(service))}"` : ''}`;
+}
+
+/** The colour of the browser's bar on phones, in each mode: the page's background. */
+function themeColour(theme: ThemeHead): string[] {
+  const { light, dark } = theme.background;
+  return light === dark
+    ? [`<meta name="theme-color" content="${esc(light)}">`]
+    : [`<meta name="theme-color" content="${esc(light)}" media="(prefers-color-scheme: light)">`, `<meta name="theme-color" content="${esc(dark)}" media="(prefers-color-scheme: dark)">`];
 }
 
 /** Where a layout's stylesheet is served: `_plainnib/frames/notebook.css`. The build copies it from assets/frames/. */

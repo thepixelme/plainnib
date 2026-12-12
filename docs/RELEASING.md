@@ -11,6 +11,12 @@ Steps marked **(maintainer)** are the maintainer's alone: signing in to npm, two
 - Before 1.0, a patch (0.1.1) fixes and may add, but changes nothing on the public surface; a minor (0.2.0) may change it, and its notes say what changed and what to do. See [what each release promises](PLAN-RELEASE.md#the-version-and-what-it-promises).
 - Nothing in the repo publishes. Every release is published by hand, from the exact package files that were checked.
 
+## The theme packages
+
+- `themes/mono`, `themes/canvas` and `themes/night` are `@plainnib/theme-mono`, `@plainnib/theme-canvas` and `@plainnib/theme-night`, in the maintainer's `plainnib` organisation on npm.
+- Each has its own version, and is released only when it changes. A theme's notes say which plainnib it needs: `api` 1 needs plainnib 0.2.0 or newer.
+- A release that changes a theme bumps it in step 1 (`npm version <patch|minor> --no-git-tag-version` in its folder), packs it in step 2 (`npm pack ./themes/<name>`), and publishes it in step 3 after plainnib and `create-plainnib`, since it needs the plainnib that reads it.
+
 ## 1. On a branch
 
 - [ ] Work on a branch, in a pull request into `main`. The test workflow runs on it.
@@ -29,7 +35,8 @@ Steps marked **(maintainer)** are the maintainer's alone: signing in to npm, two
 [Part 3](PLAN-RELEASE.md#part-3-checking-the-exact-package) in full, on the pull request's last commit once the test workflow has passed on it, with Node 24 and Node 26 called by their paths:
 
 - [ ] In a scratch folder outside the repo, with no `package.json` above it and `NODE_PATH` unset: clone the commit, then `npm ci`, `npm pack` and `npm pack ./create-plainnib`. Note each file's sha512 checksum.
-- [ ] Check the file lists: every file in `lib/` has its source in `src/`, and `create-plainnib`'s holds its four files and nothing else.
+- [ ] Check the file lists: every file in `lib/` has its source in `src/`, and `create-plainnib`'s holds its four files and nothing else. A theme's holds `theme.json`, `theme.css`, its fonts and their `-OFL.txt` licences, `README.md`, `LICENSE` and `package.json`.
+- [ ] For each theme being released: install its package file beside plainnib's, set `"theme"` to its short name, and run `build --strict`. The page names the theme (`data-theme-name`) and the site holds its fonts.
 - [ ] Install each package file into an empty project and run `--version`, `--help`, `init`, `build --strict`, `dev`, `serve` with an MCP call, `mcp` over stdio, and the JavaScript API. Servers use ports 4181 and 4182.
 - [ ] With nothing installed, run the same through `npx --package <file> plainnib`, and `create-plainnib docs` through `npm exec` with both package files.
 - [ ] Turn on each optional feature without its package: the build stops and gives the command to run. Add Temml and parse5, and the build passes.
@@ -46,8 +53,10 @@ The packages go on npm before the merge, since merging deploys the site's instal
   npm login
   npm publish /full/path/to/plainnib-<version>.tgz
   npm publish /full/path/to/create-plainnib-<version>.tgz
+  npm publish /full/path/to/plainnib-theme-<name>-<version>.tgz --access public
   npm logout
   ```
+  The third line is for each theme being released, if any.
   Publishing a package file runs none of its scripts, so what goes up is what was checked.
 - [ ] **(maintainer)** First release only: in each package's settings on npmjs.com, under Publishing access, choose "Require two-factor authentication and disallow tokens".
 - [ ] **(maintainer)** Merge the pull request on github.com, with no new commits. Merging deploys the site.
@@ -55,7 +64,7 @@ The packages go on npm before the merge, since merging deploys the site's instal
 
 ## 4. After publishing
 
-- [ ] `npm view plainnib` and `npm view create-plainnib` show the new version as `latest`, and `dist.integrity` matches each package file's checksum.
+- [ ] `npm view plainnib` and `npm view create-plainnib` show the new version as `latest`, and `dist.integrity` matches each package file's checksum. The same for each theme released, with `npm view @plainnib/theme-<name>`.
 - [ ] Install plainnib from the registry into an empty folder, on Node 24 and 26: `init`, `build --strict`, and `serve` with one MCP call. With nothing installed, `npx plainnib@latest --version` prints the new version, and `npm create plainnib@latest docs` writes a site that `npx plainnib build docs --strict` builds.
 - [ ] With the maintainer's yes, tag the merge commit `v<version>` and push the tag.
 - [ ] With another yes, publish the GitHub release `v<version>`, titled "plainnib <version>", with the notes.

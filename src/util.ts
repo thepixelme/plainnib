@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 /** Folder of the CSS and browser script. Same depth from `src/` and `lib/`. */
 export const ASSETS_DIR = fileURLToPath(new URL('../assets/', import.meta.url));
+/** The file at the top of every theme. A folder holding one is a theme, which the content walk leaves out. */
+export const THEME_FILE = 'theme.json';
 /** The site `plainnib init` copies. */
 export const STARTER_DIR = fileURLToPath(new URL('../starter/', import.meta.url));
 

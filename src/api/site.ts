@@ -237,6 +237,14 @@ function leaveOutOtherFiles(config: SiteConfig, settingsFile: string): string[] 
     delete config[key];
     ignored.push(key);
   }
+  // A theme in a folder is a file of the site's own; a theme package is found as other packages are.
+  if (/^\.\.?(?:\/|$)/.test(config.theme.name)) {
+    warnings.push(
+      `${settingsFile}: "theme" names the folder ${config.theme.name}, which is ignored, since a site made from API files reads no file but them; its pages use Airy. ` +
+        'A theme installed as a package works, and so does "theme.accent".',
+    );
+    config.theme = { ...config.theme, name: 'airy' };
+  }
   if (ignored.length > 0) {
     warnings.push(
       `${settingsFile}: ${quoted(ignored)} ${ignored.length === 1 ? 'is' : 'are'} ignored, since a site made from API files has only their pages, ` +

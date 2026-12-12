@@ -20,6 +20,8 @@ plainnib releases <owner/repo>
                           Save a GitHub repository's releases as a changelog page
 plainnib version <name> [folder]
                           Copy the current docs into versions/<name>/, as a version
+plainnib theme init [name] [folder]
+                          Start a theme of your own in a new folder of the docs
 plainnib search upload [dist] --key-env <VAR>
                           Replace a search service's index with a built site's records
 ```
@@ -144,6 +146,17 @@ npx plainnib version 3.0 docs --default
 | `-o`, `--out <dir>` | The output folder to leave out (default `dist`) |
 
 It refuses, changing nothing, when `versions/<name>/` is already there, when `versions` lists the name already, when the name breaks the rules for a version's name, or when `plainnib.json` is missing or can't be read. A copy that fails partway leaves nothing behind.
+
+## theme init
+
+Writes a theme to start from into a new folder of the content folder, `brand/` unless you give a name, and names it in `plainnib.json` as `"theme": "./brand"`. [Themes](../guides/themes.md#making-your-own) explains what it writes.
+
+```bash
+npx plainnib theme init
+npx plainnib theme init acme docs
+```
+
+The folder holds `theme.json`, with each of Airy's colours and its fonts, `theme.css`, which lists the variables a theme can change, and a `README.md`. It refuses, changing nothing, when the folder is already there, and when there is no `plainnib.json`, since the folder may then not be the docs; for docs with no settings yet, make `plainnib.json` holding `{}` first. When `plainnib.json` already names a theme, it leaves the settings as they are and prints the value to use.
 
 ## search upload
 

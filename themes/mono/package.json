@@ -1,0 +1,30 @@
+{
+  "name": "@plainnib/theme-mono",
+  "version": "0.1.0",
+  "description": "Mono, a black-and-white theme for plainnib docs sites, set in Geist and Geist Mono.",
+  "keywords": [
+    "plainnib-theme",
+    "plainnib",
+    "theme",
+    "documentation",
+    "docs"
+  ],
+  "homepage": "https://www.plainnib.com/guides/themes/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thepixelme/plainnib.git",
+    "directory": "themes/mono"
+  },
+  "license": "MIT AND OFL-1.1",
+  "files": [
+    "theme.json",
+    "theme.css",
+    "fonts/*.woff2",
+    "fonts/*-OFL.txt",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}
