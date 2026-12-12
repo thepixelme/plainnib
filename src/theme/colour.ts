@@ -3,7 +3,7 @@ import { CONFIG_FILE } from '../config.ts';
 
 /** The page backgrounds of the default theme, Airy, which an accent colour must stand out from. */
 const BACKGROUNDS: LightDark = { light: '#ffffff', dark: '#101412' };
-/** The web accessibility guidelines' minimum contrast for ordinary text. */
+/** The contrast the web's accessibility guidelines suggest for ordinary text. */
 export const MIN_CONTRAST = 4.5;
 
 /** How light a `#rgb` or `#rrggbb` colour looks, from 0 (black) to 1 (white), as WCAG measures it. */
@@ -22,20 +22,23 @@ export function contrast(a: string, b: string): number {
   return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
 }
 
-/** Warns when the accent colour would be hard to read on the page's background, in either mode: Airy's, or the theme's. */
-export function accentWarnings(accent: LightDark | undefined, backgrounds: LightDark = BACKGROUNDS): string[] {
+/**
+ * Notes when the accent colour may be hard to read on the page's background, in either mode: Airy's, or the theme's.
+ * Notes, not warnings: the colours are the site's choice, so they never stop a build, `--strict` included.
+ */
+export function accentNotes(accent: LightDark | undefined, backgrounds: LightDark = BACKGROUNDS): string[] {
   if (!accent) return [];
   const single = accent.light === accent.dark;
-  const warnings: string[] = [];
+  const notes: string[] = [];
   for (const mode of ['light', 'dark'] as const) {
     const ratio = contrast(accent[mode], backgrounds[mode]);
     if (ratio < MIN_CONTRAST) {
-      warnings.push(
-        `${CONFIG_FILE}: the accent colour ${accent[mode]} is hard to read on the ${mode} background: ` +
-          `its contrast is ${ratio.toFixed(1)} to 1, and text needs at least ${MIN_CONTRAST} to 1.` +
+      notes.push(
+        `${CONFIG_FILE}: the accent colour ${accent[mode]} may be hard to read on the ${mode} background: ` +
+          `its contrast is ${ratio.toFixed(1)} to 1, below the ${MIN_CONTRAST} to 1 the web's accessibility guidelines suggest for text.` +
           (single ? ' Give each mode its own colour: "accent": {"light": "…", "dark": "…"}.' : ''),
       );
     }
   }
-  return warnings;
+  return notes;
 }

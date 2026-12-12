@@ -73,7 +73,7 @@ A theme sets the site's colours, fonts and shapes. The default is Airy, which th
 
 The accent colours links, the current page in the sidebar, focus rings and buttons. A single colour, such as `"accent": "#0b6bcb"`, is used in both modes. With a theme, give its name too, as `{"name": "mono", "accent": …}`: the accent applies after the theme.
 
-The build warns when an accent is hard to read on the page's background: below 4.5 to 1, the minimum contrast the web's accessibility guidelines set for text. A single colour often fails in one of the two modes; `#0b6bcb` is 5.3 to 1 on white, but 3.5 to 1 on Airy's dark background, so give a lighter colour for dark mode. With a theme, the accent is checked against the theme's own backgrounds.
+The colours are your choice, and plainnib uses them as given. The build adds a note when an accent may be hard to read on the page's background: below 4.5 to 1, the contrast the web's accessibility guidelines suggest for text. A note never stops a build, `--strict` included. A single colour often fails in one of the two modes; `#0b6bcb` is 5.3 to 1 on white, but 3.5 to 1 on Airy's dark background, so give a lighter colour for dark mode. With a theme, the accent is checked against the theme's own backgrounds.
 
 ## Layouts
 
