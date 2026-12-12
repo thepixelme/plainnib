@@ -1,6 +1,6 @@
 {
   "name": "create-plainnib",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Start a plainnib docs site with npm create plainnib.",
   "keywords": [
     "plainnib",
@@ -27,6 +27,6 @@
     "node": ">=24"
   },
   "dependencies": {
-    "plainnib": "0.2.1"
+    "plainnib": "0.3.0"
   }
 }

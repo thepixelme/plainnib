@@ -5,6 +5,38 @@ layout: changelog
 
 <!-- Written by plainnib releases from github.com/thepixelme/plainnib. Running it again replaces this file, so change the releases on GitHub instead. -->
 
+## plainnib 0.3.0 (2026-12-12)
+
+Sections written out in the header, a choice of light and dark mode, and docs checked against the code.
+
+#### New
+
+- **Sections are written out in the header.** In the default layout, a site's tabs (top-level folders with `"root": true`) are now links on the left of the header, by the site's name, above the sidebar they change. The current one is marked, and the sidebar shows only its pages. On phones the tabs are at the top of the menu. See [Tabs](https://www.plainnib.com/guides/sidebar/#tabs).
+- **`theme.mode` and `theme.switch`** choose where a reader who hasn't chosen starts (light, dark, or the computer's setting, the default) and which modes the header's switch offers, such as `{"theme": {"mode": "light", "switch": ["light", "dark"]}}`. See [Light and dark mode](https://www.plainnib.com/guides/home-and-look/#light-and-dark-mode).
+- **A page on the JavaScript API**, for building a site and serving its MCP server and search from your own code. See [JavaScript API](https://www.plainnib.com/reference/api/).
+
+#### Fixed
+
+- A colour note no longer says a contrast is "4.5 to 1, below the 4.5 to 1": the ratio it shows now rounds down.
+- The docs were checked against the code, page by page, and corrected where they had fallen behind, among them the folders `serve` and `search upload` read by default, the files the Vercel setup includes, AsyncAPI 3, and the limits on schemas and GraphQL. The README now covers every feature, themes and the ways to make a site yours included.
+
+#### Check when you update
+
+0.3.0 is a minor release, so it changes what pages look like:
+
+- **On a site with tabs, in the default layout, the tabs move from the sidebar to the header.** Sites without tabs, and the other layouts, are unchanged. To keep the tabs in the sidebar, under a switcher: `"frame": {"name": "docs", "tabs": "sidebar"}`.
+- **The header is then in three parts:** the name and the tabs, the search box, and the site's links. Below 1100 px wide the search box shows only its icon.
+- **Your own CSS:** with the tabs in the header, the name and the tabs are in a new `.topbar-start`, the tabs are `.nav-sections`, and pages carry `data-frame-tabs="header"`.
+- **Translated sites with tabs** are asked for `sections.label` in each language: the name screen readers hear for the tabs. Until it is given, the build warns, and it is read in English.
+- `"frame.tabs": "header"` now works with `docs` as well as `notebook`.
+
+Update both packages: `npm install -D plainnib@0.3.0`; `npm create plainnib@latest` uses 0.3.0. The sample themes are unchanged, still at 0.1.0.
+
+#### Known limits
+
+- Checked in Chrome on macOS; tests also run on Linux. Safari and Firefox are not checked yet.
+- The header doesn't wrap: many tabs, or long tab titles, can crowd it on small laptops, where the search box gives way first.
+
 ## plainnib 0.2.1 (2026-12-12)
 
 Your colours are your choice: plainnib no longer stops a build over them.
