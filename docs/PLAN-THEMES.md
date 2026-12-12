@@ -270,7 +270,7 @@ It is released as **0.2.0**: the default look changes, and the variables become 
 
 ## Answered
 
-1. **The `@plainnib` name on npm** belongs to the maintainer's `plainnib` organisation, checked with `npm org ls plainnib` on 2026-12-11. The samples are published there.
+1. **The `@plainnib` name on npm** belongs to the maintainer's `plainnib` organisation, checked with `npm org ls plainnib` on 2026-12-11. The samples are to be published there, after plainnib 0.2.0.
 2. **The themes' version numbers:** each theme has its own version and is published only when it changes.
 3. **Inter's italic** ships, and so does the italic of every other text font that has one.
 
