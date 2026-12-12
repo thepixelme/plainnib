@@ -47,6 +47,7 @@ Math, diagrams, preview pictures and a few other features each use a package tha
 - Search that runs in the browser, with no server: `/` or Ctrl K, and a filter for each tab. Large sites can answer searches from `serve` or a function instead, and fall back to the browser when that's not there.
 - Broken links and missing headings reported on every build with their line, `plainnib check` for links to other sites, and `--strict` for CI.
 - A home page layout, header links, a banner, a logo and an accent colour, all from settings.
+- Themes: Airy by default, and Mono, Canvas and Night as packages, each with its own colours and fonts, in light and dark. `plainnib theme init` starts one of your own, and any theme can be shared on npm. A theme is colours, fonts and CSS, and never runs code.
 - "Last updated" dates and page history from git, edit links and a star count for GitHub, and feedback buttons that post to your own address or open a GitHub issue.
 - Image sizes read at build time, so pages don't jump as images load, and images shown smaller than they are open full size.
 - Preview tags for links shared on social sites, with a picture drawn for each page at build time by Takumi, and a changelog layout with an RSS feed, which `plainnib releases` can fill from GitHub releases.
@@ -68,6 +69,18 @@ Settings, all optional, go in `plainnib.json` next to your pages:
   "url": "https://docs.example.com/"
 }
 ```
+
+For another look, install a sample theme and name it:
+
+```bash
+npm i -D @plainnib/theme-mono
+```
+
+```json
+{ "theme": "mono" }
+```
+
+[Themes](https://www.plainnib.com/guides/themes/) shows each one, and how to make and share your own.
 
 The full documentation is at [www.plainnib.com](https://www.plainnib.com), built with plainnib itself from the repository's `site/` folder.
 

@@ -21,10 +21,11 @@ Source files are TypeScript that Node runs as-is, so there is no build step whil
 - `src/search`: search sections and the MiniSearch index.
 - `src/llms`: `llms.txt` and `llms-full.txt`.
 - `src/mcp`: MCP tools, the data loaders (folder, built site, URL) and the HTTP handler.
-- `src/theme`: HTML templates. `assets/` holds the CSS and the browser script.
+- `src/theme`: HTML templates, and loading themes (`themes.ts`). `assets/` holds the CSS, the browser script and Inter.
 - `src/server`: the small HTTP server behind `dev` and `serve`.
 - `src/cli`: the `plainnib` command.
 - `create-plainnib/`: the small package behind `npm create plainnib`, released with plainnib at the same version.
+- `themes/`: the sample themes, Mono, Canvas and Night, each an npm package `@plainnib/theme-<name>` with its own version.
 - `test/`: `node:test` tests and a sample site. `site/`: the project's own docs.
 
 ## Rules

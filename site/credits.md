@@ -38,6 +38,7 @@ Ideas we borrowed:
 - math, Mermaid diagrams, TypeScript hover info, JavaScript tabs and type tables generated from TypeScript;
 - a site's own components, used in any page without an import, and a stylesheet of the site's own;
 - the notebook, spacious, glass and flux layouts, with tabs in the header;
+- ready-made looks to choose from, as Fumadocs' colour presets offer, and themes as packages found by a short name, as Docusaurus finds its themes and plugins; the themes' colours and styles are our own;
 - a graph of the pages and the links between them;
 - docs versions: a command that copies the docs into a version, a menu that keeps the reader on the same page, notices on unreleased and unmaintained versions, versions hosted elsewhere, and search limited to the version being read;
 - offering the docs' tools to the agent in the reader's browser through WebMCP;
@@ -63,3 +64,12 @@ Optional features use packages that a site installs itself when it uses the feat
 - [parse5](https://parse5.js.org), with [entities](https://github.com/fb55/entities) (BSD-2-Clause licence), reads [HTML pages](guides/html-pages.md).
 
 Python API pages are made from the JSON that [griffe](https://mkdocstrings.github.io/griffe/) writes; plainnib reads the file and runs no Python.
+
+### Fonts
+
+The default theme and the [sample themes](guides/themes.md) ship these fonts, cut to Latin subsets, each under the SIL Open Font License 1.1, with its licence beside it:
+
+- [Inter](https://rsms.me/inter/) by Rasmus Andersson, in plainnib, for Airy and Night;
+- [Geist and Geist Mono](https://vercel.com/font) by Vercel, for Mono;
+- [Figtree](https://github.com/erikdkennedy/figtree) by Erik Kennedy, for Canvas;
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk) by Florian Karsten, and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) by JetBrains, for Night.
