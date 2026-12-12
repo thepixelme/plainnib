@@ -5,6 +5,20 @@ layout: changelog
 
 <!-- Written by plainnib releases from github.com/thepixelme/plainnib. Running it again replaces this file, so change the releases on GitHub instead. -->
 
+## plainnib 0.2.1 (2026-12-12)
+
+Your colours are your choice: plainnib no longer stops a build over them.
+
+#### Fixed
+
+- **Hard-to-read colours are notes, not warnings.** In 0.2.0, an accent set with `theme.accent` that fell below 4.5 to 1 on Airy's sidebar highlight stopped `build --strict`, even when it read well in 0.1.0. Now the contrast checks, on `theme.accent` and on a theme's colours, print a `note:` and never stop a build. `--strict` still fails on every warning, broken links included.
+- **A theme's stylesheet that loads from another site gets a note, not a warning**, for the same reason: it is the theme's choice, so it no longer stops `build --strict`.
+- **A tab's description wraps** in the sidebar's section box instead of being cut off with "…".
+
+#### Update
+
+Nothing to change in `plainnib.json`. Update both packages: `npm install -D plainnib@0.2.1`; `npm create plainnib@latest` uses 0.2.1. The sample themes are unchanged, still at 0.1.0.
+
 ## plainnib 0.2.0 (2026-12-12)
 
 Themes: a new default look, three sample themes to choose from, and a way to make and share your own.
@@ -24,7 +38,7 @@ See [Themes](https://www.plainnib.com/guides/themes/).
 0.2.0 is a minor release, so it changes what pages look like:
 
 - **The default accent is now green** (`#047857`, and `#8ccaa6` in dark mode), not blue. To keep the old one: `"theme": {"accent": {"light": "#2350c8", "dark": "#86a8ff"}}`.
-- **Your own accent may need to be a little darker.** Airy shows the current page on a light tint of the accent, and the build now checks that text on it is readable (4.5 to 1). An accent that read well in 0.1.0 can fall short there: `plainnib check` warns, and `build --strict` stops. A slightly darker shade fixes it; the warning names the colours and the contrast.
+- **Your own accent may need to be a little darker.** Airy shows the current page on a light tint of the accent, and the build now checks that text on it is readable (4.5 to 1). An accent that read well in 0.1.0 can fall short there: `plainnib check` warns, and `build --strict` stops. A slightly darker shade fixes it; the warning names the colours and the contrast. **0.2.1 makes this a note that never stops a build.**
 - **Pages load Inter** from `/_plainnib/fonts/`. `"theme": {"fonts": false}` uses the reader's own fonts instead.
 - **Your own CSS:** rules that target plainnib's class names may need a look. The variables on `:root`, listed in the Themes guide, are now the stable way to restyle a site.
 - **`"theme"` as an object** now refuses keys other than `name`, `accent` and `fonts`.
