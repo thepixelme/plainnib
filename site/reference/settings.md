@@ -42,10 +42,12 @@ Settings live in `plainnib.json`, next to your pages. Every setting is optional.
 | `github` | none | The repository's address adds a GitHub link to the header. `{"repo": "owner/name", …}` can also add edit links and the star count; see [GitHub and page history](../guides/github.md) |
 | `links` | none | Links in the header, and in the menu on phones: a list of `{"text": …, "href": …}` |
 | `banner` | none | A message above the header on every page: `{"text": …}`, with an optional `href`, and an `id` that lets readers close it |
-| `theme` | `airy` | The site's [theme](../guides/themes.md): `"airy"`, a sample theme's short name such as `"mono"`, an npm package such as `"@acme/docs-theme"`, or a folder such as `"./brand"`. Or an object: `{"name": …, "accent": …, "fonts": …}` |
-| `theme.accent` | Airy's, `#047857`, and `#8ccaa6` in dark mode | The colour of links, the current page and buttons, applied after the theme: `"#0b6bcb"`, or `{"light": …, "dark": …}` |
+| `theme` | `airy` | The site's [theme](../guides/themes.md): `"airy"`, a sample theme's short name such as `"mono"`, an npm package such as `"@acme/docs-theme"`, or a folder such as `"./brand"`. Or an object: `{"name": …, "accent": …, "fonts": …, "mode": …, "switch": …}` |
+| `theme.accent` | The theme's. Airy's is `#047857`, and `#8ccaa6` in dark mode | The colour of links, the current page and buttons, applied after the theme: `"#0b6bcb"`, or `{"light": …, "dark": …}`. Each colour is written `#rgb` or `#rrggbb` |
 | `theme.fonts` | `true` | `false` uses the fonts of the reader's computer, and serves none of the fonts the theme's `theme.json` names |
-| `frame` | `docs` | The layout of the frame around every page: `"docs"`, `"notebook"`, `"spacious"`, `"glass"` or `"flux"`. `{"name": "notebook", "tabs": "header"}` puts the sidebar's tabs in the header. See [Layouts](../guides/home-and-look.md#layouts) |
+| `theme.mode` | `system` | Where a reader who hasn't chosen starts: `"light"`, `"dark"`, or `"system"`, which follows the reader's computer. See [Light and dark mode](../guides/home-and-look.md#light-and-dark-mode) |
+| `theme.switch` | `["light", "system", "dark"]` | The modes the header's switch offers, shown in that order. With one, there is no switch |
+| `frame` | `docs` | The layout of the frame around every page: `"docs"`, `"notebook"`, `"spacious"`, `"glass"` or `"flux"`. In `docs`, the sidebar's tabs are in the header; `{"name": "docs", "tabs": "sidebar"}` keeps them in the sidebar, under a switcher, and `{"name": "notebook", "tabs": "header"}` puts them in a second row of the header. See [Layouts](../guides/home-and-look.md#layouts) |
 | `styles` | none | Stylesheets of your own, linked from every page after plainnib's: a list of CSS files in the content folder, such as `["theme/site.css"]`. See [Your own styles and scripts](../guides/home-and-look.md#your-own-styles-and-scripts) |
 | `scripts` | none | Scripts of your own, loaded as modules on every page after plainnib's: a list of `.js` or `.mjs` files in the content folder, such as `["theme/site.js"]` |
 | `lastUpdated` | `false` | Shows the day each page was last committed to git |
@@ -167,7 +169,7 @@ Each entry of `asyncapi` makes the pages for one AsyncAPI file. [AsyncAPI pages]
 
 | Key | Default | What it does |
 |---|---|---|
-| `file` | none, required | The AsyncAPI 3.0 or 3.1 file, in JSON or YAML, written relative to the content folder |
+| `file` | none, required | The AsyncAPI 3 file, such as 3.0 or 3.1, in JSON or YAML, written relative to the content folder |
 | `folder` | none, required | The folder the pages go in, relative to the content folder |
 | `per` | `"operation"` | `"operation"` makes one page per operation; `"tag"` makes one page per tag |
 

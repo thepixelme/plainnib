@@ -57,9 +57,25 @@ img, svg { max-width: 100%; }
   :root:not([data-theme="light"]) .brand .logo-light { display: none; }
   :root:not([data-theme="light"]) .brand .logo-dark { display: block; }
 }
-.nav-links { display: flex; gap: 2px; }
-.nav-links a { padding: 8px 12px; border-radius: 999px; color: var(--muted); font-size: 14px; text-decoration: none; white-space: nowrap; }
-.nav-links a:hover { background: var(--bg-soft); color: var(--fg); }
+.nav-links, .nav-sections { display: flex; gap: 2px; }
+.nav-links a, .nav-sections a { padding: 8px 12px; border-radius: 999px; color: var(--muted); font-size: 14px; text-decoration: none; white-space: nowrap; }
+.nav-links a:hover, .nav-sections a:hover { background: var(--bg-soft); color: var(--fg); }
+/* The tabs, in the header in `docs`: on the left by the name, above the sidebar they change, the
+   current one in the accent's pill. The header is then in three parts: the name and the tabs, the
+   search box, in the middle while there is room, and the site's own links. Where room is short,
+   the search box gives way first, down to its icon. Phones have the tabs in the menu. */
+.topbar-start { display: flex; align-items: center; gap: 4px; min-width: 0; margin-right: auto; }
+.topbar-start .brand { margin-right: 12px; }
+.nav-sections a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 550; }
+@media (min-width: 768px) {
+  :root[data-frame-tabs="header"]:not([data-frame]) .topbar-start { flex: 1 1 0; margin-right: 0; }
+  :root[data-frame-tabs="header"]:not([data-frame]) .topbar > .search-btn { flex: 0 1 380px; position: static; width: auto; min-width: 200px; translate: none; }
+  :root[data-frame-tabs="header"]:not([data-frame]) .topbar-end { flex: 1 1 0; justify-content: flex-end; }
+}
+@media (min-width: 768px) and (max-width: 1099.98px) {
+  :root[data-frame-tabs="header"]:not([data-frame]) .topbar > .search-btn { flex: none; min-width: 0; padding: 0 8px; border-color: transparent; background: none; }
+  :root[data-frame-tabs="header"]:not([data-frame]) .topbar > .search-btn :is(span, kbd) { display: none; }
+}
 
 /* Banner: above the header, and gone for good once closed */
 .banner { position: relative; display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 48px; background: var(--accent-soft); color: var(--fg); font-size: 14px; text-align: center; }
@@ -169,7 +185,7 @@ kbd { padding: 2px 7px; border: 1px solid var(--border); border-radius: var(--ra
 .sidebar .language-menu svg { margin-right: 8px; vertical-align: -3px; }
 @media (max-width: 767.98px) {
   .sidebar ul.sidebar-extra { display: block; }
-  .nav-links, .github-link { display: none !important; }
+  .nav-links, .nav-sections, .github-link { display: none !important; }
 }
 
 /* Home page: no sidebar or table of contents on wide screens, and a wider column */
@@ -673,3 +689,11 @@ dialog.search::backdrop { background: rgb(0 0 0 / 0.35); }
 .tab-switcher[open] > summary { border-bottom: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 .tab-switcher ul { padding: 4px; }
 .tab-entry[aria-current="true"] { background: var(--accent-soft); }
+/* With the tabs in the header, the menu on phones lists them, written out, above the current tab's
+   pages. Wide screens show the tabs in the header only, so the sidebar holds just the pages. */
+.menu-sections { margin: 0 0 14px; padding: 0 0 12px; border-bottom: 1px solid var(--border); }
+.menu-sections ul { display: grid; gap: 2px; }
+.menu-sections .tab-entry[aria-current="true"] .tab-text { color: var(--accent); }
+@media (min-width: 768px) {
+  .menu-sections, [data-frame-tabs="header"] .sidebar li:has(> .tab-link) { display: none; }
+}

@@ -1,4 +1,4 @@
-import type { FrameName, NavLink, SiteConfig, SiteUrls } from '../config.ts';
+import { COLOUR_MODES, type ColourMode, type ColourModes, type FrameName, type NavLink, type SiteConfig, type SiteUrls } from '../config.ts';
 import { languageName } from '../content/i18n.ts';
 import { DEFAULT_LANGUAGE, type Page } from '../content/load.ts';
 import {
@@ -124,12 +124,22 @@ export const BANNER_KEY = 'plainnib-banner';
  * Runs before the page draws: applies a saved light/dark choice and hides a banner the reader
  * closed, so the page never flashes.
  */
-function headScript(bannerId: string | undefined): string {
+function headScript(bannerId: string | undefined, modes: ColourModes | undefined): string {
   const banner = bannerId
     ? `if(localStorage.getItem(${JSON.stringify(BANNER_KEY)})===${JSON.stringify(bannerId)})d.classList.add("banner-closed");`
     : '';
-  return `(()=>{const d=document.documentElement;d.classList.add("js");try{const t=localStorage.getItem(${JSON.stringify(THEME_KEY)});if(t==="light"||t==="dark")d.dataset.theme=t;${banner}}catch{}})()`.replaceAll('<', '\\u003c');
+  // With `theme.mode` or `theme.switch`, a saved choice counts only if the switch offers it, and
+  // the reader otherwise starts where the site says; the browser's bar then follows the page.
+  const theme = modes
+    ? `const t=localStorage.getItem(${JSON.stringify(THEME_KEY)}),m=${JSON.stringify(modes.offered)}.includes(t)?t:${JSON.stringify(modes.start)};if(m==="system")delete d.dataset.theme;else d.dataset.theme=m;`
+    : `const t=localStorage.getItem(${JSON.stringify(THEME_KEY)});if(t==="light"||t==="dark")d.dataset.theme=t;`;
+  const bar = modes ? BAR_SCRIPT : '';
+  return `(()=>{const d=document.documentElement;d.classList.add("js");try{${theme}${banner}}catch{}${bar}})()`.replaceAll('<', '\\u003c');
 }
+
+/** Gives the browser's bar the colour of the mode the page is in, from the theme-color tag's data-light and data-dark. */
+const BAR_SCRIPT =
+  'const b=document.querySelector(\'meta[name="theme-color"][data-dark]\');if(b){const k=d.dataset.theme||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");b.content=k==="dark"?b.dataset.dark:b.dataset.light}';
 
 /**
  * The address a page's canonical link, preview tags and Markdown copy go by: its own, or for a
@@ -190,7 +200,7 @@ export function renderPage(view: PageView): string {
     ...(config.webmcp?.trialTokens ?? []).map((token) => `<meta http-equiv="origin-trial" content="${esc(token)}">`),
     `<title>${esc(docTitle)}</title>`,
     // The colour phones give the browser's bar: the page's.
-    ...(view.theme ? themeColour(view.theme) : []),
+    ...(view.theme ? themeColour(view.theme, config.modes) : []),
     description && `<meta name="description" content="${esc(description)}">`,
     // With `"noIndex": true` on a version, search engines are asked to leave its pages out.
     view.versions?.noIndex && '<meta name="robots" content="noindex">',
@@ -222,7 +232,7 @@ export function renderPage(view: PageView): string {
       `<style>:root{--accent:light-dark(${config.accent.light},${config.accent.dark});--accent-soft:light-dark(color-mix(in srgb,var(--accent) 9%,var(--bg)),color-mix(in srgb,var(--accent) 14%,var(--bg)));--on-accent:var(--bg)}</style>`,
     // The site's own stylesheets come after plainnib's and the accent colour, so they can change either.
     ...(view.styles ?? []).map((path) => `<link rel="stylesheet" href="${esc(urls.href(path))}">`),
-    `<script>${headScript(config.banner?.id)}</script>`,
+    `<script>${headScript(config.banner?.id, config.modes)}</script>`,
     // The browser scripts' strings, when the page's language has its own.
     strings && `<script type="application/json" id="${SCRIPT_TEXT_ID}">${strings}</script>`,
     `<script type="module" src="${esc(urls.href('_plainnib/app.js'))}"></script>`,
@@ -281,7 +291,7 @@ export function renderPage(view: PageView): string {
   return [
     '<!doctype html>',
     // `data-webmcp` has app.js load the tools for the agent in the browser, where the browser has WebMCP.
-    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${searchAttributes(config)}${config.webmcp ? ' data-webmcp' : ''}${frameAttributes(frame, headerTabs)}${view.theme?.id ? ` data-theme-name="${esc(view.theme.id)}"` : ''}${view.versions ? ` data-version="${esc(view.versions.name)}"` : ''}>`,
+    `<html lang="${esc(page?.language ?? config.i18n?.defaultLanguage ?? DEFAULT_LANGUAGE)}" data-base="${esc(urls.base)}"${config.imageZoom ? '' : ' data-image-zoom="off"'}${searchAttributes(config)}${config.webmcp ? ' data-webmcp' : ''}${frameAttributes(frame, tabsInHeader(view))}${view.theme?.id ? ` data-theme-name="${esc(view.theme.id)}"` : ''}${modeAttributes(config.modes)}${view.versions ? ` data-version="${esc(view.versions.name)}"` : ''}>`,
     `<head>\n${head.filter(Boolean).join('\n')}\n</head>`,
     `<body>\n${body.filter(Boolean).join('\n')}\n</body>`,
     '</html>',
@@ -301,9 +311,16 @@ function searchAttributes(config: SiteConfig): string {
   return `${asked}${service ? ` data-search-service="${esc(JSON.stringify(service))}"` : ''}`;
 }
 
-/** The colour of the browser's bar on phones, in each mode: the page's background. */
-function themeColour(theme: ThemeHead): string[] {
+/**
+ * The colour of the browser's bar on phones, in each mode: the page's background. With
+ * `theme.mode` or `theme.switch`, the page's mode isn't always the computer's, so one tag holds
+ * both colours, and the head script picks the one the page is in.
+ */
+function themeColour(theme: ThemeHead, modes: ColourModes | undefined): string[] {
   const { light, dark } = theme.background;
+  if (light !== dark && modes) {
+    return [`<meta name="theme-color" content="${esc(modes.start === 'dark' ? dark : light)}" data-light="${esc(light)}" data-dark="${esc(dark)}">`];
+  }
   return light === dark
     ? [`<meta name="theme-color" content="${esc(light)}">`]
     : [`<meta name="theme-color" content="${esc(light)}" media="(prefers-color-scheme: light)">`, `<meta name="theme-color" content="${esc(dark)}" media="(prefers-color-scheme: dark)">`];
@@ -316,12 +333,12 @@ export function frameStylesheet(name: Exclude<FrameName, 'docs'>): string {
 
 /**
  * The attributes the page's `<html>` carries for its layout, for the layout's stylesheet and the
- * site's own: `data-frame="notebook"`, and `data-frame-tabs="header"` when the header has a row of
- * tabs. The default layout, `docs`, has none.
+ * site's own: `data-frame="notebook"`, and `data-frame-tabs="header"` when the links to the tabs
+ * are in the header. The default layout, `docs`, has no `data-frame`.
  */
-function frameAttributes(frame: FrameName | undefined, headerTabs: string): string {
-  if (!frame) return '';
-  return ` data-frame="${frame}"${headerTabs ? ' data-frame-tabs="header"' : ''}`;
+function frameAttributes(frame: FrameName | undefined, tabsInHeader: boolean): string {
+  const tabs = tabsInHeader ? ' data-frame-tabs="header"' : '';
+  return frame ? ` data-frame="${frame}"${tabs}` : tabs;
 }
 
 /**
@@ -509,46 +526,92 @@ function renderHeader(view: PageView, languageMenu: string, headerTabs: string):
     : logo.light === logo.dark
       ? `<img src="${esc(assetHref(logo.light, urls))}" alt="">`
       : `<img class="logo-light" src="${esc(assetHref(logo.light, urls))}" alt=""><img class="logo-dark" src="${esc(assetHref(logo.dark, urls))}" alt="">`;
-  const themeButton = (choice: 'light' | 'system' | 'dark', label: string, icon: string) =>
-    `<button type="button" data-theme-choice="${choice}" aria-pressed="false" aria-label="${esc(label)}" title="${esc(label)}">${icon}</button>`;
   // The menu button opens the drawer on phones, with the browser script; in `flux`, it opens the
   // sidebar at every width, as a popover, which needs no script.
   const menuButton =
     config.frame.name === 'flux'
       ? `<button class="icon-btn sidebar-btn" type="button" popovertarget="sidebar" aria-label="${esc(t['menu.open'])}">${icons.menu}</button>`
       : `<button class="icon-btn menu-btn" type="button" data-menu aria-controls="sidebar" aria-expanded="false" aria-label="${esc(t['menu.open'])}">${icons.menu}</button>`;
+  const search = `<button class="search-btn" type="button" data-search-open aria-label="${esc(t['search.button'])}">${icons.search}<span>${esc(t['search.button'])}</span><kbd data-search-key>Ctrl K</kbd></button>`;
+  const brand = `<a class="brand" href="${esc(homeOf(view))}">${logoHtml}<span>${esc(config.title)}</span></a>`;
+  // With the tabs in the header bar, they sit on the left by the name, above the sidebar they
+  // change, and the search box sits between them and the site's own links, on the right.
+  const sections = renderNavSections(view);
   return [
     '<header class="topbar">',
     menuButton,
-    `<a class="brand" href="${esc(homeOf(view))}">${logoHtml}<span>${esc(config.title)}</span></a>`,
+    sections ? `<div class="topbar-start">${brand}${sections}</div>${search}` : brand,
     '<div class="topbar-end">',
     config.links.length
       ? `<nav class="nav-links" aria-label="${esc(t['header.links'])}">${config.links.map((link) => `<a href="${esc(urls.link(link.href))}">${esc(link.text)}</a>`).join('')}</nav>`
       : '',
-    `<button class="search-btn" type="button" data-search-open aria-label="${esc(t['search.button'])}">${icons.search}<span>${esc(t['search.button'])}</span><kbd data-search-key>Ctrl K</kbd></button>`,
+    sections ? '' : search,
     config.github ? `<a class="icon-btn github-link" href="${esc(config.github.href)}"${starsAttribute(config)}>GitHub</a>` : '',
     languageMenu,
-    `<div class="theme-switch" role="group" aria-label="${esc(t['theme.label'])}">`,
-    themeButton('light', t['theme.light'], icons.sun),
-    themeButton('system', t['theme.system'], icons.monitor),
-    themeButton('dark', t['theme.dark'], icons.moon),
-    '</div>',
+    themeSwitch(config.modes, t),
     '</div>',
     headerTabs,
     '</header>',
   ].join('');
 }
 
+/** Whether the links to the tabs are in the header: with `"tabs": "header"`, on a site that has tabs. */
+function tabsInHeader(view: PageView): boolean {
+  return view.config.frame.tabs === 'header' && tabsOf(view.tree).length > 0;
+}
+
+/**
+ * In `docs`, where the tabs are in the header by default: a link to each in the header bar, written
+ * out, the page's own marked. On wide screens the sidebar then hides its links to tabs; on phones
+ * these links are hidden, and the tabs are at the top of the menu.
+ */
+function renderNavSections(view: PageView): string {
+  const { config, tree, page, urls } = view;
+  if (config.frame.name !== 'docs' || !tabsInHeader(view)) return '';
+  const current = page ? tabOf(tree, page) : undefined;
+  const t = view.text ?? ENGLISH;
+  const links = tabsOf(tree).map((tab) => {
+    const target = firstPage(tab);
+    const href = target ? urls.pageHref(target.path) : urls.base;
+    return `<a href="${esc(href)}"${tab === current ? ' aria-current="true"' : ''}>${esc(tab.title)}</a>`;
+  });
+  return `<nav class="nav-sections" aria-label="${esc(t['sections.label'])}">${links.join('')}</nav>`;
+}
+
+/**
+ * The light and dark switch: the modes `theme.switch` offers, every one by default. With only one,
+ * there is nothing to choose, and no switch.
+ */
+function themeSwitch(modes: ColourModes | undefined, t: Text): string {
+  const offered = modes?.offered ?? COLOUR_MODES;
+  if (offered.length < 2) return '';
+  const buttons = { light: [t['theme.light'], icons.sun], system: [t['theme.system'], icons.monitor], dark: [t['theme.dark'], icons.moon] } as const;
+  const button = (choice: ColourMode) => {
+    const [label, icon] = buttons[choice];
+    return `<button type="button" data-theme-choice="${choice}" aria-pressed="false" aria-label="${esc(label)}" title="${esc(label)}">${icon}</button>`;
+  };
+  return `<div class="theme-switch" role="group" aria-label="${esc(t['theme.label'])}">${offered.map(button).join('')}</div>`;
+}
+
+/**
+ * With `theme.mode` other than "system", the page starts in that mode, with JavaScript or without,
+ * and `data-theme-start` tells the switch to save a choice of "system", which otherwise would be
+ * lost, as no choice at all.
+ */
+function modeAttributes(modes: ColourModes | undefined): string {
+  if (!modes || modes.start === 'system') return '';
+  return ` data-theme="${modes.start}" data-theme-start="${modes.start}"`;
+}
+
 /**
  * With `{"name": "notebook", "tabs": "header"}`, the sidebar's tabs as a second row of the header:
- * a link to each, the page's own marked. On wide screens the sidebar then hides its tab switcher
- * and its links to tabs; on phones the row is hidden and they show, in the menu, as in `docs`.
+ * a link to each, the page's own marked. On wide screens the sidebar then hides its links to tabs;
+ * on phones the row is hidden, and the tabs are at the top of the menu.
  */
 function renderHeaderTabs(view: PageView): string {
   const { config, tree, page, urls } = view;
-  if (config.frame.tabs !== 'header') return '';
+  if (config.frame.name !== 'notebook' || !tabsInHeader(view)) return '';
   const tabs = tabsOf(tree);
-  if (tabs.length === 0) return '';
   const current = page ? tabOf(tree, page) : undefined;
   const t = view.text ?? ENGLISH;
   return `<nav class="header-tabs" aria-label="${esc(t['sections.label'])}"><ul>${tabs.map((tab) => `<li>${tabLink(tab, urls, 'header-tab', tab === current)}</li>`).join('')}</ul></nav>`;
@@ -560,7 +623,8 @@ function starsAttribute(config: SiteConfig): string {
 }
 
 /**
- * Inside a tab, the sidebar shows that tab's pages under a switcher. Elsewhere it shows the
+ * Inside a tab, the sidebar shows that tab's pages: under a switcher, or with the tabs in the header,
+ * under a list of them that only phones show, in the menu. Elsewhere it shows the
  * top-level pages and folders, with one link for each tab.
  */
 function renderSidebar(view: PageView, show: ShowTitle): string {
@@ -572,7 +636,7 @@ function renderSidebar(view: PageView, show: ShowTitle): string {
       tab.index ? `<li>${pageLink(tab.index, page, urls, show)}</li>` : '',
       ...tab.children.map((node) => renderItem(node, page, urls, newTab, show)),
     ];
-    return `${renderTabSwitcher(view, tab)}<ul>${items.join('')}</ul>`;
+    return `${tabsInHeader(view) ? renderMenuSections(view, tab) : renderTabSwitcher(view, tab)}<ul>${items.join('')}</ul>`;
   }
   const items = tree.children.map((node) =>
     node.type === 'folder' && node.tab ? `<li>${tabLink(node, urls, 'tab-link')}</li>` : renderItem(node, page, urls, newTab, show),
@@ -593,6 +657,24 @@ function renderTabSwitcher(view: PageView, current: TreeFolder): string {
     `<ul>${entries.join('')}</ul>`,
     '</details>',
   ].join('');
+}
+
+/**
+ * With the tabs in the header, the menu on phones, where the header has no room for them: every
+ * tab written out, the current one marked, and when the site has pages outside the tabs, a last
+ * entry that leads to them. Wide screens hide it, as the header shows the tabs.
+ */
+function renderMenuSections(view: PageView, current: TreeFolder): string {
+  const { tree, urls, config } = view;
+  const t = view.text ?? ENGLISH;
+  const entries = tabsOf(tree).map((tab) => `<li>${tabLink(tab, urls, 'tab-entry', tab === current)}</li>`);
+  const elsewhere = (node: TreeNode) => !(node.type === 'folder' && node.tab) && !(node.type === 'page' && node.page.path === '');
+  if (tree.children.some(elsewhere)) {
+    entries.push(
+      `<li><a class="tab-entry" href="${esc(homeOf(view))}"><span class="tab-text">${esc(config.title)}<small>${esc(t['sections.otherPages'])}</small></span></a></li>`,
+    );
+  }
+  return `<div class="menu-sections" role="group" aria-label="${esc(t['sections.label'])}"><ul>${entries.join('')}</ul></div>`;
 }
 
 function tabLink(tab: TreeFolder, urls: SiteUrls, className: string, current = false): string {

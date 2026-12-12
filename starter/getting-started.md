@@ -28,7 +28,7 @@ A folder's `_meta.json` gives the folder its title and puts its pages in order. 
 
 ## Change the look
 
-Set `"theme"` in `plainnib.json` to use another look, such as `"mono"`, or run `npx plainnib theme init` to start one of your own. See [Themes](https://www.plainnib.com/guides/themes/).
+For another look, install a sample theme, such as `npm i -D @plainnib/theme-mono`, and set `"theme": "mono"` in `plainnib.json`. Or run `npx plainnib theme init` to start one of your own. The colours, fonts and styles are yours to choose. See [Themes](https://www.plainnib.com/guides/themes/).
 
 ## Publish the site
 

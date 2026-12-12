@@ -3,7 +3,7 @@
     {
       "name": "list_pages",
       "title": "List pages",
-      "description": "Lists every page of the docs, in the sidebar's order, with its URL and a short description.",
+      "description": "Lists every page of the docs, in the sidebar's order, with its URL, a short description and any fields the site gives its pages (such as an audience or a product), as JSON.",
       "inputSchema": {
         "type": "object",
         "properties": {}

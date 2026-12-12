@@ -75,6 +75,19 @@ The accent colours links, the current page in the sidebar, focus rings and butto
 
 The colours are your choice, and plainnib uses them as given. The build adds a note when an accent may be hard to read on the page's background: below 4.5 to 1, the contrast the web's accessibility guidelines suggest for text. A note never stops a build, `--strict` included. A single colour often fails in one of the two modes; `#0b6bcb` is 5.3 to 1 on white, but 3.5 to 1 on Airy's dark background, so give a lighter colour for dark mode. With a theme, the accent is checked against the theme's own backgrounds.
 
+### Light and dark mode
+
+By default a page follows the reader's computer, and the switch in the header offers Light, System and Dark. A reader's choice is remembered from page to page. Two settings change that:
+
+```json
+{ "theme": { "mode": "light", "switch": ["light", "dark"] } }
+```
+
+- `mode` is where a reader who hasn't chosen starts: `"light"`, `"dark"`, or `"system"`, the default, which follows the computer.
+- `switch` lists the modes readers can choose, from `"light"`, `"system"` and `"dark"`, shown in that order. With one mode, there is no switch. Without `mode`, a switch without `"system"` starts on its first mode.
+
+A reader's choice counts only while the switch offers it: one who chose System before the site dropped it starts where `mode` says. The browser's bar on phones takes the colour of the mode the page is in. With a theme, give its name too, as `{"name": "mono", "mode": "light"}`.
+
 ## Layouts
 
 The frame around every page, its header, sidebar and table of contents, comes in five layouts. Choose one with `frame`:
@@ -89,17 +102,19 @@ The frame around every page, its header, sidebar and table of contents, comes in
 | `notebook` | A more compact frame. The header always shows across the top, and the sidebar sits on a tinted panel beside the page |
 | `spacious` | A tinted background, with the page on a raised panel with rounded corners, about 760 pixels wide. The table of contents is a box at the top of the page, open to start with, at every width |
 | `glass` | The header and the sidebar float over the page as rounded, see-through panels. On phones the site's name stays at the top, and the header's buttons sit at the bottom of the screen |
-| `flux` | No header or sidebar on screen: a small panel at the bottom of the screen holds the site's name, search, the language and theme menus, and a button that opens the sidebar over the page. It suits small sites that readers move through by search |
+| `flux` | No header or sidebar on screen: a small panel at the bottom of the screen holds the site's name, search, the language menu, the light and dark switch, and a button that opens the sidebar over the page. It suits small sites that readers move through by search |
 
 A layout changes only the frame. Each page's content, its address, its Markdown copy, search and the [MCP server](ai-agents.md#the-mcp-server) are the same in every one, and so are dark mode, the accent colour, the banner and the language menu. Layouts and [themes](themes.md) combine: every theme works with every layout, the layout giving the frame its shape and the theme its colours and fonts.
 
-With `notebook`, the sidebar's [tabs](sidebar.md#tabs) can move into a second row of the header, the current one underlined. The sidebar then drops its switcher and its links to the tabs, and shows the current tab's pages:
+In `docs`, the default, the [tabs](sidebar.md#tabs) are in the header, written out on the left by the site's name, the current one marked, and the sidebar shows the current tab's pages. With `{"name": "docs", "tabs": "sidebar"}` they stay in the sidebar, under a switcher, as in the other layouts.
+
+With `notebook`, the tabs can move into a second row of the header, the current one underlined. The sidebar then drops its switcher and its links to them, and shows the current tab's pages:
 
 ```json
 { "frame": { "name": "notebook", "tabs": "header" } }
 ```
 
-On phones the row is hidden, and the tabs are in the menu, as in `docs`. `"tabs": "header"` works with `notebook` only; with another layout, it stops the build.
+On phones the tabs in the header are hidden, and the tabs are at the top of the menu. `"tabs": "header"` works with `docs` and `notebook` only; with another layout, it stops the build.
 
 Every layout works without JavaScript. On phones, where the menu needs JavaScript, the sidebar follows the page instead, as in `docs`. In `flux`, the panel's button opens the sidebar with the browser's own popovers, which need no script; a browser without them shows the sidebar after the page, and hides the button.
 

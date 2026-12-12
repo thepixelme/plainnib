@@ -6,6 +6,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'n
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { after, test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { apiSiteFiles } from '../src/api/site.ts';
 import { initTheme } from '../src/cli/theme-init.ts';
 import { buildSite, type SiteBuild } from '../src/build.ts';
@@ -364,4 +365,84 @@ test('a site made from API files ignores a theme folder, with a warning, and kee
   assert.match(build.warnings.join('\n'), /"theme" names the folder \.\/brand, which is ignored, since a site made from API files reads no file but them; its pages use Airy/);
   assert.ok(![...build.files.keys()].some((path) => path.startsWith('_plainnib/theme/')));
   assert.doesNotMatch(html(build, 'index.html'), /data-theme-name/);
+});
+
+// ---- Light and dark mode: theme.mode and theme.switch -------------------------------------------
+
+/** Runs a page's head script as a browser would, with a saved choice and the computer in light or dark mode. */
+function startOf(page: string, saved: string | null, computerDark: boolean): { theme: string | null; bar: string | undefined } {
+  const script = /<script>(\(\(\)=>\{const d=document\.documentElement[^<]*)<\/script>/.exec(page)?.[1];
+  assert.ok(script, 'the page has its head script');
+  const dataset: Record<string, string> = {};
+  const start = /<html [^>]*data-theme="(\w+)"/.exec(page)?.[1];
+  if (start) dataset.theme = start;
+  const tag = /<meta name="theme-color" content="([^"]+)" data-light="([^"]+)" data-dark="([^"]+)">/.exec(page);
+  const bar = tag ? { content: tag[1]!, dataset: { light: tag[2]!, dark: tag[3]! } } : null;
+  runInNewContext(script, {
+    document: { documentElement: { dataset, classList: { add() {} } }, querySelector: () => bar },
+    localStorage: { getItem: () => saved },
+    matchMedia: () => ({ matches: computerDark }),
+  });
+  return { theme: dataset.theme ?? null, bar: bar?.content };
+}
+
+const choices = (page: string): string[] => [...page.matchAll(/data-theme-choice="(\w+)"/g)].map((match) => match[1]!);
+
+test('without theme.mode or theme.switch, pages follow the computer as before, with all three choices', async () => {
+  const dir = await site({ 'plainnib.json': { theme: { mode: 'system', switch: ['dark', 'system', 'light'] } } });
+  assert.equal((await loadConfig(dir)).modes, undefined);
+  const page = html(await buildSite(dir));
+  assert.doesNotMatch(page, /data-theme-start|<html [^>]*data-theme=/);
+  assert.deepEqual(choices(page), ['light', 'system', 'dark']);
+  assert.match(page, /<meta name="theme-color" content="#ffffff" media="\(prefers-color-scheme: light\)">/);
+  assert.deepEqual(startOf(page, null, true), { theme: null, bar: undefined });
+  assert.deepEqual(startOf(page, 'dark', false), { theme: 'dark', bar: undefined });
+});
+
+test('theme.mode "light" with a switch of light and dark: light until the reader chooses, whatever the computer, and no System', async () => {
+  const dir = await site({ 'plainnib.json': { theme: { accent: '#0e63e8', mode: 'light', switch: ['light', 'dark'] } } });
+  assert.deepEqual((await loadConfig(dir)).modes, { start: 'light', offered: ['light', 'dark'] });
+  const page = html(await buildSite(dir));
+  assert.match(page, /<html [^>]*data-theme="light" data-theme-start="light"/);
+  assert.deepEqual(choices(page), ['light', 'dark']);
+  assert.match(page, /<meta name="theme-color" content="#ffffff" data-light="#ffffff" data-dark="#101412">/);
+  assert.deepEqual(startOf(page, null, true), { theme: 'light', bar: '#ffffff' });
+  assert.deepEqual(startOf(page, 'dark', false), { theme: 'dark', bar: '#101412' });
+  // A reader who chose System before, when the switch offered it, starts in light too.
+  assert.deepEqual(startOf(page, 'system', true), { theme: 'light', bar: '#ffffff' });
+  assert.deepEqual(startOf(page, 'sepia', true), { theme: 'light', bar: '#ffffff' });
+});
+
+test('theme.mode "light" alone keeps System, and a saved System follows the computer', async () => {
+  const page = html(await buildSite(await site({ 'plainnib.json': { theme: { mode: 'light' } } })));
+  assert.deepEqual(choices(page), ['light', 'system', 'dark']);
+  assert.deepEqual(startOf(page, null, true), { theme: 'light', bar: '#ffffff' });
+  assert.deepEqual(startOf(page, 'system', true), { theme: null, bar: '#101412' });
+  assert.deepEqual(startOf(page, 'system', false), { theme: null, bar: '#ffffff' });
+});
+
+test('a switch with one mode shows no switch, and a switch without System starts on its first mode', async () => {
+  const one = html(await buildSite(await site({ 'plainnib.json': { theme: { switch: ['dark'] } } })));
+  assert.doesNotMatch(one, /theme-switch|data-theme-choice/);
+  assert.deepEqual(startOf(one, 'light', false), { theme: 'dark', bar: '#101412' });
+  const dir = await site({ 'plainnib.json': { theme: { name: 'airy', switch: ['dark', 'light'] } } });
+  assert.deepEqual((await loadConfig(dir)).modes, { start: 'dark', offered: ['light', 'dark'] });
+  const page = html(await buildSite(dir));
+  assert.deepEqual(choices(page), ['light', 'dark']);
+  assert.match(page, /<html [^>]*data-theme="dark" data-theme-start="dark"/);
+});
+
+test('theme.mode and theme.switch refuse what they cannot do, naming the setting', async () => {
+  const cases: [object, RegExp][] = [
+    [{ mode: 'dim' }, /"theme\.mode" must be one of "light", "system", "dark"/],
+    [{ switch: [] }, /"theme\.switch" must be a list of the modes readers can choose/],
+    [{ switch: 'light' }, /"theme\.switch" must be a list/],
+    [{ switch: ['light', 'sepia'] }, /"theme\.switch" must be a list/],
+    [{ switch: ['dark', 'dark'] }, /"theme\.switch" names a mode twice/],
+    [{ mode: 'system', switch: ['light', 'dark'] }, /"theme\.mode" is "system", which "theme\.switch" doesn't offer/],
+    [{ mode: 'dark', switch: ['light'] }, /"theme\.mode" is "dark", which "theme\.switch" doesn't offer/],
+  ];
+  for (const [theme, message] of cases) {
+    await assert.rejects(loadConfig(await site({ 'plainnib.json': { theme } })), message, JSON.stringify(theme));
+  }
 });

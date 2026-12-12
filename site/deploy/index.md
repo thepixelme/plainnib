@@ -34,7 +34,7 @@ Most hosts do all of this with no setup:
 
 - Serve `index.html` for a folder's address. The page `/guides/setup/` is the file `guides/setup/index.html`.
 - Serve `404.html` for an address that doesn't exist.
-- Serve folders whose names start with `_`. The search index is in `_plainnib/`. The build writes a `.nojekyll` file, so GitHub Pages serves it too.
+- Serve folders whose names start with `_`. plainnib's stylesheet, scripts, fonts, theme files and search index are in `_plainnib/`. The build writes a `.nojekyll` file, so GitHub Pages serves it too.
 - Serve `.md` and `.txt` files as UTF-8 text.
 - On a site with [diagrams](../guides/diagrams.md#the-files-the-site-serves), serve `.mjs` files as JavaScript, with a type such as `text/javascript`.
 

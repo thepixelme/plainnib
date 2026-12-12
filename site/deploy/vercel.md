@@ -61,7 +61,7 @@ Save this as `vercel.json`:
   "outputDirectory": "dist",
   "rewrites": [{ "source": "/mcp", "destination": "/api/mcp" }],
   "functions": {
-    "api/mcp.js": { "includeFiles": "dist/{_plainnib/*.json,**/*.md}" }
+    "api/mcp.js": { "includeFiles": "dist/{_plainnib/**/*.json,**/*.md}" }
   }
 }
 ```
@@ -125,13 +125,13 @@ Then send `/_plainnib/search` to it in `vercel.json`, next to `/mcp`:
     { "source": "/_plainnib/search", "destination": "/api/search" }
   ],
   "functions": {
-    "api/mcp.js": { "includeFiles": "dist/{_plainnib/*.json,**/*.md}" },
-    "api/search.js": { "includeFiles": "dist/_plainnib/*.json" }
+    "api/mcp.js": { "includeFiles": "dist/{_plainnib/**/*.json,**/*.md}" },
+    "api/search.js": { "includeFiles": "dist/_plainnib/**/*.json" }
   }
 }
 ```
 
-The search function needs only the page list and the search index, so it ships only `_plainnib`'s JSON files. If the function fails, readers' browsers download the index and search it themselves, so search keeps working.
+The search function needs only the page list and the search index, so it ships only the JSON files in `_plainnib`, those of older versions included. If the function fails, readers' browsers download the index and search it themselves, so search keeps working.
 
 ## Good to know
 

@@ -26,7 +26,7 @@ plainnib search upload [dist] --key-env <VAR>
                           Replace a search service's index with a built site's records
 ```
 
-The folder defaults to the current folder, except for `tools`, which needs a server, `releases`, which needs a repository, and `search upload`, which reads `dist`.
+The folder defaults to the current folder, except for `serve` and `search upload`, which read `dist`, `tools`, which needs a server, and `releases`, which needs a repository.
 
 ## API files in place of a folder
 
@@ -45,7 +45,7 @@ A folder and files together are refused, and so is `--only-version`, since such 
 
 ## init
 
-Writes a starter site into a new or empty folder: `plainnib.json`, a home page, a getting-started page, a `guides` folder with a `_meta.json` and an `.mdx` page using the components, and a `.gitignore`. The site's title comes from the folder's name. It refuses a folder that already holds files, other than a `.git` folder.
+Writes a starter site into a new or empty folder: `plainnib.json`, a home page, a getting-started page, a `guides` folder with a `_meta.json`, a page on writing and an `.mdx` page using the components, and a `.gitignore`. The site's title comes from the folder's name. It refuses a folder that already holds files, other than a `.git` folder.
 
 `npm create plainnib@latest [folder]` does the same with nothing installed. It runs the small package `create-plainnib`, which is released with plainnib at the same version and runs that plainnib's `init`.
 

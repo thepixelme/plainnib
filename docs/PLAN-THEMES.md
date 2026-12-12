@@ -10,6 +10,8 @@ Status: approved 2026-12-11, with Inter's italic added, each theme on its own ve
 - A `plainnib theme init` command writes a starter theme.
 - Canvas changes from teal to blue.
 
+Done: built, reviewed and merged on 2026-12-12, and released in plainnib 0.2.0 with the sample themes at 0.1.0. In 0.2.1 the colour checks became notes that never stop a build.
+
 The four looks were drawn on the design canvas made for the facelift. This plan turns them into a theme system. Anyone can make a theme, as a folder in their docs or as an npm package. A theme is data and CSS, and never code. The rules don't change: there is no framework, every line is our own, and the output is plain static files.
 
 ## In short
@@ -270,7 +272,7 @@ It is released as **0.2.0**: the default look changes, and the variables become 
 
 ## Answered
 
-1. **The `@plainnib` name on npm** belongs to the maintainer's `plainnib` organisation, checked with `npm org ls plainnib` on 2026-12-11. The samples are to be published there, after plainnib 0.2.0.
+1. **The `@plainnib` name on npm** belongs to the maintainer's `plainnib` organisation, checked with `npm org ls plainnib` on 2026-12-11. The samples were published there on 2026-12-12, at 0.1.0, after plainnib 0.2.0.
 2. **The themes' version numbers:** each theme has its own version and is published only when it changes.
 3. **Inter's italic** ships, and so does the italic of every other text font that has one.
 

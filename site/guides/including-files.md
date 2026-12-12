@@ -31,7 +31,7 @@ docs/
 
 Other files in those folders, such as images, are copied as before, and `_meta.json` works as it always has.
 
-This is a change: earlier versions of plainnib made pages of `_` files too. To keep such a file as a page, rename it.
+To make such a file a page, rename it so its name doesn't start with `_`, or move it out of the `_` folder.
 
 ## One section of a file
 

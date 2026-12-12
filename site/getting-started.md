@@ -14,7 +14,7 @@ With nothing installed:
 npm create plainnib@latest docs
 ```
 
-This makes a `docs` folder with a starter site: the settings, a home page, a getting-started page, a folder of guides with its `_meta.json`, an `.mdx` page that shows the [components](guides/components.mdx), and a `.gitignore`. It only writes into a new or empty folder. `npx plainnib init docs` does the same. `@latest` makes npm fetch the newest version rather than reuse an older copy it kept.
+This makes a `docs` folder with a starter site: the settings, a home page, a getting-started page, a folder of guides with its `_meta.json`, a page on writing, an `.mdx` page that shows the [components](guides/components.mdx), and a `.gitignore`. It only writes into a new or empty folder. `npx plainnib init docs` does the same. `@latest` makes npm fetch the newest version rather than reuse an older copy it kept.
 
 ## Or write a page yourself
 

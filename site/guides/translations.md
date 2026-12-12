@@ -287,7 +287,7 @@ These are the keys, with their English. Some are read only by screen readers, su
 
 Some words aren't in the table yet, and stay in English in every language:
 
-- [API reference pages](api-reference.md): their headings, such as "Parameters" and "Responses", and the "Try it" panel;
+- [API reference](api-reference.md), [AsyncAPI](asyncapi.md), [GraphQL](graphql.md) and [Python](python.md) pages: their headings, such as "Parameters" and "Responses", and the "Try it" panel;
 - [JSON Schema views](components.mdx#json-schema) and [MCP tool pages](mcp-tools.mdx);
 - the fixed lines of the `llms.txt` files, and the MCP tools' answers.
 

@@ -1,6 +1,6 @@
 # plainnib: plan for the first npm release
 
-Status: approved 2026-12-11, and being built on the branch `release-0.1.0`. Before approval, one independent review of the plan found 16 things and a check of the fixes 6 more, all fixed. The branch had its own review; what it found changed the release steps below so that the packages are published before the pull request is merged. Nothing is published yet.
+Status: approved 2026-12-11. Done: plainnib 0.1.0 and `create-plainnib` 0.1.0 were published on 2026-12-11, and later releases follow [RELEASING.md](RELEASING.md). Before approval, one independent review of the plan found 16 things and a check of the fixes 6 more, all fixed. The branch had its own review; what it found changed the release steps below so that the packages are published before the pull request is merged.
 
 This plan puts plainnib on npm, so anyone can run `npx plainnib` or add it to a project with `npm install -D plainnib`. Phases 1 to 4 are done and merged ([PLAN.md](PLAN.md), [PLAN-4.md](PLAN-4.md)). The release adds no features to plainnib itself. It fixes what the checks below found, adds install steps to the docs, adds a second small package so that `npm create plainnib` starts a site, runs the tests on Linux for every pull request, checks the exact packages that will be published, and says who does what on npm.
 

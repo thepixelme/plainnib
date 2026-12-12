@@ -205,7 +205,7 @@ A link between files in a `[name]` folder stays with the page's values: in `/gui
 When a link can't stay with them, it goes to the first page made from the file. That happens with a link from outside the folder, which has no values, and with a link to a page that isn't made for the linking page's value: from an Astro page, `./migrate.mdx` above goes to `/guides/next/migrate/`. The build warns when the page it goes to isn't made for the linking page's value, as there, and when there was more than one page to choose from:
 
 ```text
-warning: index.md:3 links to guides/[framework]/install.md, which is a page for each framework, so it goes to the first, /guides/next/install/. To choose one, link its address instead, such as /guides/astro/install/
+warning: index.md:3 links to guides/[framework]/install.mdx, which is a page for each framework, so it goes to the first, /guides/next/install/. To choose one, link its address instead, such as /guides/astro/install/
 ```
 
 To choose one, link its address, such as `/guides/astro/install/`.

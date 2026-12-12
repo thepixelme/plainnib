@@ -15,7 +15,7 @@ npx plainnib build api/openapi.yaml api/events.yaml api/schema.graphql --title "
 plainnib tells what each file is from what it holds:
 
 - an OpenAPI 3.0 or 3.1 file, in JSON or YAML, which starts with `openapi`;
-- an AsyncAPI 3.0 or 3.1 file, in JSON or YAML, which starts with `asyncapi`;
+- an AsyncAPI 3 file, such as 3.0 or 3.1, in JSON or YAML, which starts with `asyncapi`;
 - a GraphQL schema in GraphQL's own language, in a `.graphql` or `.gql` file, which needs the [`graphql` package](../reference/settings.md#optional-packages);
 - a GraphQL introspection result, in a `.json` file, which holds `__schema`.
 

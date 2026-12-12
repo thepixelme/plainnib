@@ -103,9 +103,14 @@ test('unknown keys and misplaced tabs are warnings; $schema is accepted', async 
   }
 });
 
-test('inside a tab, the sidebar shows that tab under a switcher', () => {
+test('the tabs are in the header, written out, the current one marked, and the sidebar holds that tab\'s pages', () => {
   const page = html('help/orders/index.html');
-  assert.match(page, /<details class="tab-switcher"><summary aria-label="Switch section: Help center"><span class="tab-current">/);
+  // The header: the name and the tabs on the left, above the sidebar they change, then the search box, then the site's own links.
+  assert.match(page, /<div class="topbar-start"><a class="brand" href="\/">[^]*?<span>Tabs Site<\/span><\/a><nav class="nav-sections" aria-label="Sections"><a href="\/help\/" aria-current="true">Help center<\/a><a href="\/developers\/sdk\/">Developers<\/a><\/nav><\/div><button class="search-btn"[^]*?<\/button><div class="topbar-end"><nav class="nav-links"/);
+  assert.match(page, /<html[^>]* data-frame-tabs="header"/);
+  // The menu on phones lists the tabs, written out, above the tab's pages; wide screens hide that list.
+  assert.match(page, /<div class="menu-sections" role="group" aria-label="Sections"><ul><li><a class="tab-entry" href="\/help\/" aria-current="true">/);
+  assert.doesNotMatch(page, /<details class="tab-switcher"|<summary/);
   assert.match(page, /<a class="tab-entry" href="\/help\/" aria-current="true">/);
   assert.match(page, /<a class="tab-entry" href="\/developers\/sdk\/">/);
   assert.match(page, /<a class="tab-entry" href="\/"><span class="tab-text">Tabs Site<small>All other pages/);
@@ -138,4 +143,53 @@ test('previous and next links stay inside a tab, and skip tabs outside them', ()
   assert.match(pager('help/index.html'), /rel="next" href="\/help\/faq\/q1\/"/);
   assert.doesNotMatch(pager('help/orders/index.html'), /rel="next"/);
   assert.match(pager('developers/api/index.html'), /rel="prev" href="\/developers\/more\/extra\/"/);
+});
+
+test('a site whose top level is only its home page and tabs lists the tabs in the menu with no entry for other pages', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'plainnib-tabs-'));
+  try {
+    const files: Record<string, string> = {
+      'index.md': '# Home\n',
+      'help/_meta.json': '{"title": "Help center", "root": true, "description": "For store owners"}',
+      'help/index.md': '# Help\n',
+      'developers/_meta.json': '{"title": "Developers", "root": true}',
+      'developers/index.md': '# Developers\n',
+    };
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(join(dir, path, '..'), { recursive: true });
+      await writeFile(join(dir, path), text);
+    }
+    const site = await buildSite(dir);
+    const page = String(site.files.get('help/index.html')?.data);
+    const list = /<div class="menu-sections"[^]*?<\/div>/.exec(page)?.[0] ?? '';
+    assert.deepEqual([...list.matchAll(/<a class="tab-entry" href="([^"]+)"/g)].map((match) => match[1]), ['/developers/', '/help/']);
+    assert.match(list, /<a class="tab-entry" href="\/help\/" aria-current="true">[^]*?Help center<small>For store owners<\/small>/);
+    assert.doesNotMatch(list, /All other pages/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('with "tabs": "sidebar", docs keeps the tabs in the sidebar, under a switcher', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'plainnib-tabs-'));
+  try {
+    const files: Record<string, string> = {
+      'plainnib.json': JSON.stringify({ title: 'Shop', frame: { name: 'docs', tabs: 'sidebar' } }),
+      'index.md': '# Home\n',
+      'help/_meta.json': '{"title": "Help center", "root": true}',
+      'help/index.md': '# Help\n',
+      'developers/_meta.json': '{"title": "Developers", "root": true}',
+      'developers/index.md': '# Developers\n',
+    };
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(join(dir, path, '..'), { recursive: true });
+      await writeFile(join(dir, path), text);
+    }
+    const page = String((await buildSite(dir)).files.get('help/index.html')?.data);
+    assert.match(page, /<details class="tab-switcher"><summary aria-label="Switch section: Help center">/);
+    assert.doesNotMatch(page, /nav-sections|menu-sections|data-frame-tabs/);
+    assert.match(page, /<div class="topbar-end"><button class="search-btn"/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

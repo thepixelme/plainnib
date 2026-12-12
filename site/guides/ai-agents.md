@@ -84,7 +84,7 @@ Without the `versions` setting, the tools take no `version`.
 
 ### Run it on your computer
 
-Agents that start their tools themselves use `plainnib mcp`. Give it your site's address, a built `dist` folder, or your content folder:
+Agents that start their tools themselves use `plainnib mcp`. Give it your site's address, a built `dist` folder, your content folder, or [API files](api-sites.md):
 
 ```bash
 claude mcp add my-docs -- npx -y plainnib mcp https://docs.example.com
@@ -119,7 +119,7 @@ const mcp = createDocsMcpHandler({ site: 'https://docs.example.com' });
 export default { fetch: (request) => mcp.fetch(request) };
 ```
 
-`site` is your site's address, or a built folder shipped with the function. [Vercel](../deploy/vercel.md) has a complete setup. Agents then connect to that endpoint:
+`site` is your site's address, or a built folder shipped with the function. [Vercel](../deploy/vercel.md) has a complete setup, and the [JavaScript API](../reference/api.md) lists the handler's options. Agents then connect to that endpoint:
 
 ```bash
 claude mcp add --transport http my-docs https://docs.example.com/mcp

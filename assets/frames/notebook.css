@@ -36,7 +36,7 @@ h1 { font-size: 1.85rem; }
 }
 
 /* Tabs in the header: a second row of links, the current one underlined. On phones the row is
-   hidden, and the sidebar's tab switcher, in the menu, does its work, as in the default layout. */
+   hidden, and the tabs are at the top of the menu, as in the default layout. */
 .header-tabs { display: none; }
 @media (min-width: 768px) {
   :root[data-frame-tabs="header"] { --header-h: calc(var(--header-row) + var(--tabs-row) + 1px); }
@@ -51,6 +51,4 @@ h1 { font-size: 1.85rem; }
   .header-tab .tab-text { color: inherit; font-weight: 550; }
   .header-tab .tab-text small { display: none; }
   .header-tab .icon { margin-right: 6px; }
-  /* The tabs are in the header, so the sidebar shows only the current tab's pages. */
-  [data-frame-tabs="header"] .sidebar :is(.tab-switcher, li:has(> .tab-link)) { display: none; }
 }
