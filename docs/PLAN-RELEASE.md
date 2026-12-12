@@ -72,7 +72,7 @@ All of this is on one branch, this plan's, renamed `release-0.1.0` when the work
 
 `.github/workflows/test.yml` is the first commit of the work, so the release's own pull request runs it.
 
-- It runs on pull requests into `main` and on pushes to `main`, with permission only to read the repo, and no secrets.
+- It runs on pull requests into `main`, with permission only to read the repo, and no secrets. It doesn't run again on `main` after a merge (changed 2026-12-11, to save runs): `main` takes changes only by pull request.
 - One job runs on `ubuntu-latest`, with Node 24 and with Node 26: `npm ci`, `npm run check`, `npm test`.
 - A second job packs plainnib and `create-plainnib`, installs both package files into an empty temporary folder, and runs `create-plainnib site` and `plainnib build site --strict` there. It catches a missing asset or a stray file on every pull request, not only at release time.
 - It uses `actions/checkout` and `actions/setup-node`, each pinned to a commit id, with its version in a comment. See [Outside code](#outside-code); the maintainer said yes on 2026-12-11.

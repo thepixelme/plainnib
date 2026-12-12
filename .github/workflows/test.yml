@@ -2,10 +2,9 @@
 # the packages npm would publish install and work in an empty folder.
 name: Test
 
+# Not on pushes to main: main takes changes only by pull request, whose tests have already run.
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main]
 
 permissions:
@@ -13,7 +12,7 @@ permissions:
 
 concurrency:
   group: test-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   test:
