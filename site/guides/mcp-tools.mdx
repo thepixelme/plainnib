@@ -10,13 +10,13 @@ If you make an MCP server, plainnib can document its tools. Save the list of too
 `plainnib tools` connects to an MCP server, asks it for its tools, and saves the answer as JSON. Give it the server's address:
 
 ```bash
-npx plainnib tools https://mcp.example.com/mcp -o docs/reference/tools.json
+npx plainnib tools https://mcp.example.com/mcp -o docs-site/reference/tools.json
 ```
 
 For a server that runs as a program on your computer (over stdio), put the command that starts it after `--`:
 
 ```bash
-npx plainnib tools -o docs/reference/tools.json -- node server.js
+npx plainnib tools -o docs-site/reference/tools.json -- node server.js
 ```
 
 Everything after `--` belongs to the server's command, so put `-o` before it. Without `-o`, the list is written to the terminal.
@@ -26,7 +26,7 @@ Everything after `--` belongs to the server's command, so put `-o` before it. Wi
 A server that needs a token gets it in a header. `--header-env` names the header and an environment variable that holds its value, so the token is never typed in the command and never lands in your shell's history:
 
 ```bash
-npx plainnib tools https://mcp.example.com/mcp --header-env Authorization=MCP_TOKEN -o docs/reference/tools.json
+npx plainnib tools https://mcp.example.com/mcp --header-env Authorization=MCP_TOKEN -o docs-site/reference/tools.json
 ```
 
 The variable holds the header's whole value, such as `Bearer` and the token for `Authorization`. Repeat `--header-env` for more headers. It works only with an address: a server started by a command reads its own environment.

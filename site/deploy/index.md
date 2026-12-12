@@ -18,7 +18,7 @@ description: Put the built site on any static host, and what AI agents get there
 3. Build the site:
 
    ```bash
-   npx plainnib build docs --strict
+   npx plainnib build docs-site --strict
    ```
 
    `--strict` stops on a broken link instead of publishing it.

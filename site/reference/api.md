@@ -22,7 +22,7 @@ These exports are part of what each release promises: before 1.0, a patch releas
 ```js
 import { buildSite, writeSite } from 'plainnib';
 
-const build = await buildSite('docs');
+const build = await buildSite('docs-site');
 for (const warning of build.warnings) console.warn(`warning: ${warning}`);
 for (const note of build.notes) console.log(`note: ${note}`);
 await writeSite(build, 'dist');

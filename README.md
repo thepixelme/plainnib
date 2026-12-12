@@ -7,9 +7,9 @@ Turn a folder of Markdown into a docs website, with a built-in MCP server so AI 
 Nothing to configure, either: every setting is optional. And everything is yours to change: the theme, the colours, the fonts, the layout, and your own CSS, scripts and components.
 
 ```bash
-npx plainnib init docs     # start a site in a new docs folder
-npx plainnib dev docs      # preview it at http://localhost:4180
-npx plainnib build docs    # write the site to dist/
+npx plainnib init docs-site     # start a site in a new docs-site folder
+npx plainnib dev docs-site      # preview it at http://localhost:4180
+npx plainnib build docs-site    # write the site to dist/
 ```
 
 ## Install
@@ -19,10 +19,10 @@ plainnib needs Node.js 24 or newer.
 To start a site with nothing installed:
 
 ```bash
-npm create plainnib@latest docs
+npm create plainnib@latest docs-site
 ```
 
-This writes a starter site into a new `docs` folder, as `npx plainnib init docs` does. `@latest` makes npm fetch the newest version rather than reuse an older copy it kept.
+This writes a starter site into a new `docs-site` folder, as `npx plainnib init docs-site` does. `@latest` makes npm fetch the newest version rather than reuse an older copy it kept.
 
 In a project, install plainnib as a development dependency:
 

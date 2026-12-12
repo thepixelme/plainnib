@@ -100,7 +100,7 @@ test('the object form names the repository, with a branch, a folder, edit links 
     [{ repo: 'acme/widgets', edit: 'yes' }, /"github\.edit" must be true or false/],
     [{ repo: 'acme/widgets', stars: 1 }, /"github\.stars" must be true or false/],
     [{ repo: 'acme/widgets', branch: ' ' }, /"github\.branch" must be the name of a branch, such as "main"/],
-    [{ repo: 'acme/widgets', folder: '../docs' }, /"github\.folder" must be the content folder's path in the repository, such as "docs", or "" for its top, not "\.\.\/docs"/],
+    [{ repo: 'acme/widgets', folder: '../docs' }, /"github\.folder" must be the content folder's path in the repository, such as "docs-site", or "" for its top, not "\.\.\/docs"/],
     [{ repo: 'acme/widgets', folder: 7 }, /"github\.folder" must be the content folder's path in the repository/],
   ];
   for (const [github, message] of refused) {
@@ -190,7 +190,7 @@ test('outside a repository, edit links need "folder", and the build says so', as
   const site = await buildSite(outside);
   assert.equal(editLink(site, 'guide/index.html'), undefined);
   assert.equal(site.warnings.length, 1);
-  assert.match(site.warnings[0] ?? '', /"edit" in "github" needs to know where the content folder is in the repository[^]*Set "folder" in "github", such as "docs"/);
+  assert.match(site.warnings[0] ?? '', /"edit" in "github" needs to know where the content folder is in the repository[^]*Set "folder" in "github", such as "docs-site"/);
 
   const named = await buildSite(await writeContent({ github: { repo: 'acme/widgets', edit: true, folder: 'docs' } }, { 'guide.md': '# Guide\n' }));
   assert.deepEqual(named.warnings, []);

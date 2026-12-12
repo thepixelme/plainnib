@@ -939,7 +939,7 @@ function readGitHub(value: unknown): GitHubSetting | undefined {
     const folder = typeof value.folder === 'string' ? repoFolder(value.folder) : undefined;
     if (folder === undefined) {
       const not = typeof value.folder === 'string' ? `, not ${JSON.stringify(value.folder)}` : '';
-      throw new Error(`${CONFIG_FILE}: "github.folder" must be the content folder's path in the repository, such as "docs", or "" for its top${not}.`);
+      throw new Error(`${CONFIG_FILE}: "github.folder" must be the content folder's path in the repository, such as "docs-site", or "" for its top${not}.`);
     }
     setting.folder = folder;
   }

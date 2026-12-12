@@ -21,7 +21,7 @@ A link whose address starts with `javascript:` would run code, so it is never li
 ## Links to other sites
 
 ```bash
-npx plainnib check docs
+npx plainnib check docs-site
 ```
 
 `check` runs the build's checks, then tries every `http` and `https` link to another site, from your pages, the settings and `_meta.json` files:
@@ -36,7 +36,7 @@ npx plainnib check docs
 Add `--strict` to `build` or `check` to make any warning fail the command, for example in CI:
 
 ```bash
-npx plainnib build docs --strict
+npx plainnib build docs-site --strict
 ```
 
 With `--strict`, `build` writes nothing when there is a warning. A site without `url` gets a note rather than a warning, so it still passes.

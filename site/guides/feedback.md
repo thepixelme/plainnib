@@ -83,7 +83,7 @@ createServer((request, response) => {
 }).listen(8787);
 ```
 
-Run it with `node receiver.mjs`. To try it while you write, set `"url": "http://localhost:8787"` in the settings and `DOCS` to `http://localhost:4180`, where `npx plainnib dev docs` shows the site.
+Run it with `node receiver.mjs`. To try it while you write, set `"url": "http://localhost:8787"` in the settings and `DOCS` to `http://localhost:4180`, where `npx plainnib dev docs-site` shows the site.
 
 ## Or open a GitHub issue
 

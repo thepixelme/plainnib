@@ -7,12 +7,12 @@ Vercel serves the site's files, and can also run a small function for each reque
 
 Vercel's free Hobby plan is for personal, non-commercial use only. Docs for a business need a paid plan. See Vercel's [fair use guidelines](https://vercel.com/docs/limits/fair-use-guidelines).
 
-These steps assume your pages are in a `docs` folder. The finished project looks like this:
+These steps assume your pages are in a `docs-site` folder. The finished project looks like this:
 
 ```text
 api/mcp.js
 api/search.js    only for the search endpoint, below
-docs/            your pages and plainnib.json
+docs-site/       your pages and plainnib.json
 package.json
 package-lock.json
 vercel.json
@@ -30,7 +30,7 @@ plainnib goes in `dependencies`, not `devDependencies`, because the function loa
 {
   "type": "module",
   "scripts": {
-    "build": "plainnib build docs"
+    "build": "plainnib build docs-site"
   }
 }
 ```
@@ -74,7 +74,7 @@ Save this as `vercel.json`:
 
 ## 4. Set the address and deploy
 
-Set `url` in `docs/plainnib.json` to the site's production address: the `vercel.app` address Vercel gives the project, or your own domain.
+Set `url` in `docs-site/plainnib.json` to the site's production address: the `vercel.app` address Vercel gives the project, or your own domain.
 
 Then import the repository in Vercel's dashboard, or run `vercel deploy` from the project folder. Vercel reads `vercel.json`, so there are no other settings to change. Each push to the repository makes a new deployment.
 
@@ -98,7 +98,7 @@ claude mcp add --transport http plainnib https://www.plainnib.com/mcp
 
 On a large site, a [search endpoint](../guides/search.md#a-search-endpoint) saves each reader from downloading the whole search index. A small site doesn't need it.
 
-Turn it on in `docs/plainnib.json`:
+Turn it on in `docs-site/plainnib.json`:
 
 ```json
 { "search": { "server": true } }
@@ -139,4 +139,4 @@ The search function needs only the page list and the search index, so it ships o
 - Pages are served as plain files. The functions run only for requests to `/mcp` and, with the search endpoint, `/_plainnib/search`.
 - A page's own address doesn't answer with Markdown when an agent asks for it; agents use the `.md` address and `llms.txt`.
 - [`lastUpdated`](../reference/settings.md#dates-from-git) dates and [page history](../guides/github.md#page-history) come from git. If Vercel's build can't see the whole history, the build log has a warning saying so.
-- To try the endpoints before deploying, run `npx plainnib build docs` and then `npx plainnib serve`, which serves `/mcp`, and `/_plainnib/search` when it is on, on your computer.
+- To try the endpoints before deploying, run `npx plainnib build docs-site` and then `npx plainnib serve`, which serves `/mcp`, and `/_plainnib/search` when it is on, on your computer.

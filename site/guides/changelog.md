@@ -54,7 +54,7 @@ A feed needs full addresses, so without `url` there is none, and the build print
 `plainnib releases` saves a repository's GitHub releases as a changelog page:
 
 ```bash
-npx plainnib releases owner/repo -o docs/changelog.md
+npx plainnib releases owner/repo -o docs-site/changelog.md
 ```
 
 It writes one entry for each release, newest first, with the release's name, or else its tag, and the day it was published:

@@ -272,7 +272,7 @@ test('theme init writes a theme to start from, names it, and refuses a folder th
   // A folder without settings may not be the docs, such as the project above them: nothing is written.
   const bare = await mkdtemp(join(tmpdir(), 'plainnib-themes-'));
   made.push(bare);
-  await assert.rejects(initTheme(bare, 'look'), /There is no plainnib\.json in [^]*theme init changed nothing\. Give the docs folder, as in: npx plainnib theme init look docs/);
+  await assert.rejects(initTheme(bare, 'look'), /There is no plainnib\.json in [^]*theme init changed nothing\. Give the content folder, as in: npx plainnib theme init look docs-site/);
   assert.deepEqual(await readdir(bare), []);
 });
 

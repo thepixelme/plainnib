@@ -177,7 +177,7 @@ A relative import, such as `./greet`, is read from that folder, not from the pag
 ```json title="tsconfig.json"
 {
   "compilerOptions": {
-    "paths": { "#docs/*": ["./docs/*"] }
+    "paths": { "#docs/*": ["./docs-site/*"] }
   }
 }
 ```
@@ -198,14 +198,14 @@ On a [translated](translations.md#every-string) site, the words before the boxes
 
 ## Generated type tables
 
-In an `.mdx` page, `<AutoTypeTable>` makes a [type table](components.mdx#type-tables) from a type in a TypeScript file. Say a package keeps its docs in `docs/` and its source in `src/`:
+In an `.mdx` page, `<AutoTypeTable>` makes a [type table](components.mdx#type-tables) from a type in a TypeScript file. Say a package keeps its docs in `docs-site/` and its source in `src/`:
 
 ```text
 my-package/
 ├── package.json
 ├── src/
 │   └── options.ts
-└── docs/              the content folder
+└── docs-site/         the content folder
     ├── plainnib.json
     └── client.mdx
 ```
@@ -227,11 +227,11 @@ export interface ClientOptions {
 }
 ```
 
-```json title="docs/plainnib.json"
+```json title="docs-site/plainnib.json"
 { "typeSources": ["../src"] }
 ```
 
-```mdx title="docs/client.mdx"
+```mdx title="docs-site/client.mdx"
 <AutoTypeTable path="../src/options.ts" name="ClientOptions" />
 ```
 

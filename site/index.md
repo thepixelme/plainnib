@@ -32,11 +32,11 @@ Projects that want docs from a Markdown folder, with no framework to learn, host
 ## Try it
 
 ```bash
-npm create plainnib@latest docs
-npx plainnib dev docs
+npm create plainnib@latest docs-site
+npx plainnib dev docs-site
 ```
 
-That makes a starter site in a `docs` folder, then previews it at http://localhost:4180 and reloads the page every time you save. [Getting started](getting-started.md) has the full walk-through.
+That makes a starter site in a new `docs-site` folder, then previews it at http://localhost:4180 and reloads the page every time you save. [Getting started](getting-started.md) has the full walk-through.
 
 ## Open source
 

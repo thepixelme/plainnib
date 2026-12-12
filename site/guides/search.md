@@ -146,7 +146,7 @@ Each upload copies the live index's settings, synonyms and rules to a temporary 
 `plainnib search upload` reads the records from a built site, every language and version of it, and replaces the service's index, which readers keep searching until the new one takes its place. Run it in your deploy job, after the build, with the key that can write in an environment variable. In a GitHub Actions workflow, keep the key in the repository's secrets:
 
 ```yaml
-      - run: npx plainnib build docs --strict
+      - run: npx plainnib build docs-site --strict
       - run: npx plainnib search upload dist --key-env MEILISEARCH_WRITE_KEY
         env:
           MEILISEARCH_WRITE_KEY: ${{ secrets.MEILISEARCH_WRITE_KEY }}

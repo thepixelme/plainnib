@@ -96,7 +96,7 @@ Install the package in the site's project: the nearest folder at or above the co
 shop/
 ├── package.json      the project, where you run npm i -D
 ├── node_modules/     where the packages are found
-└── docs/             the content folder
+└── docs-site/        the content folder
     └── plainnib.json
 ```
 
