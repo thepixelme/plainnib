@@ -1,0 +1,30 @@
+{
+  "name": "@plainnib/theme-night",
+  "version": "0.1.0",
+  "description": "Night, a theme for plainnib docs sites made for dark mode, with Space Grotesk headings and JetBrains Mono code.",
+  "keywords": [
+    "plainnib-theme",
+    "plainnib",
+    "theme",
+    "documentation",
+    "docs"
+  ],
+  "homepage": "https://www.plainnib.com/guides/themes/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thepixelme/plainnib.git",
+    "directory": "themes/night"
+  },
+  "license": "MIT AND OFL-1.1",
+  "files": [
+    "theme.json",
+    "theme.css",
+    "fonts/*.woff2",
+    "fonts/*-OFL.txt",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,57 @@
+/*
+ * Mono: black and white. Corners are small and square rather than round, labels are set in
+ * Geist Mono in capitals, links are underlined, and code sits on dark panels in both modes.
+ * The colours and fonts are in theme.json; this file changes shapes and type.
+ */
+:root {
+  --radius-sm: 5px;
+  --radius: 8px;
+  --radius-lg: 10px;
+  --header-h: 60px;
+}
+
+/* Buttons are rounded rectangles, not pills. */
+.nav-links a,
+.icon-btn,
+.search-btn,
+.page-action,
+.button,
+.theme-switch {
+  border-radius: var(--radius);
+}
+.theme-switch button { border-radius: var(--radius-sm); }
+.search-btn { height: 34px; background: var(--bg); font-size: 13.5px; }
+.page-action { height: 32px; padding: 0 12px; }
+.button { min-height: 40px; }
+
+/* Type: tight headings, and labels in the code font. */
+h1 { font-weight: 600; letter-spacing: -0.04em; line-height: 1.08; }
+.hero h1 { font-weight: 600; letter-spacing: -0.045em; }
+.prose :is(h2, h3) { font-weight: 600; letter-spacing: -0.02em; }
+.brand { font-weight: 600; letter-spacing: -0.02em; }
+.breadcrumbs ol,
+.sidebar-sep,
+.callout .callout-title,
+.toc-title {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.breadcrumbs ol { color: var(--muted); font-size: 12px; }
+.sidebar-sep:not(:empty) { color: var(--muted); }
+.sidebar a[aria-current="page"] { font-weight: 500; }
+
+/* Links are the text's colour, with a soft underline. */
+.prose a { color: var(--fg); text-decoration-color: color-mix(in srgb, var(--fg) 30%, var(--bg)); }
+.prose a:hover { text-decoration-color: currentColor; }
+
+/* Code panels are dark in both modes: inside them, colours take their dark-mode values. */
+.prose :is(.code-block, .code-tabs, pre) {
+  color-scheme: dark;
+  background: var(--code-bg);
+  color: var(--fg);
+}
+.prose :is(.code-block, .code-tabs) { border-color: var(--border); }
+.prose .code-tabs .code-block { border: 0; }

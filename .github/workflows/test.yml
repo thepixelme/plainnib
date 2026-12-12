@@ -1,5 +1,6 @@
 # Runs the tests on Linux for every pull request into main, and checks that
-# the packages npm would publish install and work in an empty folder.
+# the packages npm would publish install and work in an empty folder: plainnib,
+# create-plainnib, and a sample theme.
 name: Test
 
 # Not on pushes to main: main takes changes only by pull request, whose tests have already run.
@@ -55,11 +56,12 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      - name: Pack plainnib and create-plainnib
+      - name: Pack plainnib, create-plainnib and the sample themes
         run: |
-          mkdir "$RUNNER_TEMP/packages"
+          mkdir "$RUNNER_TEMP/packages" "$RUNNER_TEMP/themes"
           npm pack --pack-destination "$RUNNER_TEMP/packages"
           npm pack ./create-plainnib --pack-destination "$RUNNER_TEMP/packages"
+          for theme in mono canvas night; do npm pack "./themes/$theme" --pack-destination "$RUNNER_TEMP/themes"; done
       - name: Install both into an empty folder, start a site and build it
         working-directory: ${{ runner.temp }}
         run: |
@@ -68,3 +70,11 @@ jobs:
           npm install "$RUNNER_TEMP"/packages/*.tgz
           npx create-plainnib site
           npx plainnib build site --strict
+      - name: Install a sample theme from its package file, and build the site with it
+        working-directory: ${{ runner.temp }}/try
+        run: |
+          npm install "$RUNNER_TEMP"/themes/plainnib-theme-night-*.tgz
+          node -e "const fs = require('fs'); const file = 'site/plainnib.json'; const settings = JSON.parse(fs.readFileSync(file, 'utf8')); settings.theme = 'night'; fs.writeFileSync(file, JSON.stringify(settings))"
+          npx plainnib build site --strict
+          grep -q 'data-theme-name="night"' dist/index.html
+          test -f dist/_plainnib/theme/fonts/space-grotesk.woff2

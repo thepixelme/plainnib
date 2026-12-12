@@ -1,10 +1,10 @@
 import type { LightDark } from '../config.ts';
 import { CONFIG_FILE } from '../config.ts';
 
-/** The page backgrounds of the default theme, which an accent colour must stand out from. */
-const BACKGROUNDS: LightDark = { light: '#ffffff', dark: '#0f1115' };
+/** The page backgrounds of the default theme, Airy, which an accent colour must stand out from. */
+const BACKGROUNDS: LightDark = { light: '#ffffff', dark: '#101412' };
 /** The web accessibility guidelines' minimum contrast for ordinary text. */
-const MIN_CONTRAST = 4.5;
+export const MIN_CONTRAST = 4.5;
 
 /** How light a `#rgb` or `#rrggbb` colour looks, from 0 (black) to 1 (white), as WCAG measures it. */
 function luminance(hex: string): number {
@@ -22,13 +22,13 @@ export function contrast(a: string, b: string): number {
   return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
 }
 
-/** Warns when the accent colour would be hard to read on the page background, in either mode. */
-export function accentWarnings(accent: LightDark | undefined): string[] {
+/** Warns when the accent colour would be hard to read on the page's background, in either mode: Airy's, or the theme's. */
+export function accentWarnings(accent: LightDark | undefined, backgrounds: LightDark = BACKGROUNDS): string[] {
   if (!accent) return [];
   const single = accent.light === accent.dark;
   const warnings: string[] = [];
   for (const mode of ['light', 'dark'] as const) {
-    const ratio = contrast(accent[mode], BACKGROUNDS[mode]);
+    const ratio = contrast(accent[mode], backgrounds[mode]);
     if (ratio < MIN_CONTRAST) {
       warnings.push(
         `${CONFIG_FILE}: the accent colour ${accent[mode]} is hard to read on the ${mode} background: ` +

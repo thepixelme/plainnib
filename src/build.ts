@@ -14,6 +14,7 @@ import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, titleWithValu
 import { addVariantPages } from './content/variants.ts';
 import { inFolder, Versions, type VersionPlace } from './content/versions.ts';
 import { accentWarnings } from './theme/colour.ts';
+import { backgroundsOf, colourOf, loadTheme, themeHead, themeWarnings } from './theme/themes.ts';
 import { buildFeed, feedPath } from './feed/rss.ts';
 import { GRAPH_CSS, GRAPH_SCRIPT, graphHtml, graphMarkdown, graphOf, MOST_PAGES, tooLargeHtml, tooLargeMarkdown, type Graph, type GraphPage } from './graph/view.ts';
 import { llmsFiles, type LlmsPage, type LlmsVersion, type LlmsVersions } from './llms/index.ts';
@@ -236,6 +237,9 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   const apiSite = options.api ? await readApiSite({ ...options.api, root }) : undefined;
   const config = apiSite?.config ?? (await loadConfig(root));
   const urls = siteUrls(config);
+  // The theme. Its folder, when it is in the content folder, holds a theme.json, so the content walk leaves it out.
+  const theme = loadTheme(config.theme, root);
+  const themeOfPages = themeHead(theme, (path) => urls.href(path));
   // A package a feature needs is looked for only when the feature is on, before anything else is read.
   const math = config.math ? await loadMath(root) : undefined;
   const mermaid = config.mermaid ? await loadMermaid(root) : undefined;
@@ -318,7 +322,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   // In a version, the sidebar's links starting with `/` are read from the version's top, as the links in its pages are.
   if (versions) for (const part of parts) for (const code of codes) versionLinks(trees.get(scope(part.version?.name, code)) as SiteTree, versions, part);
   const pagesIn = (part: Content, code: string) => (languages ? part.pages.filter((page) => page.language === code) : part.pages);
-  warnings.push(...accentWarnings(config.accent));
+  warnings.push(...theme.warnings, ...themeWarnings(theme, config.accent), ...accentWarnings(config.accent, backgroundsOf(theme)));
   let dates = new Map<string, string>();
   let history = new Map<string, FileHistory>();
   if (config.pageHistory) {
@@ -577,6 +581,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
     config.socialImages && pictures !== 'skip'
       ? await loadSocialImages({
           config,
+          colours: { background: colourOf(theme, 'light', 'bg'), text: colourOf(theme, 'light', 'fg'), muted: colourOf(theme, 'light', 'muted'), accent: colourOf(theme, 'light', 'accent') },
           setting: config.socialImages,
           urls,
           folder: root,
@@ -697,6 +702,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
       text: textIn(page.language),
       languages: languageVersions(page),
       versions: versionView(page),
+      theme: themeOfPages,
       styles: withOwn(rendered.styles, siteStyles),
       scripts: withOwn(rendered.scripts, siteScripts),
     });
@@ -907,6 +913,7 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
       dev: options.dev,
       text: notFoundText,
       versions: versionView(undefined),
+      theme: themeOfPages,
       styles: siteStyles,
       scripts: siteScripts,
     }),
@@ -914,6 +921,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   generated(TOP_FILES.noJekyll, { data: '' });
   generated('_plainnib/style.css', { source: join(ASSETS_DIR, 'style.css') });
   generated('_plainnib/app.js', { source: join(ASSETS_DIR, 'app.js') });
+  // The theme's files: its stylesheets, and its fonts with their licences.
+  for (const [path, source] of theme.files) generated(path, { source });
   // The stylesheet of the layout named in `frame`, which every page links (see src/theme/page.ts). The default, `docs`, has none.
   const frame = config.frame.name;
   if (frame !== 'docs') generated(`_plainnib/frames/${frame}.css`, { source: join(ASSETS_DIR, 'frames', `${frame}.css`) });

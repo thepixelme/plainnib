@@ -1,0 +1,93 @@
+/*
+ * Canvas: the page is a soft grey, and the page's content sits on a white sheet with round
+ * corners. Controls are white tiles with a faint ring. In dark mode the page is near-black and
+ * the sheet a little lighter.
+ *
+ * `--bg` is the sheet, which text sits on. `--canvas-page` is the grey around it.
+ */
+:root {
+  --canvas-page: light-dark(#f3f4f6, #0d0f13);
+  --canvas-ring: light-dark(rgb(16 24 40 / 0.06), rgb(255 255 255 / 0.07));
+  --canvas-lift: light-dark(0 1px 2px rgb(16 24 40 / 0.06), 0 1px 2px rgb(0 0 0 / 0.4));
+  --radius-sm: 6px;
+  --radius: 12px;
+  --radius-lg: 16px;
+}
+
+body { background: var(--canvas-page); }
+.topbar { border-bottom-color: transparent; background: color-mix(in srgb, var(--canvas-page) 88%, transparent); }
+.sidebar { border-right-color: transparent !important; }
+.brand { font-weight: 700; }
+
+/* Controls: white tiles with a ring, rounded rather than pills. */
+.search-btn,
+.icon-btn,
+.theme-switch,
+.button {
+  border-color: transparent;
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--canvas-lift), 0 0 0 1px var(--canvas-ring);
+}
+.search-btn { height: 44px; border-radius: 14px; }
+.search-btn kbd { border: 0; background: var(--canvas-page); }
+.icon-btn { min-width: 40px; height: 40px; }
+.icon-btn:hover,
+.button:not(.primary):hover { background: var(--bg); color: var(--fg); box-shadow: var(--canvas-lift), 0 0 0 1px color-mix(in srgb, var(--fg) 18%, transparent); }
+.menu-btn { box-shadow: none; background: none; }
+.theme-switch button { border-radius: 8px; }
+.theme-switch button[aria-pressed="true"] { background: var(--canvas-page); }
+.nav-links a { border-radius: var(--radius); }
+/* On the sheet, the page's buttons are soft grey tiles. */
+.page-action { border-color: transparent; border-radius: 10px; background: var(--bg-soft); }
+.page-action:hover { background: color-mix(in srgb, var(--fg) 9%, var(--bg)); }
+.nav-links a:hover { background: var(--bg); }
+.button.primary { background: var(--accent); }
+
+/* The sidebar's page is a white tile, marked with a dot of the accent. */
+.sidebar a:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+.sidebar a[aria-current="page"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: var(--canvas-lift), 0 0 0 1px var(--canvas-ring);
+}
+.sidebar a[aria-current="page"]::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.sidebar-sep:not(:empty) { color: var(--muted); font-size: 12.5px; }
+
+/* The sheet, in the layout with a sidebar. Other layouts keep their own shape, in Canvas's colours. */
+:root:not([data-frame]) .layout { padding: 0 16px 16px; }
+:root:not([data-frame]) .content {
+  margin-top: 4px;
+  border-radius: 20px;
+  background: var(--bg);
+  box-shadow: 0 1px 2px light-dark(rgb(16 24 40 / 0.04), rgb(0 0 0 / 0.3)), 0 12px 32px light-dark(rgb(16 24 40 / 0.05), rgb(0 0 0 / 0.25));
+}
+@media (min-width: 768px) {
+  :root:not([data-frame]) .layout { padding: 0 24px 28px 0; }
+  :root:not([data-frame]) .content { border-radius: 24px; }
+}
+@media (min-width: 1280px) {
+  :root:not([data-frame]) .layout { padding-right: 0; }
+}
+
+/* Type and shapes. */
+h1 { letter-spacing: -0.02em; line-height: 1.15; }
+.prose :is(h2, h3) { font-weight: 700; }
+.prose a { font-weight: 600; text-decoration: none; }
+.prose a:hover { text-decoration: underline; }
+.prose code { border-radius: var(--radius-sm); background: var(--bg-soft); }
+.callout { border: 0; }
+.prose .code-block,
+.prose pre { border-color: transparent; }
+.card { border-color: transparent; box-shadow: 0 0 0 1px var(--border); border-radius: 20px; }

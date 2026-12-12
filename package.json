@@ -41,6 +41,8 @@
     "assets/search/*.js",
     "assets/graph.js",
     "assets/graph.css",
+    "assets/fonts/*.woff2",
+    "assets/fonts/*-OFL.txt",
     "starter",
     "README.md",
     "LICENSE"

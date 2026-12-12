@@ -63,7 +63,7 @@ test('a home page has a hero with checked buttons, and no sidebar column, conten
 
 test('the accent colour and the dark-mode logo reach every page', () => {
   const page = html('status/index.html');
-  assert.match(page, /<style>:root\{--accent:light-dark\(#0b6bcb,#58a6ff\);--accent-soft:color-mix\(/);
+  assert.match(page, /<style>:root\{--accent:light-dark\(#0b6bcb,#58a6ff\);--accent-soft:light-dark\(color-mix\(/);
   assert.match(page, /<img class="logo-light" src="\/img\/logo-light\.svg" alt=""><img class="logo-dark" src="\/img\/logo-dark\.svg" alt="">/);
   assert.match(page, /<link rel="icon" href="\/img\/logo-dark\.svg" media="\(prefers-color-scheme: dark\)">/);
   assert.equal(build.warnings.filter((w) => w.includes('accent')).length, 0);
@@ -73,10 +73,10 @@ test('contrast follows the accessibility guidelines, and hard-to-read accents ar
   assert.equal(contrast('#000000', '#ffffff').toFixed(1), '21.0');
   assert.equal(contrast('#fff', '#ffffff').toFixed(1), '1.0');
   assert.equal(contrast('#0b6bcb', '#ffffff').toFixed(1), '5.3');
-  assert.equal(contrast('#0b6bcb', '#0f1115').toFixed(1), '3.6');
+  assert.equal(contrast('#0b6bcb', '#101412').toFixed(1), '3.5');
   const single = accentWarnings({ light: '#0b6bcb', dark: '#0b6bcb' });
   assert.equal(single.length, 1);
-  assert.match(single[0] ?? '', /#0b6bcb is hard to read on the dark background: its contrast is 3\.6 to 1[^]*own colour/);
+  assert.match(single[0] ?? '', /#0b6bcb is hard to read on the dark background: its contrast is 3\.5 to 1[^]*own colour/);
   assert.deepEqual(accentWarnings({ light: '#0b6bcb', dark: '#58a6ff' }), []);
 });
 
