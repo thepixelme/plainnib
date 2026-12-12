@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { buildSite, type SiteBuild } from '../src/build.ts';
 import { loadConfig, siteUrls } from '../src/config.ts';
-import { accentWarnings, contrast } from '../src/theme/colour.ts';
+import { accentNotes, contrast } from '../src/theme/colour.ts';
 
 const TABS = new URL('./fixtures/tabs/', import.meta.url).pathname;
 let build: SiteBuild;
@@ -69,15 +69,15 @@ test('the accent colour and the dark-mode logo reach every page', () => {
   assert.equal(build.warnings.filter((w) => w.includes('accent')).length, 0);
 });
 
-test('contrast follows the accessibility guidelines, and hard-to-read accents are warnings', () => {
+test('contrast follows the accessibility guidelines, and hard-to-read accents are notes', () => {
   assert.equal(contrast('#000000', '#ffffff').toFixed(1), '21.0');
   assert.equal(contrast('#fff', '#ffffff').toFixed(1), '1.0');
   assert.equal(contrast('#0b6bcb', '#ffffff').toFixed(1), '5.3');
   assert.equal(contrast('#0b6bcb', '#101412').toFixed(1), '3.5');
-  const single = accentWarnings({ light: '#0b6bcb', dark: '#0b6bcb' });
+  const single = accentNotes({ light: '#0b6bcb', dark: '#0b6bcb' });
   assert.equal(single.length, 1);
-  assert.match(single[0] ?? '', /#0b6bcb is hard to read on the dark background: its contrast is 3\.5 to 1[^]*own colour/);
-  assert.deepEqual(accentWarnings({ light: '#0b6bcb', dark: '#58a6ff' }), []);
+  assert.match(single[0] ?? '', /#0b6bcb may be hard to read on the dark background: its contrast is 3\.5 to 1[^]*own colour/);
+  assert.deepEqual(accentNotes({ light: '#0b6bcb', dark: '#58a6ff' }), []);
 });
 
 test('the new settings are checked, with the setting named in the error', async () => {

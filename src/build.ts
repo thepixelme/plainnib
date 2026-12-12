@@ -13,8 +13,8 @@ import { editLinks } from './content/github.ts';
 import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, titleWithValues, type SiteTree, type TreeFolder } from './content/tree.ts';
 import { addVariantPages } from './content/variants.ts';
 import { inFolder, Versions, type VersionPlace } from './content/versions.ts';
-import { accentWarnings } from './theme/colour.ts';
-import { backgroundsOf, colourOf, loadTheme, themeHead, themeWarnings } from './theme/themes.ts';
+import { accentNotes } from './theme/colour.ts';
+import { backgroundsOf, colourOf, loadTheme, themeColourNotes, themeHead } from './theme/themes.ts';
 import { buildFeed, feedPath } from './feed/rss.ts';
 import { GRAPH_CSS, GRAPH_SCRIPT, graphHtml, graphMarkdown, graphOf, MOST_PAGES, tooLargeHtml, tooLargeMarkdown, type Graph, type GraphPage } from './graph/view.ts';
 import { llmsFiles, type LlmsPage, type LlmsVersion, type LlmsVersions } from './llms/index.ts';
@@ -322,7 +322,9 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   // In a version, the sidebar's links starting with `/` are read from the version's top, as the links in its pages are.
   if (versions) for (const part of parts) for (const code of codes) versionLinks(trees.get(scope(part.version?.name, code)) as SiteTree, versions, part);
   const pagesIn = (part: Content, code: string) => (languages ? part.pages.filter((page) => page.language === code) : part.pages);
-  warnings.push(...theme.warnings, ...themeWarnings(theme, config.accent), ...accentWarnings(config.accent, backgroundsOf(theme)));
+  warnings.push(...theme.warnings);
+  // The colours are the site's choice: hard-to-read ones are notes, which never stop a build.
+  notes.push(...themeColourNotes(theme, config.accent), ...accentNotes(config.accent, backgroundsOf(theme)));
   let dates = new Map<string, string>();
   let history = new Map<string, FileHistory>();
   if (config.pageHistory) {

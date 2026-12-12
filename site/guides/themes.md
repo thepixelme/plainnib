@@ -44,7 +44,7 @@ A short name such as `"mono"` is looked for as `@plainnib/theme-mono` first, the
 { "theme": { "name": "mono", "accent": { "light": "#b45309", "dark": "#fbbf24" } } }
 ```
 
-`{"accent": …}` without a name is Airy with that accent. The build warns when an accent is hard to read on the theme's page; see [Accent colour](home-and-look.md#accent-colour).
+`{"accent": …}` without a name is Airy with that accent. The build adds a note when an accent may be hard to read on the theme's page; see [Accent colour](home-and-look.md#accent-colour).
 
 ### Without the theme's fonts
 
@@ -103,7 +103,7 @@ A theme can also be any folder outside the content folder, named by its path fro
 
 Every path is relative to the theme's folder, and stays inside it, through no name starting with `.` and no link that leads out of it. The build copies only what `theme.json` names into the site, at `/_plainnib/theme/`: the stylesheets, the fonts and the licence files beside them, such as `OFL.txt`, and the files that the stylesheets' `url()`s and `@import`s name in the folder. Stylesheets they import are read the same way. Nothing else in the folder is served, and a `url()` whose `..` leads out of the folder is a warning.
 
-The build warns when a theme's colours are hard to read, below 4.5 to 1: its text, its muted text and its accent on its page, the accent on the soft colour behind the sidebar's current page, and text on buttons filled with the accent. A stylesheet that loads something from another site, with `@import` or a `url()` to another address, is a warning too, since every reader's browser would then ask that site for it.
+The build adds a note when a theme's colours may be hard to read, below 4.5 to 1: its text, its muted text and its accent on its page, the accent on the soft colour behind the sidebar's current page, and text on buttons filled with the accent. The colours are the theme's choice, so a note never stops a build, `--strict` included. A stylesheet that loads something from another site, with `@import` or a `url()` to another address, is a warning, since every reader's browser would then ask that site for it.
 
 ## The variables
 

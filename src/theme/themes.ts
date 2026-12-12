@@ -489,16 +489,18 @@ export function backgroundsOf(theme: Theme): LightDark {
 }
 
 /**
- * Warns when text in the theme's colours would be hard to read: its text, muted text and accent on
+ * Notes when text in the theme's colours may be hard to read: its text, muted text and accent on
  * its page, the accent on the sidebar's pill, and the text on buttons filled with the accent.
  * Colours with an opacity are left out, since what shows through them isn't known.
  *
  * With `theme.accent`, pages use that accent, a pill mixed from it and the page's colour on its
  * buttons, so those are checked in place of the theme's. The accent on the page is checked by
- * `accentWarnings`, and the text on its buttons has the same contrast, so neither is repeated.
+ * `accentNotes`, and the text on its buttons has the same contrast, so neither is repeated.
+ *
+ * Notes, not warnings: the colours are the site's or the theme's choice, so they never stop a build.
  */
-export function themeWarnings(theme: Theme, siteAccent?: LightDark): string[] {
-  const warnings: string[] = [];
+export function themeColourNotes(theme: Theme, siteAccent?: LightDark): string[] {
+  const notes: string[] = [];
   for (const mode of ['light', 'dark'] as const) {
     const own = theme.colours[mode];
     const page = colourOf(theme, mode, 'bg');
@@ -509,7 +511,7 @@ export function themeWarnings(theme: Theme, siteAccent?: LightDark): string[] {
     }
     if (siteAccent) {
       const accent = siteAccent[mode];
-      // A pill only matters once the accent itself reads on the page; otherwise that one warning says it.
+      // A pill only matters once the accent itself reads on the page; otherwise that one note says it.
       if (contrast(accent, page) >= MIN_CONTRAST) pairs.push(['accent from "theme.accent"', accent, 'pill in the sidebar', mix(accent, page, SOFT_MIX[mode])]);
     } else if (Object.keys(own).length > 0) {
       const accent = colourOf(theme, mode, 'accent');
@@ -523,11 +525,11 @@ export function themeWarnings(theme: Theme, siteAccent?: LightDark): string[] {
       if (colour === undefined || !opaque(colour) || !opaque(under)) continue;
       const ratio = contrast(colour, under);
       if (ratio < MIN_CONTRAST) {
-        warnings.push(`${theme.where}: in ${mode} mode, its ${what} ${colour} is hard to read on the ${on} ${under}: the contrast is ${ratio.toFixed(1)} to 1, and text needs at least ${MIN_CONTRAST} to 1.`);
+        notes.push(`${theme.where}: in ${mode} mode, its ${what} ${colour} may be hard to read on the ${on} ${under}: the contrast is ${ratio.toFixed(1)} to 1, below the ${MIN_CONTRAST} to 1 the web's accessibility guidelines suggest for text.`);
       }
     }
   }
-  return warnings;
+  return notes;
 }
 
 const opaque = (colour: string) => colour.length !== 9;

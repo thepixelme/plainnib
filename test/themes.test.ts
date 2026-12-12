@@ -11,7 +11,7 @@ import { initTheme } from '../src/cli/theme-init.ts';
 import { buildSite, type SiteBuild } from '../src/build.ts';
 import { loadConfig } from '../src/config.ts';
 import { contrast } from '../src/theme/colour.ts';
-import { AIRY_COLOURS, loadTheme, mix, themeWarnings } from '../src/theme/themes.ts';
+import { AIRY_COLOURS, loadTheme, mix, themeColourNotes } from '../src/theme/themes.ts';
 import { ASSETS_DIR } from '../src/util.ts';
 
 const THEMES = new URL('../themes/', import.meta.url).pathname;
@@ -116,7 +116,7 @@ test('each sample theme is easy to read in both modes, and its package is ready 
   for (const name of SAMPLES) {
     const theme = loadTheme({ name: `./${name}`, fonts: true }, THEMES);
     assert.deepEqual(theme.warnings, []);
-    assert.deepEqual(themeWarnings(theme), []);
+    assert.deepEqual(themeColourNotes(theme), []);
     const pkg = JSON.parse(readFileSync(join(THEMES, name, 'package.json'), 'utf8'));
     assert.equal(pkg.name, `@plainnib/theme-${name}`);
     assert.deepEqual(pkg.publishConfig, { access: 'public' });
@@ -234,15 +234,17 @@ test("theme.json is checked: its version, colours, paths and fonts; what it does
   assert.equal(build.files.get('_plainnib/theme/img/b.png')?.source, join(dir, 't', 'img', 'b.png'));
 });
 
-test('a theme whose colours are hard to read is a warning, with the colours and the contrast', async () => {
+test('a theme whose colours are hard to read gets a note, with the colours and the contrast', async () => {
   const dir = await site({
     'plainnib.json': { theme: './pale' },
     'pale/theme.json': { api: 1, colours: { light: { muted: '#b0b0b0', accent: '#047857' }, dark: { muted: '#a0aba5', accent: '#14532d' } } },
   });
-  const warnings = (await buildSite(dir)).warnings.join('\n');
-  assert.match(warnings, /the theme in pale: in light mode, its muted text #b0b0b0 is hard to read on the page #ffffff: the contrast is 2\.\d to 1/);
-  assert.match(warnings, /in dark mode, its accent #14532d is hard to read on the page #101412/);
-  assert.doesNotMatch(warnings, /light mode, its accent/);
+  const build = await buildSite(dir);
+  assert.deepEqual(build.warnings, []);
+  const notes = build.notes.join('\n');
+  assert.match(notes, /the theme in pale: in light mode, its muted text #b0b0b0 may be hard to read on the page #ffffff: the contrast is 2\.\d to 1/);
+  assert.match(notes, /in dark mode, its accent #14532d may be hard to read on the page #101412/);
+  assert.doesNotMatch(notes, /light mode, its accent/);
 });
 
 test('theme init writes a theme to start from, names it, and refuses a folder that is there', async () => {
@@ -323,11 +325,24 @@ test('one family in two files gets a @font-face for each', async () => {
 test("with theme.accent, the theme's own accent isn't checked, and the site's accent is checked on the pill", async () => {
   const theme = { api: 1, colours: { light: { accent: '#a0e0c0' }, dark: { accent: '#1a3a2a' } } };
   const dir = await site({ 'plainnib.json': { theme: { name: './t', accent: { light: '#047857', dark: '#8ccaa6' } } }, 't/theme.json': theme });
-  assert.deepEqual((await buildSite(dir)).warnings, []);
+  const build = await buildSite(dir);
+  assert.deepEqual(build.warnings, []);
+  assert.deepEqual(build.notes.filter((note) => /hard to read/.test(note)), []);
   const loaded = loadTheme({ name: './t', fonts: true }, dir);
-  assert.equal(themeWarnings(loaded).length, 6);
+  assert.equal(themeColourNotes(loaded).length, 6);
   // An accent that reads on the page but not quite on the pill behind the current page.
-  assert.match(themeWarnings(loaded, { light: '#2f7d4f', dark: '#8ccaa6' }).join('\n'), /in light mode, its accent from "theme\.accent" #2f7d4f is hard to read on the pill in the sidebar/);
+  assert.match(themeColourNotes(loaded, { light: '#2f7d4f', dark: '#8ccaa6' }).join('\n'), /in light mode, its accent from "theme\.accent" #2f7d4f may be hard to read on the pill in the sidebar/);
+});
+
+test('hard-to-read colours chosen by the site or its theme are notes, never warnings, so a strict build still passes', async () => {
+  const theme = { api: 1, colours: { light: { fg: '#bbbbbb' }, dark: { fg: '#333333' } } };
+  const dir = await site({ 'plainnib.json': { theme: { name: './t', accent: { light: '#116dff', dark: '#203040' } } }, 't/theme.json': theme });
+  const build = await buildSite(dir);
+  assert.deepEqual(build.warnings, []);
+  const notes = build.notes.join('\n');
+  assert.match(notes, /its text #bbbbbb may be hard to read on the page/);
+  assert.match(notes, /accent from "theme\.accent" #116dff may be hard to read on the pill in the sidebar #eaf2ff: the contrast is 4\.0 to 1, below the 4\.5 to 1 the web's accessibility guidelines suggest for text\./);
+  assert.match(notes, /the accent colour #203040 may be hard to read on the dark background/);
 });
 
 test('a theme folder named in Theme.json capitals is still left out of the pages', async () => {
