@@ -35,7 +35,7 @@ export function accentNotes(accent: LightDark | undefined, backgrounds: LightDar
     if (ratio < MIN_CONTRAST) {
       notes.push(
         `${CONFIG_FILE}: the accent colour ${accent[mode]} may be hard to read on the ${mode} background: ` +
-          `its contrast is ${ratio.toFixed(1)} to 1, below the ${MIN_CONTRAST} to 1 the web's accessibility guidelines suggest for text.` +
+          `its contrast is ${(Math.floor(ratio * 10) / 10).toFixed(1)} to 1, below the ${MIN_CONTRAST} to 1 the web's accessibility guidelines suggest for text.` +
           (single ? ' Give each mode its own colour: "accent": {"light": "…", "dark": "…"}.' : ''),
       );
     }

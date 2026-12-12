@@ -130,6 +130,18 @@ function setupLanguageMenu() {
   });
 }
 
+/**
+ * On a site with `theme.mode` or `theme.switch`, one theme-color tag holds both modes' colours, as
+ * `data-light` and `data-dark`: this gives the browser's bar the one the page is in. The head
+ * script does the same as the page loads.
+ */
+function paintBar() {
+  const bar = /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="theme-color"][data-dark]'));
+  if (!bar) return;
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  bar.content = (dark ? bar.dataset.dark : bar.dataset.light) ?? bar.content;
+}
+
 function setupTheme() {
   const buttons = document.querySelectorAll('[data-theme-choice]');
   const show = () => {
@@ -145,14 +157,20 @@ function setupTheme() {
       if (fixed) root.dataset.theme = choice;
       else delete root.dataset.theme;
       try {
+        // On a site that starts in light or dark mode (`data-theme-start`), "system" is saved too,
+        // or the next page would start in the site's mode again.
         if (fixed) localStorage.setItem(THEME_KEY, choice);
+        else if (root.dataset.themeStart) localStorage.setItem(THEME_KEY, 'system');
         else localStorage.removeItem(THEME_KEY);
       } catch {
         // Storage can be blocked; the choice then lasts for this page only.
       }
       show();
+      paintBar();
     });
   }
+  // Only sites with `theme.mode` or `theme.switch` have a bar colour for the page to keep in step.
+  if (document.querySelector('meta[name="theme-color"][data-dark]')) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintBar);
   show();
 }
 

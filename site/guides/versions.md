@@ -138,7 +138,7 @@ npx plainnib version 2.0
 
 `plainnib version` copies the current docs into `versions/2.0/` and adds the version to `plainnib.json`, so the docs of 2.0 stay as they are while the current docs move on. Run it in the content folder, or give the folder after the name: `plainnib version 2.0 docs`.
 
-It copies the files the build reads from the content folder: pages, `_meta.json` files, components, snippets, images and API files. What the build leaves out stays out: files and folders whose names start with `.`, `node_modules` and links, and at the top of the content folder, `versions/` itself, `plainnib.json`, `package.json` and lock files, and the output folder, `dist` or the one `--out` names. It also leaves out every folder, at any depth, that holds an earlier build of the site, such as `public/` after `plainnib build -o public`, and says which folders it left out.
+It copies the files the build reads from the content folder: pages, `_meta.json` files, components, snippets, images and API files. What the build leaves out stays out: files and folders whose names start with `.`, `node_modules` and links, and at the top of the content folder, `versions/` itself, `plainnib.json`, `package.json` and lock files, and the output folder, `dist` or the one `--out` names. It also leaves out every theme's folder, one that holds a `theme.json`, and every folder, at any depth, that holds an earlier build of the site, such as `public/` after `plainnib build -o public`, and says which folders it left out.
 
 Then it changes the settings, and says what it changed:
 

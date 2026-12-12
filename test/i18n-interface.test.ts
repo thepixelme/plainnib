@@ -395,12 +395,18 @@ test('the name of the row of tabs in the header is asked of each language only w
     'reference/b.md': '# B\n',
   };
   const header = { name: 'notebook', tabs: 'header' };
-  // With the tabs in the sidebar, as they are unless the header has them, it isn't asked for.
-  assert.deepEqual((await buildSite(await writeSite(files, { i18n }), { renderer })).warnings, []);
+  const missing = ['plainnib.json: "i18n.text"."vi" has no string for "sections.label", so it is shown in English.'];
+  // With the tabs in the sidebar, it isn't asked for.
+  assert.deepEqual((await buildSite(await writeSite(files, { i18n, frame: { name: 'docs', tabs: 'sidebar' } }), { renderer })).warnings, []);
   assert.deepEqual((await buildSite(await writeSite(files, { i18n, frame: 'notebook' }), { renderer })).warnings, []);
-  // With them in the header, it is.
+  // Nor on a site without tabs, though docs has them in the header by default.
+  assert.deepEqual((await buildSite(await writeSite({ 'index.md': '# Home\n', 'index.vi.md': '# Trang chủ\n', 'a.md': '# A\n' }, { i18n }), { renderer })).warnings, []);
+  // With them in the header, it is: in docs, by default, and in notebook's row.
+  const docs = await buildSite(await writeSite(files, { i18n }), { renderer });
+  assert.deepEqual(docs.warnings, missing);
+  assert.match(text(docs, 'vi/guides/a/index.html'), /<nav class="nav-sections" aria-label="Sections">/);
   const site = await buildSite(await writeSite(files, { i18n, frame: header }), { renderer });
-  assert.deepEqual(site.warnings, ['plainnib.json: "i18n.text"."vi" has no string for "sections.label", so it is shown in English.']);
+  assert.deepEqual(site.warnings, missing);
   assert.match(text(site, 'vi/index.html'), /<nav class="header-tabs" aria-label="Sections">/);
   // Given, screen readers hear it in the page's language.
   const translated = await buildSite(await writeSite(files, { i18n: { ...i18n, text: { vi: { ...vi, 'sections.label': 'Các mục' } } }, frame: header }), { renderer });

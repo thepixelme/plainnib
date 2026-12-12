@@ -10,7 +10,7 @@ import { addUntranslatedPages, Languages } from './content/i18n.ts';
 import { DEFAULT_LANGUAGE, loadContent, servedPath, slashed, sourceOf, type Content, type Page } from './content/load.ts';
 import { gitDates, gitHistory, type FileHistory } from './content/git.ts';
 import { editLinks } from './content/github.ts';
-import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, titleWithValues, type SiteTree, type TreeFolder } from './content/tree.ts';
+import { buildTree, pagesInOrder, sectionNameOf, sectionOf, tabOf, tabsOf, titleWithValues, type SiteTree, type TreeFolder } from './content/tree.ts';
 import { addVariantPages } from './content/variants.ts';
 import { inFolder, Versions, type VersionPlace } from './content/versions.ts';
 import { accentNotes } from './theme/colour.ts';
@@ -319,6 +319,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   /** The default language's sidebar in the default version, which the "not found" page shows. */
   const tree = trees.get(scope(main.version?.name, codes[0] ?? DEFAULT_LANGUAGE)) as SiteTree;
   const treeOf = (page: Page) => trees.get(scope(page.version, page.language)) ?? tree;
+  // Tabs in the header have a label of their own, wanted in each language once the site has tabs.
+  if (config.frame.tabs === 'header' && [...trees.values()].some((each) => tabsOf(each).length > 0)) textIn.use('headerTabs');
   // In a version, the sidebar's links starting with `/` are read from the version's top, as the links in its pages are.
   if (versions) for (const part of parts) for (const code of codes) versionLinks(trees.get(scope(part.version?.name, code)) as SiteTree, versions, part);
   const pagesIn = (part: Content, code: string) => (languages ? part.pages.filter((page) => page.language === code) : part.pages);

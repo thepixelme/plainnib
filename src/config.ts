@@ -48,6 +48,11 @@ export interface SiteConfig {
   theme: ThemeSetting;
   /** The accent colour, as `#rrggbb` for each mode, from `theme.accent`. */
   accent?: LightDark;
+  /**
+   * Light and dark mode, from `theme.mode` and `theme.switch`: where a reader who hasn't chosen
+   * starts, and what the switch offers. Left out when both are the defaults, so pages stay as before.
+   */
+  modes?: ColourModes;
   /** Show "Built with plainnib" in the footer. Default: true. */
   credit: boolean;
   /** Show when each page was last changed, from git. Default: false. */
@@ -159,8 +164,10 @@ export type FrameName = (typeof FRAMES)[number];
 export interface FrameSetting {
   name: FrameName;
   /**
-   * Where the sidebar's tabs are: in the sidebar (the default), or with `notebook`, in a second row
-   * of the header.
+   * Where the links to the tabs are. `header`: in the header, written out, with only the current
+   * tab's pages in the sidebar; the default with `docs`, whose header bar holds them, and with
+   * `notebook` a second row of the header. `sidebar`: at the top of the sidebar, under a switcher;
+   * the default with the other layouts.
    */
   tabs: 'sidebar' | 'header';
 }
@@ -445,6 +452,8 @@ export async function loadConfig(folder: string): Promise<SiteConfig> {
       if (typeof theme.fonts !== 'boolean') throw new Error(`${CONFIG_FILE}: "theme.fonts" must be true or false.`);
       config.theme.fonts = theme.fonts;
     }
+    const modes = readModes(theme.mode, theme.switch);
+    if (modes) config.modes = modes;
     const accent = theme.accent;
     if (accent !== undefined) {
       config.accent = readLightDark(accent, 'theme.accent', 'a colour such as "#0b6bcb"');
@@ -462,7 +471,42 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The settings `theme` takes as an object. */
-const THEME_KEYS = ['name', 'accent', 'fonts'];
+const THEME_KEYS = ['name', 'accent', 'fonts', 'mode', 'switch'];
+
+/** The modes a page can be in: `system` follows the reader's computer. */
+export const COLOUR_MODES = ['light', 'system', 'dark'] as const;
+export type ColourMode = (typeof COLOUR_MODES)[number];
+
+/** Where a reader who hasn't chosen starts, and the modes the switch offers, in the switch's order. */
+export interface ColourModes {
+  start: ColourMode;
+  offered: ColourMode[];
+}
+
+const isMode = (value: unknown): value is ColourMode => typeof value === 'string' && (COLOUR_MODES as readonly string[]).includes(value);
+
+/**
+ * Reads `theme.mode` and `theme.switch`. Nothing when both are the defaults: start as the
+ * reader's computer is, and offer every mode. Without `mode`, a switch with no "system" starts on
+ * its first mode.
+ */
+function readModes(mode: unknown, offer: unknown): ColourModes | undefined {
+  const names = COLOUR_MODES.map((name) => `"${name}"`).join(', ');
+  if (mode !== undefined && !isMode(mode)) throw new Error(`${CONFIG_FILE}: "theme.mode" must be one of ${names}.`);
+  let offered: ColourMode[] = [...COLOUR_MODES];
+  if (offer !== undefined) {
+    if (!Array.isArray(offer) || offer.length === 0 || !offer.every(isMode)) {
+      throw new Error(`${CONFIG_FILE}: "theme.switch" must be a list of the modes readers can choose, from ${names}, such as ["light", "dark"].`);
+    }
+    if (new Set(offer).size !== offer.length) throw new Error(`${CONFIG_FILE}: "theme.switch" names a mode twice.`);
+    offered = COLOUR_MODES.filter((name) => offer.includes(name));
+  }
+  const start = mode ?? (offered.includes('system') ? 'system' : (offer as ColourMode[])[0]!);
+  if (!offered.includes(start)) {
+    throw new Error(`${CONFIG_FILE}: "theme.mode" is "${start}", which "theme.switch" doesn't offer. Add it to the switch, or start on one it offers.`);
+  }
+  return start === 'system' && offered.length === COLOUR_MODES.length ? undefined : { start, offered };
+}
 
 /** What the `theme` setting chose. */
 export interface ThemeSetting {
@@ -794,7 +838,7 @@ const FRAME_NAMES = FRAMES.map((name) => `"${name}"`).join(', ');
  * `notebook` layout only, so asking for them with another stops the build.
  */
 function readFrame(value: unknown): FrameSetting {
-  if (value === undefined) return { name: 'docs', tabs: 'sidebar' };
+  if (value === undefined) return { name: 'docs', tabs: 'header' };
   const example = '"notebook", or {"name": "notebook", "tabs": "header"}';
   if (!isObject(value) && typeof value !== 'string') throw new Error(`${CONFIG_FILE}: "frame" must be the name of a layout, such as ${example}.`);
   const setting: Record<string, unknown> = isObject(value) ? value : { name: value };
@@ -807,12 +851,12 @@ function readFrame(value: unknown): FrameSetting {
   if (setting.name === undefined) throw new Error(`${CONFIG_FILE}: "frame" needs "name", the layout: one of ${FRAME_NAMES}.`);
   const name = FRAMES.find((frame) => frame === setting.name);
   if (!name) throw new Error(`${CONFIG_FILE}: ${at} must be one of the layouts ${FRAME_NAMES}, not ${JSON.stringify(setting.name)}.`);
-  const tabs = setting.tabs ?? 'sidebar';
+  const tabs = setting.tabs ?? (name === 'docs' ? 'header' : 'sidebar');
   if (tabs !== 'sidebar' && tabs !== 'header') {
-    throw new Error(`${CONFIG_FILE}: "frame.tabs" must be "sidebar" (the default) or "header", not ${JSON.stringify(setting.tabs)}.`);
+    throw new Error(`${CONFIG_FILE}: "frame.tabs" must be "header" or "sidebar", not ${JSON.stringify(setting.tabs)}.`);
   }
-  if (tabs === 'header' && name !== 'notebook') {
-    throw new Error(`${CONFIG_FILE}: "frame.tabs": "header" works with the notebook layout only. Write {"name": "notebook", "tabs": "header"}, or leave "tabs" out.`);
+  if (tabs === 'header' && name !== 'docs' && name !== 'notebook') {
+    throw new Error(`${CONFIG_FILE}: "frame.tabs": "header" works with the docs and notebook layouts only. Write {"name": "notebook", "tabs": "header"}, or leave "tabs" out.`);
   }
   return { name, tabs };
 }

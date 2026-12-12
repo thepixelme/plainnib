@@ -530,7 +530,7 @@ export function themeColourNotes(theme: Theme, siteAccent?: LightDark): string[]
       if (colour === undefined || !opaque(colour) || !opaque(under)) continue;
       const ratio = contrast(colour, under);
       if (ratio < MIN_CONTRAST) {
-        notes.push(`${theme.where}: in ${mode} mode, its ${what} ${colour} may be hard to read on the ${on} ${under}: the contrast is ${ratio.toFixed(1)} to 1, below the ${MIN_CONTRAST} to 1 the web's accessibility guidelines suggest for text.`);
+        notes.push(`${theme.where}: in ${mode} mode, its ${what} ${colour} may be hard to read on the ${on} ${under}: the contrast is ${(Math.floor(ratio * 10) / 10).toFixed(1)} to 1, below the ${MIN_CONTRAST} to 1 the web's accessibility guidelines suggest for text.`);
       }
     }
   }

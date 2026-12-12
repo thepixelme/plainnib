@@ -27,7 +27,7 @@ Then install Temml in your project:
 npm i -D temml@^0.14.1
 ```
 
-plainnib doesn't install Temml itself, so sites without math download nothing for it. Without Temml, or with too old a version, the build stops and says what to run. See [Optional packages](../reference/settings.md#optional-packages).
+plainnib doesn't install Temml itself, so sites without math download nothing for it. Without Temml, or with a version other than 0.14, the build stops and says what to run, and where. See [Optional packages](../reference/settings.md#optional-packages).
 
 Math is off by default because docs often hold prices and shell variables, such as `$5` and `$HOME`.
 
@@ -101,7 +101,7 @@ Real formulas stay far below these: a page of ordinary math draws a few hundred 
 
 ## Equation numbers and references
 
-`\tag{…}` and environments such as `equation` number a formula. `\label{…}` gives it an id, for a link such as `[the energy equation](#energy)`. When a heading or another formula on the page already has that id, the formula's gets `-1`, `-2` and so on added, as headings do, so `#energy` stays the heading's.
+`\tag{…}` and environments such as `equation` number a formula. `\label{…}` gives a numbered formula an id, for a link such as `[the energy equation](#energy)`. When a heading or another formula on the page already has that id, the formula's gets `-1`, `-2` and so on added, as headings do, so `#energy` stays the heading's.
 
 `\ref{…}` and `\eqref{…}` aren't supported: Temml fills them in only with a script, which pages don't load. A formula using either is shown as code, with a warning.
 
@@ -133,7 +133,7 @@ The [Markdown copies](ai-agents.md#llmstxt-and-markdown-copies), `llms-full.txt`
 
 ## What pages load
 
-A page with math loads one stylesheet, `/_plainnib/math/math.css`, about 9 KB: Temml's, with a few lines of plainnib's. A page whose sidebar shows a title with math loads it too. Other pages don't, and a site with no math anywhere doesn't get the file.
+A page with math loads one stylesheet, `/_plainnib/math/math.css`, about 10 KB: Temml's, with a few lines of plainnib's. A page whose sidebar shows a title with math loads it too. Other pages don't, and a site with no math anywhere doesn't get the file.
 
 The stylesheet draws math in a math font from the reader's computer, such as Cambria Math or STIX Two Math, or else the browser's own, a little larger than the text around it, since math fonts draw their letters small.
 

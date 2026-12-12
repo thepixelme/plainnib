@@ -101,4 +101,4 @@ claude mcp add my-docs -- npx -y plainnib mcp https://example.github.io/my-proje
 
 ## Publishing from a branch instead
 
-GitHub Pages can also publish the files on a branch, without a workflow. Put the contents of `dist` on that branch, with `.nojekyll` included. That file stops GitHub from running Jekyll on the site, which would leave out the `_plainnib` folder and break search.
+GitHub Pages can also publish the files on a branch, without a workflow. Put the contents of `dist` on that branch, with `.nojekyll` included. That file stops GitHub from running Jekyll on the site, which would leave out the `_plainnib` folder, and with it the site's styles, fonts, scripts and search.

@@ -57,6 +57,7 @@ before(async () => {
   builds.set('none', await buildSite(await fixtureWith(undefined)));
   for (const name of FRAMES) builds.set(name, await buildSite(await fixtureWith(name)));
   builds.set('notebook-tabs', await buildSite(await fixtureWith({ name: 'notebook', tabs: 'header' })));
+  builds.set('docs-sidebar', await buildSite(await fixtureWith({ name: 'docs', tabs: 'sidebar' })));
 });
 const built = (name: string): SiteBuild => {
   const build = builds.get(name);
@@ -64,10 +65,11 @@ const built = (name: string): SiteBuild => {
   return build;
 };
 
-test('the setting is read in both forms, and "docs" is the default', async () => {
+test('the setting is read in both forms, and "docs", with the tabs in the header, is the default', async () => {
   const cases: [unknown, unknown][] = [
-    [undefined, { name: 'docs', tabs: 'sidebar' }],
-    ['docs', { name: 'docs', tabs: 'sidebar' }],
+    [undefined, { name: 'docs', tabs: 'header' }],
+    ['docs', { name: 'docs', tabs: 'header' }],
+    [{ name: 'docs', tabs: 'sidebar' }, { name: 'docs', tabs: 'sidebar' }],
     ['notebook', { name: 'notebook', tabs: 'sidebar' }],
     [{ name: 'notebook', tabs: 'header' }, { name: 'notebook', tabs: 'header' }],
     [{ name: 'spacious' }, { name: 'spacious', tabs: 'sidebar' }],
@@ -86,8 +88,8 @@ test('a frame setting that isn\'t right stops the build and says what to write',
     ['fancy', `plainnib.json: "frame" must be one of the layouts ${names}, not "fancy".`],
     [{ name: 'Notebook' }, `plainnib.json: "frame.name" must be one of the layouts ${names}, not "Notebook".`],
     [{ tabs: 'header' }, `plainnib.json: "frame" needs "name", the layout: one of ${names}.`],
-    [{ name: 'glass', tabs: 'header' }, 'plainnib.json: "frame.tabs": "header" works with the notebook layout only. Write {"name": "notebook", "tabs": "header"}, or leave "tabs" out.'],
-    [{ name: 'notebook', tabs: 'top' }, 'plainnib.json: "frame.tabs" must be "sidebar" (the default) or "header", not "top".'],
+    [{ name: 'glass', tabs: 'header' }, 'plainnib.json: "frame.tabs": "header" works with the docs and notebook layouts only. Write {"name": "notebook", "tabs": "header"}, or leave "tabs" out.'],
+    [{ name: 'notebook', tabs: 'top' }, 'plainnib.json: "frame.tabs" must be "header" or "sidebar", not "top".'],
     [{ name: 'notebook', colour: 'blue' }, 'plainnib.json: "frame" has "colour", which isn\'t one of its settings: "name", "tabs".'],
     [42, 'plainnib.json: "frame" must be the name of a layout, such as "notebook", or {"name": "notebook", "tabs": "header"}.'],
     [['notebook'], 'plainnib.json: "frame" must be the name of a layout, such as "notebook", or {"name": "notebook", "tabs": "header"}.'],
@@ -114,7 +116,9 @@ test('without the setting, or with "docs", pages are the same as before: no layo
   assert.ok(![...none.files.keys()].some((path) => path.startsWith('_plainnib/frames/')));
   for (const path of pagesOf(none)) {
     const page = html(none, path);
-    assert.doesNotMatch(page, /data-frame|frames\/|popover|header-tabs/, path);
+    // The site has tabs, which docs puts in the header bar, so the page says so; it has no layout of its own.
+    assert.doesNotMatch(page, /data-frame=|frames\/|popover|header-tabs/, path);
+    assert.match(page, /<html[^>]* data-frame-tabs="header"[^]*<nav class="nav-sections" aria-label="[^"]+">/, path);
     assert.match(page, /<button class="icon-btn menu-btn" type="button" data-menu aria-controls="sidebar"/, path);
     assert.match(page, /<div class="backdrop" data-menu-close><\/div>/, path);
   }
@@ -188,8 +192,9 @@ test('notebook with "tabs": "header" puts the tabs in a second row of the header
   const changelog = html(build, 'changelog/index.html');
   assert.match(changelog, /<nav class="header-tabs" aria-label="Sections">/);
   assert.doesNotMatch(changelog, /class="header-tab"[^>]*aria-current/);
-  // The sidebar keeps its tab switcher, which phones show in the menu, where the row is hidden.
-  assert.match(install, /<details class="tab-switcher">/);
+  // Phones, where the row is hidden, have the tabs at the top of the menu, written out; the switcher is gone.
+  assert.match(install, /<div class="menu-sections" role="group" aria-label="Sections"><ul><li><a class="tab-entry" href="\/guides\/" aria-current="true">/);
+  assert.doesNotMatch(install, /<details class="tab-switcher">/);
   // A translated page's row goes to the pages in its language, and screen readers hear its name in that language.
   assert.match(html(build, 'vi/guides/install/index.html'), /<nav class="header-tabs" aria-label="Các mục"><ul><li><a class="header-tab" href="\/vi\/guides\/" aria-current="true">/);
   // Without the setting, notebook has no row.
@@ -228,7 +233,7 @@ test('spacious shows the table of contents as a box at the top of the page, open
 });
 
 test('glass and notebook without tabs in the header change only the page\'s class and stylesheet', () => {
-  const none = built('none');
+  const none = built('docs-sidebar');
   for (const name of ['glass', 'notebook']) {
     for (const path of pagesOf(none)) {
       const page = html(built(name), path)

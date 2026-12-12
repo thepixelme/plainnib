@@ -25,7 +25,7 @@ Put the AsyncAPI file in your content folder, and add an `asyncapi` entry to `pl
 
 Add an entry for each file, each with its own folder.
 
-plainnib reads AsyncAPI 3.0 and 3.1. A 2.x file stops the build with AsyncAPI's own command for converting it, which you run in the content folder:
+plainnib reads AsyncAPI 3 files, such as 3.0 and 3.1. A 2.x file stops the build with AsyncAPI's own command for converting it, which you run in the content folder:
 
 ```bash
 asyncapi convert api/events.yaml --output api/events.yaml
@@ -38,7 +38,7 @@ Any other file, such as one that doesn't say its version, stops the build with a
 This file describes an account service that sends a message each time someone signs up:
 
 ```yaml
-asyncapi: 3.0.0
+asyncapi: "3.0.0"
 info:
   title: Account service
   version: 1.0.0

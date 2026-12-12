@@ -21,7 +21,7 @@ Then name it in `plainnib.json`:
 plainnib finds `@plainnib/theme-night` from the short name. To keep the theme's look but change its accent colour, give `accent` too:
 
 ```json
-{ "theme": { "name": "night", "accent": { "light": "#b45309", "dark": "#fbbf24" } } }
+{ "theme": { "name": "night", "accent": { "light": "#92400e", "dark": "#fbbf24" } } }
 ```
 
 To use the computer's own fonts instead of the theme's, which makes pages lighter, add `"fonts": false`.

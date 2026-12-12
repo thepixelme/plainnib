@@ -145,7 +145,13 @@ Text from the schema is shown as text. Descriptions are Markdown, but any HTML i
 
 Parts of an introspection result that can't be read, such as a field without a type or a type the file doesn't define, are warnings naming the file, and the line where it can say, so `--strict` catches them. The rest of the pages are still made. A type, field, argument or enum value listed twice is a warning too, and only the first is read.
 
-A schema can't make the build slow or huge. A type written more than 64 lists deep is left out, a made example selects at most 300 fields, an example or a sample answer longer than 20 KB is cut short with a note under it, and a schema or examples file larger than 50 MB stops the build.
+A schema can't make the build slow or huge:
+
+- A type written more than 64 lists deep is left out.
+- A made example selects at most 300 fields.
+- An operation in the examples file that selects more than 5,000 fields, counting its fragments each time they are used, gets a warning, and its sample answer is cut short.
+- An example or a sample answer longer than 20 KB is cut short, with a note under it.
+- A schema or examples file larger than 50 MB stops the build.
 
 ## For AI agents
 

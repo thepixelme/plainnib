@@ -19,7 +19,7 @@ Steps marked **(maintainer)** are the maintainer's alone: signing in to npm, two
 
 ## 1. On a branch
 
-- [ ] Work on a branch, in a pull request into `main`. The test workflow runs on it.
+- [ ] Work on a branch, in a pull request into `main`. The test workflow runs on it. Everything the release needs goes in this one pull request before its first push: the version, the notes, the changelog entry and any doc fixes. Each push costs a CI run and each merge a deploy, so nothing is left for a pull request after it.
 - [ ] Set the new version in both packages, and the same number for `create-plainnib`'s `plainnib` dependency:
   ```bash
   npm version <patch|minor> --no-git-tag-version
@@ -28,6 +28,7 @@ Steps marked **(maintainer)** are the maintainer's alone: signing in to npm, two
   npm pkg set dependencies.plainnib=<new version>
   ```
 - [ ] Write the release notes, with the known limits. [Release notes](PLAN-RELEASE.md#release-notes) has 0.1.0's.
+- [ ] Put the release on the changelog page in this pull request, so the merge deploys it: at the top of `site/changelog.md`, under the comment, add `## plainnib <version> (<date>)` with the day it will be published, then the notes with each heading two levels lower (`##` becomes `####`), as `plainnib releases` writes them. The GitHub release isn't out yet, so the command can't write it; step 4 checks that it would write the same.
 - [ ] Run `npm run check`, `npm test` and `npm run test:extras`.
 
 ## 2. Check the exact package files
@@ -68,7 +69,7 @@ The packages go on npm before the merge, since merging deploys the site's instal
 - [ ] Install plainnib from the registry into an empty folder, on Node 24 and 26: `init`, `build --strict`, and `serve` with one MCP call. With nothing installed, `npx plainnib@latest --version` prints the new version, and `npm create plainnib@latest docs` writes a site that `npx plainnib build docs --strict` builds.
 - [ ] With the maintainer's yes, tag the merge commit `v<version>` and push the tag.
 - [ ] With another yes, publish the GitHub release `v<version>`, titled "plainnib <version>", with the notes.
-- [ ] In a small pull request, update the changelog page: `npx plainnib releases thepixelme/plainnib -o site/changelog.md`. The first time, also add the page to `site/_meta.json`.
+- [ ] Check the changelog page: `npx plainnib releases thepixelme/plainnib -o site/changelog.md`, then `git diff` shows nothing. If it shows a difference, undo it with `git checkout site/changelog.md` and put it right in the next release's pull request; never open a pull request just for it.
 - [ ] Delete merged branches' local copies, and run `git fetch --prune`.
 
 ## If a release is broken

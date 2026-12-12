@@ -1,6 +1,6 @@
 # plainnib: plan for the first npm release
 
-Status: approved 2026-12-11, and being built on the branch `release-0.1.0`. Before approval, one independent review of the plan found 16 things and a check of the fixes 6 more, all fixed. The branch had its own review; what it found changed the release steps below so that the packages are published before the pull request is merged. Nothing is published yet.
+Status: approved 2026-12-11. Done: plainnib 0.1.0 and `create-plainnib` 0.1.0 were published on 2026-12-11, and later releases follow [RELEASING.md](RELEASING.md). Before approval, one independent review of the plan found 16 things and a check of the fixes 6 more, all fixed. The branch had its own review; what it found changed the release steps below so that the packages are published before the pull request is merged.
 
 This plan puts plainnib on npm, so anyone can run `npx plainnib` or add it to a project with `npm install -D plainnib`. Phases 1 to 4 are done and merged ([PLAN.md](PLAN.md), [PLAN-4.md](PLAN-4.md)). The release adds no features to plainnib itself. It fixes what the checks below found, adds install steps to the docs, adds a second small package so that `npm create plainnib` starts a site, runs the tests on Linux for every pull request, checks the exact packages that will be published, and says who does what on npm.
 
@@ -138,12 +138,12 @@ The packages go on npm before the pull request is merged, since merging deploys 
 Decided on 2026-12-11: every release is published by the maintainer, as 0.1.0 is. Considered and not taken: GitHub Actions with npm's [trusted publishing](https://docs.npmjs.com/trusted-publishers), which stores no token and gives each version provenance, a signed record on npm of the commit it was built from, either publishing on a tag push or [staging](https://docs.npmjs.com/staged-publishing) each version for the maintainer to approve. By hand, nothing in the repo can publish and every publish asks for the maintainer's two-factor sign-in; versions carry no provenance, which npm makes only in supported CI. npm's limit on tokens that skip two-factor sign-in, from January 2027, doesn't touch a hand publish.
 
 **The next release,** step by step, in the same order as 0.1.0, publishing before merging:
-1. Work on a branch in a pull request, as now; the test workflow runs on it. Set the new version in both packages: `npm version <patch|minor> --no-git-tag-version` in the repo and in `create-plainnib/`, then `npm pkg set dependencies.plainnib=<version>` in `create-plainnib/`; the test catches a mismatch. Write the notes, and run the extras tests.
+1. Work on a branch in a pull request, as now; the test workflow runs on it. Set the new version in both packages: `npm version <patch|minor> --no-git-tag-version` in the repo and in `create-plainnib/`, then `npm pkg set dependencies.plainnib=<version>` in `create-plainnib/`; the test catches a mismatch. Write the notes, add them to the changelog page as [RELEASING.md](RELEASING.md) says, and run the extras tests.
 2. Run Part 3 on the pull request's last commit, once the workflow has passed on it, and note the checksums.
 3. Check that the commit holds all of `main`, as for 0.1.0. Steps 3 to 6 happen in one sitting.
 4. **(maintainer)** `npm login`, publish the checked plainnib file, then the `create-plainnib` file, then `npm logout`.
 5. **(maintainer)** Merge the pull request on github.com, with no new commits.
-6. Check that the merge commit holds the published commit's files, as for 0.1.0. Check both on the registry and install from it. With the maintainer's yes, tag the merge commit and publish the GitHub release, then update the changelog page with `plainnib releases` in a small pull request.
+6. Check that the merge commit holds the published commit's files, as for 0.1.0. Check both on the registry and install from it. With the maintainer's yes, tag the merge commit and publish the GitHub release, then check that `plainnib releases` writes the changelog page the pull request already holds. Changed on 2026-12-12: the entry goes in the release's own pull request, since a follow-up pull request costs a CI run and a deploy and leaves the site behind in between.
 
 # Dependencies
 

@@ -84,7 +84,7 @@ Two more marks choose where a heading is listed:
 
 Marks can be combined, in any order, and need words before them. A mark on the page's `#` title is left out of the title. To end a heading with a mark as text, put a backslash before it: `\[toc]`.
 
-Two ids set by hand that are the same stop the build, with the file and line. That counts heading marks, `id` attributes in `.mdx` pages, and the ids in [files a page includes](including-files.md). An id made from a heading's words moves past ids set by hand: after `## Install the CLI [#install]`, a heading `## Install` gets `install-1`. This is a change: earlier versions stopped the build when an id made from a heading's words matched one set by hand.
+Two ids set by hand that are the same stop the build, with the file and line. That counts heading marks, `id` attributes in `.mdx` pages, and the ids in [files a page includes](including-files.md). An id made from a heading's words moves past ids set by hand: after `## Install the CLI [#install]`, a heading `## Install` gets `install-1`.
 
 To show the table of contents inside the page as well, use [`InlineTOC`](components.mdx#inline-table-of-contents) in an `.mdx` page.
 
@@ -101,7 +101,7 @@ The five kinds are `NOTE`, `TIP`, `IMPORTANT`, `WARNING` and `CAUTION`. In `.mdx
 
 ## Images and other files
 
-Any file that isn't Markdown is copied as it is. Link to it with a relative path:
+Any file that isn't Markdown is copied as it is, except the files of a theme's folder, one that holds a `theme.json`; see [Themes](themes.md). Link to a file with a relative path:
 
 ```markdown
 ![The dashboard](images/dashboard.png "The dashboard, with two projects")

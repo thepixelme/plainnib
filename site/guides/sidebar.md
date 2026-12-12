@@ -27,7 +27,7 @@ With no settings, pages are sorted by title, A to Z, with the home page first. T
 | `icon` | An icon before the label (see [Icons](#icons)) |
 | `defaultOpen` | `true` makes the folder start open |
 | `root` | `true` makes a top-level folder a [tab](#tabs) |
-| `description` | A line under the tab's title in the tab switcher |
+| `description` | A line under the tab's title, where the tabs are listed: in the menu on phones, and in the sidebar's switcher |
 | `staticParams` | In a `[name]` folder, the values to make its pages for (see [Page variants](page-variants.md#values)) |
 
 Entries in `pages`:
@@ -77,8 +77,10 @@ Add `"root": true` to a top-level folder's `_meta.json` to make it a tab, for do
 }
 ```
 
-- On a page inside a tab, the sidebar shows only that tab's pages, under a switcher listing every tab with its icon, title and description, and a way back to the top-level pages.
-- On the home page and other top-level pages, the sidebar lists everything except the tabs' pages, with a link to each tab.
+- The tabs are written out in the header, on the left by the site's name, the current one marked. On a page inside a tab, the sidebar shows only that tab's pages.
+- On phones, where the header has no room for them, the tabs are at the top of the menu, with their icons and descriptions. When the site has pages outside the tabs, a last entry leads to them.
+- On the home page and other top-level pages, the sidebar lists everything except the tabs' pages. On phones it also links to each tab.
+- That is the default layout. To keep the tabs in the sidebar instead, under a switcher, write `{"frame": {"name": "docs", "tabs": "sidebar"}}`. The other [layouts](home-and-look.md#layouts) keep them there, and `notebook` can show them as a second row of the header.
 - A tab opens its folder's page, or its first page when it has none.
 - Previous and next links stay inside the tab.
 - [Search](search.md) can be limited to one tab.

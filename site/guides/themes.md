@@ -5,7 +5,7 @@ description: Choose a ready-made look, make one of your own with plainnib theme 
 
 A theme sets a site's colours, fonts and shapes. plainnib's own is Airy, which this site uses. Three more come as packages: Mono, Canvas and Night. A theme of your own can be a folder in your docs or a package on npm.
 
-A theme is data and CSS. It runs no code, so installing one is as safe as adding a stylesheet. Every theme works with every [layout](home-and-look.md#layouts), in light and dark mode.
+A theme is data and CSS, and plainnib runs nothing in it. A theme from npm is still a package, so install one from someone you trust: npm can run a package's install scripts. Every theme works with every [layout](home-and-look.md#layouts), in light and dark mode.
 
 ## Choosing a theme
 
@@ -41,7 +41,7 @@ A short name such as `"mono"` is looked for as `@plainnib/theme-mono` first, the
 `theme.accent` works with every theme, and applies after it, so a theme's look keeps your brand's colour:
 
 ```json
-{ "theme": { "name": "mono", "accent": { "light": "#b45309", "dark": "#fbbf24" } } }
+{ "theme": { "name": "mono", "accent": { "light": "#92400e", "dark": "#fbbf24" } } }
 ```
 
 `{"accent": …}` without a name is Airy with that accent. The build adds a note when an accent may be hard to read on the theme's page; see [Accent colour](home-and-look.md#accent-colour).

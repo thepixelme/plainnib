@@ -133,18 +133,19 @@ export type TextFeature = keyof typeof FEATURE_TEXT;
 export type TextFeatures = { readonly [Feature in TextFeature]?: boolean };
 
 /**
- * The settings that turn features on: the features by name, `frame`, whose `"tabs": "header"` is
- * `headerTabs`, and `versions`, on when it lists versions.
+ * The settings that turn features on: the features by name, `frame`, whose `"tabs": "header"` with
+ * `notebook` is `headerTabs`, and `versions`, on when it lists versions. In `docs`, where tabs are
+ * in the header by default, the build turns `headerTabs` on once the site has tabs.
  */
 export type TextSettings = Omit<TextFeatures, 'versions'> & {
-  readonly frame?: Pick<FrameSetting, 'tabs'>;
+  readonly frame?: Pick<FrameSetting, 'name' | 'tabs'>;
   readonly versions?: boolean | readonly unknown[];
 };
 
 /** Which features the settings turn on. */
 function featuresOf(settings: TextSettings): TextFeatures {
   const versions = Array.isArray(settings.versions) ? settings.versions.length > 0 : settings.versions === true;
-  return { ...settings, headerTabs: settings.headerTabs === true || settings.frame?.tabs === 'header', versions };
+  return { ...settings, headerTabs: settings.headerTabs === true || (settings.frame?.name === 'notebook' && settings.frame.tabs === 'header'), versions };
 }
 
 /** The strings of a site's languages. */
