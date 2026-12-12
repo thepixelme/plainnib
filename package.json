@@ -1,6 +1,6 @@
 {
   "name": "plainnib",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Turn a folder of Markdown into a docs website, with a built-in MCP server for AI agents.",
   "keywords": [
     "documentation",
