@@ -89,6 +89,8 @@ export interface Theme {
   /** Its folder, when that is in the content folder: relative to it, with `/`. */
   inContent?: string;
   warnings: string[];
+  /** What's worth knowing but chosen on purpose, such as loading from another site: never a warning. */
+  notes: string[];
 }
 
 /** Inter, which plainnib ships for Airy, and for any theme that names `"inter"`. */
@@ -122,6 +124,7 @@ function airy(): Theme {
     styleFiles: new Set(),
     builtIn: true,
     warnings: [],
+    notes: [],
   };
 }
 
@@ -224,6 +227,7 @@ function readTheme(located: Located, root: string): Theme {
     fontFiles: new Set(),
     styleFiles: new Set(),
     warnings,
+    notes: [],
     ...(located.inContent ? { inContent: located.inContent } : {}),
   };
   const realFolder = realpathSync(folder);
@@ -372,7 +376,8 @@ function addLicences(dir: string, folder: string, theme: Theme, into: Set<string
 /**
  * Reads a theme's stylesheet, served at `served`: the files its `url()`s and `@import`s name in the
  * theme's folder are served with it, and the stylesheets it imports are read the same way. Anything
- * it loads from another site is warned about, as readers' browsers would ask that site for it.
+ * it loads from another site gets a note, as readers' browsers would ask that site for it; that is the theme's
+ * choice, so it is never a warning.
  */
 function readStylesheet(served: string, folder: string, shown: string, theme: Theme, place: (path: string) => string, seen: Set<string>): void {
   if (seen.has(served)) return;
@@ -388,7 +393,7 @@ function readStylesheet(served: string, folder: string, shown: string, theme: Th
     const target = raw.trim();
     if (target === '' || target.startsWith('data:') || target.startsWith('#')) continue;
     if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(target)) {
-      theme.warnings.push(`${shown}: its stylesheet ${path} loads ${target}, from another site, which readers' browsers will ask for it.`);
+      theme.notes.push(`${shown}: its stylesheet ${path} loads ${target}, from another site, which readers' browsers will ask for it.`);
       continue;
     }
     const clean = target.replace(/[?#].*$/, '');

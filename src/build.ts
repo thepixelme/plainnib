@@ -323,8 +323,8 @@ export async function buildSiteTo(folder: string, sink: OutputSink, options: Bui
   if (versions) for (const part of parts) for (const code of codes) versionLinks(trees.get(scope(part.version?.name, code)) as SiteTree, versions, part);
   const pagesIn = (part: Content, code: string) => (languages ? part.pages.filter((page) => page.language === code) : part.pages);
   warnings.push(...theme.warnings);
-  // The colours are the site's choice: hard-to-read ones are notes, which never stop a build.
-  notes.push(...themeColourNotes(theme, config.accent), ...accentNotes(config.accent, backgroundsOf(theme)));
+  // The colours, and what a theme loads from other sites, are choices: notes, which never stop a build.
+  notes.push(...theme.notes, ...themeColourNotes(theme, config.accent), ...accentNotes(config.accent, backgroundsOf(theme)));
   let dates = new Map<string, string>();
   let history = new Map<string, FileHistory>();
   if (config.pageHistory) {

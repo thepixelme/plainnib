@@ -229,8 +229,11 @@ test("theme.json is checked: its version, colours, paths and fonts; what it does
   const warnings = build.warnings.join('\n');
   assert.match(warnings, /t\/theme\.json has "colour", which plainnib doesn't read/);
   assert.match(warnings, /"colours\.light" has "link", which isn't a colour a theme sets/);
-  assert.match(warnings, /loads https:\/\/fonts\.example\.com\/x\.css, from another site/);
-  assert.match(warnings, /loads \/\/cdn\.example\.com\/a\.png, from another site/);
+  // Loading from another site is the theme's choice: a note, never a warning.
+  assert.doesNotMatch(warnings, /from another site/);
+  const notes = build.notes.join('\n');
+  assert.match(notes, /loads https:\/\/fonts\.example\.com\/x\.css, from another site/);
+  assert.match(notes, /loads \/\/cdn\.example\.com\/a\.png, from another site/);
   assert.equal(build.files.get('_plainnib/theme/img/b.png')?.source, join(dir, 't', 'img', 'b.png'));
 });
 
@@ -304,7 +307,7 @@ test("a theme's CSS: @import is followed, .. can't leave the folder, and its fon
   assert.deepEqual(served, ['_plainnib/theme/css/parts/colours.css', '_plainnib/theme/css/theme.css', '_plainnib/theme/fonts/OFL.txt', '_plainnib/theme/fonts/deco.woff2']);
   const warnings = build.warnings.join('\n');
   assert.match(warnings, /names \.\.\/\.\.\/x\.png, which is outside the theme's folder, so it isn't served/);
-  assert.doesNotMatch(warnings, /parts\/colours\.css[^]*from another site/);
+  assert.doesNotMatch([...build.warnings, ...build.notes].join('\n'), /parts\/colours\.css[^]*from another site/);
 });
 
 test('one family in two files gets a @font-face for each', async () => {
