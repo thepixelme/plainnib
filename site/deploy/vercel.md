@@ -86,6 +86,12 @@ claude mcp add --transport http my-docs https://docs.example.com/mcp
 
 Use the production address. Vercel can put preview deployments behind a sign-in, which an agent can't get past.
 
+These docs are hosted this way, so you can try an endpoint before setting up your own:
+
+```bash
+claude mcp add --transport http plainnib https://www.plainnib.com/mcp
+```
+
 [AI agents](../guides/ai-agents.md) covers other apps. Agents that start their own server can still use `plainnib mcp` with the site's address, as on any host.
 
 ## Add the search endpoint
