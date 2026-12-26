@@ -72,6 +72,104 @@ test('list_pages, read_page and search_docs answer from a built folder', async (
   }
 });
 
+const MODERN = '2026-07-28';
+
+/** What a client on the 2026-07-28 protocol sends: no `initialize`, but who it is with every request. */
+function modernMessage(method: string, params: object = {}) {
+  return {
+    jsonrpc: '2.0',
+    id: nextId++,
+    method,
+    params: {
+      ...params,
+      _meta: {
+        'io.modelcontextprotocol/protocolVersion': MODERN,
+        'io.modelcontextprotocol/clientInfo': { name: 't', version: '1' },
+        'io.modelcontextprotocol/clientCapabilities': {},
+      },
+    },
+  };
+}
+
+function modernRequest(method: string, params: { name?: string; [key: string]: unknown } = {}, signal?: AbortSignal): Request {
+  return new Request('http://localhost/mcp', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': MODERN,
+      'mcp-method': method,
+      ...(params.name ? { 'mcp-name': params.name } : {}),
+    },
+    body: JSON.stringify(modernMessage(method, params)),
+    signal: signal ?? null,
+  });
+}
+
+/** Every message in an answer, which is JSON or a stream of events. */
+const messagesIn = (body: string) =>
+  (body.startsWith('{') ? [body] : [...body.matchAll(/^data: (.*)$/gm)].map((match) => match[1] ?? 'null')).map((json) => JSON.parse(json));
+
+test('the server says its tool list never changes, in both protocols, so clients wait for nothing', async () => {
+  const handler = createDocsMcpHandler({ site: dist });
+  try {
+    const discovered = await handler.fetch(modernRequest('server/discover'));
+    assert.deepEqual(messagesIn(await discovered.text())[0].result.capabilities, { tools: { listChanged: false } });
+
+    const initialized = await handler.fetch(
+      new Request('http://localhost/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: nextId++,
+          method: 'initialize',
+          params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } },
+        }),
+      }),
+    );
+    assert.deepEqual(messagesIn(await initialized.text())[0].result.capabilities, { tools: { listChanged: false } });
+  } finally {
+    await handler.close();
+  }
+});
+
+test('a client that listens for tool changes anyway is answered at once, not kept on an open stream', async () => {
+  const handler = createDocsMcpHandler({ site: dist });
+  // The stream is cut after two seconds, so a server that keeps it open fails here rather than hanging.
+  const cut = new AbortController();
+  const timer = setTimeout(() => cut.abort(), 2000);
+  try {
+    const response = await handler.fetch(modernRequest('subscriptions/listen', { notifications: { toolsListChanged: true } }, cut.signal));
+    const messages = messagesIn(await response.text());
+    assert.equal(cut.signal.aborted, false, 'the stream was still open after two seconds');
+    assert.equal(messages.length, 2);
+    assert.equal(messages[0].method, 'notifications/subscriptions/acknowledged');
+    assert.deepEqual(messages[0].params.notifications, {});
+    assert.equal(messages[1].result.resultType, 'complete');
+  } finally {
+    clearTimeout(timer);
+    await handler.close();
+  }
+});
+
+test('the tools answer a client on the 2026-07-28 protocol', async () => {
+  const handler = createDocsMcpHandler({ site: dist });
+  const call = async (name: string, args: object) => {
+    const response = await handler.fetch(modernRequest('tools/call', { name, arguments: args }));
+    return toolText(messagesIn(await response.text())[0]);
+  };
+  try {
+    const listed = messagesIn(await (await handler.fetch(modernRequest('tools/list'))).text())[0];
+    assert.deepEqual(listed.result.tools.map((tool: { name: string }) => tool.name), ['list_pages', 'read_page', 'search_docs']);
+    assert.match(await call('list_pages', {}), /^Sample Docs: 5 pages\./);
+    assert.match(await call('read_page', { url: 'guides/setup' }), /^# Setup\n/);
+    assert.match(await call('search_docs', { query: 'deploy', limit: 1 }), /^1\. Deploy\n/);
+  } finally {
+    await handler.close();
+  }
+});
+
 test('read_page accepts the many ways an agent writes a page address', () => {
   const site: PagesFile = {
     version: 1,
@@ -192,4 +290,28 @@ test('plainnib mcp answers over stdio', async () => {
   assert.equal(replies[1]?.result?.serverInfo?.name, 'plainnib');
   assert.equal(replies[1]?.result?.serverInfo?.websiteUrl, 'https://www.plainnib.com');
   assert.match(replies[2]?.result?.content?.[0]?.text ?? '', /^# Welcome\n/);
+});
+
+test('plainnib mcp keeps answering over stdio after a client on the 2026-07-28 protocol listens', async () => {
+  const child = spawn(process.execPath, [CLI, 'mcp', dist], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const discover = modernMessage('server/discover');
+  const listen = modernMessage('subscriptions/listen', { notifications: { toolsListChanged: true } });
+  const read = modernMessage('tools/call', { name: 'read_page', arguments: { url: '/' } });
+  // The reply to the last request, or the end of the server, whichever comes first.
+  let output = '';
+  const answered = new Promise<void>((done) => {
+    child.stdout.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+      if (output.split('\n').slice(0, -1).some((line) => line && JSON.parse(line).id === read.id)) done();
+    });
+    child.on('close', () => done());
+  });
+  for (const message of [discover, listen, read]) child.stdin.write(`${JSON.stringify(message)}\n`);
+  await answered;
+  child.stdin.end();
+  if (child.exitCode === null) await new Promise((done) => child.on('close', done));
+  const messages = output.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  assert.deepEqual(messages.find((message) => message.id === discover.id)?.result.capabilities, { tools: { listChanged: false } });
+  assert.deepEqual(messages.find((message) => message.method === 'notifications/subscriptions/acknowledged')?.params.notifications, {});
+  assert.match(toolText(messages.find((message) => message.id === read.id)), /^# Welcome\n/);
 });

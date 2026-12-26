@@ -144,6 +144,9 @@ export function createDocsMcpServer(source: DocsSource, options: DocsMcpServerOp
   const server = new McpServer(
     { name: 'plainnib', version: VERSION, websiteUrl: 'https://www.plainnib.com' },
     {
+      // The tools are set when the server is made and never change after. The SDK says they may
+      // unless told otherwise, and clients then hold a stream open to hear of changes that never come.
+      capabilities: { tools: { listChanged: false } },
       instructions:
         'Documentation served by plainnib. Use search_docs to find the pages that answer a question, ' +
         'read_page to read a page in full as Markdown, and list_pages to see every page.',

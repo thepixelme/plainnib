@@ -81,6 +81,8 @@ The MCP and search handlers read the docs through a source:
 
 To serve MCP over another transport, `docsMcpServerFactory(source)` gives a function that makes a new MCP server for each connection, once the docs are loaded, so the tools can name the site's sections, languages and versions. `createDocsMcpServer(source)` makes one server directly. Each is an `McpServer` from the official MCP SDK, `@modelcontextprotocol/server`, which you connect to the transport you choose.
 
+The server tells clients that its tools never change while they are connected, so none keeps a connection open to hear of it. If you add or remove tools on a connected server, call `server.server.registerCapabilities({ tools: { listChanged: true } })` before you connect it, and clients will listen for the change.
+
 ## Search records
 
 For a [search service](../guides/search.md#search-services):
