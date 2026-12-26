@@ -5,6 +5,21 @@ layout: changelog
 
 <!-- Written by plainnib releases from github.com/thepixelme/plainnib. Running it again replaces this file, so change the releases on GitHub instead. -->
 
+## plainnib 0.3.1 (2026-12-26)
+
+Agents connected to your docs' MCP server no longer hold a connection open while they do nothing.
+
+#### Fixed
+
+- **An idle agent no longer keeps a connection open.** The MCP server told agents that its list of tools might change, so some, Claude Code among them, held a connection open for the whole session to hear of it, though the list never changes. On a host that runs the server as a function, such as Vercel, each one ran until the host cut it off, and used up the plan's allowance. The server now says the list doesn't change, so Claude Code opens no such connection, and an agent that asks anyway is answered and let go at once. The tools answer as before.
+- **The docs start a site in a `docs-site` folder, not `docs`**, which in an existing project often holds its own internal notes. The README, the guides and three messages now say so. Any folder name still works.
+
+#### Update
+
+If you host the MCP server, at `/mcp` or anywhere else, update plainnib and deploy again: `npm install -D plainnib@0.3.1`. There is nothing to change in `plainnib.json` or in your endpoint's file, and the people who connect to it have nothing to do. `npm create plainnib@latest` uses 0.3.1. The sample themes are unchanged, still at 0.1.0.
+
+If your own code adds or removes tools on a connected server from `createDocsMcpServer`, see [Where the docs come from](https://www.plainnib.com/reference/api/#where-the-docs-come-from) for the line that tells agents to listen for changes.
+
 ## plainnib 0.3.0 (2026-12-12)
 
 Sections written out in the header, a choice of light and dark mode, and docs checked against the code.
