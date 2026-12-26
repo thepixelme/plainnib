@@ -2,7 +2,7 @@ import type { LightDark } from '../config.ts';
 import { CONFIG_FILE } from '../config.ts';
 
 /** The page backgrounds of the default theme, Airy, which an accent colour must stand out from. */
-const BACKGROUNDS: LightDark = { light: '#ffffff', dark: '#101412' };
+const BACKGROUNDS: LightDark = { light: '#ffffff', dark: '#131313' };
 /** The contrast the web's accessibility guidelines suggest for ordinary text. */
 export const MIN_CONTRAST = 4.5;
 

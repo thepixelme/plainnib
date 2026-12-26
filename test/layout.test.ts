@@ -73,7 +73,7 @@ test('contrast follows the accessibility guidelines, and hard-to-read accents ar
   assert.equal(contrast('#000000', '#ffffff').toFixed(1), '21.0');
   assert.equal(contrast('#fff', '#ffffff').toFixed(1), '1.0');
   assert.equal(contrast('#0b6bcb', '#ffffff').toFixed(1), '5.3');
-  assert.equal(contrast('#0b6bcb', '#101412').toFixed(1), '3.5');
+  assert.equal(contrast('#0b6bcb', '#131313').toFixed(1), '3.5');
   const single = accentNotes({ light: '#0b6bcb', dark: '#0b6bcb' });
   assert.equal(single.length, 1);
   assert.match(single[0] ?? '', /#0b6bcb may be hard to read on the dark background: its contrast is 3\.5 to 1[^]*own colour/);

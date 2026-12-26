@@ -38,7 +38,7 @@ const COLOUR = /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i;
 /** The colours Airy gives as plain colours, as style.css sets them. The others are worked out from these there. */
 export const AIRY_COLOURS = {
   light: { bg: '#ffffff', 'bg-soft': '#f6f7f9', fg: '#0f172a', muted: '#5b6472', border: '#e6e9ee', accent: '#047857', 'code-bg': '#fafbfc' },
-  dark: { bg: '#101412', 'bg-soft': '#171e1a', fg: '#f0f2f1', muted: '#a0aba5', border: '#27312c', accent: '#8ccaa6', 'code-bg': '#151b18' },
+  dark: { bg: '#131313', 'bg-soft': '#1c1c1c', fg: '#f2f2f2', muted: '#a8a8a8', border: '#2f2f2f', accent: '#8ccaa6', 'code-bg': '#1a1a1a' },
 } as const;
 type AiryName = keyof typeof AIRY_COLOURS.light;
 /** How much of the accent the sidebar's pill and other soft backgrounds mix in, as style.css does. */
