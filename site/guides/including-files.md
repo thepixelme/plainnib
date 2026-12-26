@@ -21,7 +21,7 @@ An included file can include others.
 A Markdown file whose name starts with `_`, or that sits in a folder whose name starts with `_`, isn't a page. It isn't in the sidebar and isn't copied into the site; pages include it instead.
 
 ```text
-docs/
+docs-site/
   _snippets/
     prerequisites.md   included, not a page
     diagram.svg        copied, like any image

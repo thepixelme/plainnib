@@ -3,10 +3,6 @@
   "framework": null,
   "buildCommand": "npm run build && node lib/cli/main.js build site --out dist",
   "outputDirectory": "dist",
-  "rewrites": [{ "source": "/mcp", "destination": "/api/mcp" }],
-  "functions": {
-    "api/mcp.js": { "includeFiles": "dist/{_plainnib/*.json,**/*.md}" }
-  },
   "git": {
     "deploymentEnabled": {
       "**": false,

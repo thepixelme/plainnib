@@ -68,7 +68,7 @@ This writes a `brand/` folder into the content folder, and names it in `plainnib
 
 Run `npx plainnib dev`, change a colour in `theme.json` and save: the preview reloads. A folder that holds a `theme.json` is never read as pages, so the theme's README and CSS stay out of the docs.
 
-`theme init` refuses a folder that is already there, and a folder with no `plainnib.json`, which may not be the docs at all. If `plainnib.json` already names a theme, it changes nothing there and prints the line to use. The name is optional, and `brand` is the default; give the content folder after it when you run the command from somewhere else, as `npx plainnib theme init brand docs`.
+`theme init` refuses a folder that is already there, and a folder with no `plainnib.json`, which may not be the docs at all. If `plainnib.json` already names a theme, it changes nothing there and prints the line to use. The name is optional, and `brand` is the default; give the content folder after it when you run the command from somewhere else, as `npx plainnib theme init brand docs-site`.
 
 A theme can also be any folder outside the content folder, named by its path from it: `"theme": "../themes/brand"`. A theme's path always starts with `./` or `../`. `dev` watches only the content folder, so after changing a theme kept elsewhere, restart it.
 

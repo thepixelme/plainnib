@@ -6,17 +6,17 @@
 :root {
   color-scheme: light dark;
   /* Colours */
-  --bg: light-dark(#ffffff, #101412);
-  --bg-soft: light-dark(#f6f7f9, #171e1a);
-  --fg: light-dark(#0f172a, #f0f2f1);
-  --muted: light-dark(#5b6472, #a0aba5);
-  --border: light-dark(#e6e9ee, #27312c);
+  --bg: light-dark(#ffffff, #131313);
+  --bg-soft: light-dark(#f6f7f9, #1c1c1c);
+  --fg: light-dark(#0f172a, #f2f2f2);
+  --muted: light-dark(#5b6472, #a8a8a8);
+  --border: light-dark(#e6e9ee, #2f2f2f);
   --accent: light-dark(#047857, #8ccaa6);
   /* The current page in the sidebar, and other things picked out with the accent. */
   --accent-soft: light-dark(color-mix(in srgb, var(--accent) 9%, var(--bg)), color-mix(in srgb, var(--accent) 14%, var(--bg)));
   /* Text on a button filled with the accent. */
   --on-accent: var(--bg);
-  --code-bg: light-dark(#fafbfc, #151b18);
+  --code-bg: light-dark(#fafbfc, #1a1a1a);
   --shadow: light-dark(rgb(15 23 42 / 0.16), rgb(0 0 0 / 0.55));
   /* Fonts: the computer's own, until the theme names others. */
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;

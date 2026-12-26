@@ -7,7 +7,7 @@ GitHub Pages hosts a website from a GitHub repository, free for public repositor
 
 GitHub Pages serves files only, so there's no `/mcp` endpoint. Agents connect through `plainnib mcp` and the site's address; see [Connect an agent](#connect-an-agent).
 
-These steps assume your pages are in a `docs` folder and your main branch is `main`. Change both in the workflow if yours differ.
+These steps assume your pages are in a `docs-site` folder and your main branch is `main`. Change both in the workflow if yours differ.
 
 ## 1. Add plainnib to the repository
 
@@ -19,7 +19,7 @@ This records plainnib in `package.json` and its exact version in `package-lock.j
 
 ## 2. Set the site's address
 
-A repository's site is at `https://<owner>.github.io/<repository>/`. Set `url` in `docs/plainnib.json` to it:
+A repository's site is at `https://<owner>.github.io/<repository>/`. Set `url` in `docs-site/plainnib.json` to it:
 
 ```json
 {
@@ -62,7 +62,7 @@ jobs:
           node-version: lts/*
           cache: npm
       - run: npm ci
-      - run: npx plainnib build docs --strict
+      - run: npx plainnib build docs-site --strict
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -100,8 +100,8 @@ Runs the [MCP server](../guides/ai-agents.md) over stdio, for agents that start 
 Connects to an MCP server, asks for its tools (`tools/list`), and saves the list as JSON, for an [`McpTools`](../guides/mcp-tools.mdx) page. Give the server's address, or the command that starts it after `--`:
 
 ```bash
-npx plainnib tools https://mcp.example.com/mcp -o docs/tools.json
-npx plainnib tools -o docs/tools.json -- node server.js
+npx plainnib tools https://mcp.example.com/mcp -o docs-site/tools.json
+npx plainnib tools -o docs-site/tools.json -- node server.js
 ```
 
 | Option | Meaning |
@@ -116,8 +116,8 @@ Everything after `--` is the server's command, so options go before it. Redirect
 Saves a repository's GitHub releases as a [changelog page](../guides/changelog.md), newest first. Give the repository as `owner/name`, or its address on github.com:
 
 ```bash
-npx plainnib releases example/my-project -o docs/changelog.md
-npx plainnib releases example/private-project -o docs/changelog.md --token-env GITHUB_TOKEN
+npx plainnib releases example/my-project -o docs-site/changelog.md
+npx plainnib releases example/private-project -o docs-site/changelog.md --token-env GITHUB_TOKEN
 ```
 
 | Option | Meaning |
@@ -137,7 +137,7 @@ Copies the current docs into `versions/<name>/` and adds the version to the `ver
 
 ```bash
 npx plainnib version 2.0
-npx plainnib version 3.0 docs --default
+npx plainnib version 3.0 docs-site --default
 ```
 
 | Option | Meaning |
@@ -153,7 +153,7 @@ Writes a theme to start from into a new folder of the content folder, `brand/` u
 
 ```bash
 npx plainnib theme init
-npx plainnib theme init acme docs
+npx plainnib theme init acme docs-site
 ```
 
 The folder holds `theme.json`, with each of Airy's colours and its fonts, `theme.css`, which lists the variables a theme can change, and a `README.md`. It refuses, changing nothing, when the folder is already there, and when there is no `plainnib.json`, since the folder may then not be the docs; for docs with no settings yet, make `plainnib.json` holding `{}` first. When `plainnib.json` already names a theme, it leaves the settings as they are and prints the value to use.

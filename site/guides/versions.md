@@ -6,7 +6,7 @@ description: Keep the docs of several versions of your project in one site, with
 With the `versions` setting, a site holds the docs of several versions of your project: the current docs, a copy of each older version in a folder of its own, and links to versions hosted on other sites. Readers move between them with a menu in the header, and pages of a version that isn't the current one say so.
 
 ```text
-docs/
+docs-site/
   plainnib.json
   index.md                the current docs
   guides/install.md
@@ -136,7 +136,7 @@ The tools of the [MCP server](ai-agents.md#versions) and of [WebMCP](ai-agents.m
 npx plainnib version 2.0
 ```
 
-`plainnib version` copies the current docs into `versions/2.0/` and adds the version to `plainnib.json`, so the docs of 2.0 stay as they are while the current docs move on. Run it in the content folder, or give the folder after the name: `plainnib version 2.0 docs`.
+`plainnib version` copies the current docs into `versions/2.0/` and adds the version to `plainnib.json`, so the docs of 2.0 stay as they are while the current docs move on. Run it in the content folder, or give the folder after the name: `plainnib version 2.0 docs-site`.
 
 It copies the files the build reads from the content folder: pages, `_meta.json` files, components, snippets, images and API files. What the build leaves out stays out: files and folders whose names start with `.`, `node_modules` and links, and at the top of the content folder, `versions/` itself, `plainnib.json`, `package.json` and lock files, and the output folder, `dist` or the one `--out` names. It also leaves out every theme's folder, one that holds a `theme.json`, and every folder, at any depth, that holds an earlier build of the site, such as `public/` after `plainnib build -o public`, and says which folders it left out.
 

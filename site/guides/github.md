@@ -27,7 +27,7 @@ An address adds a GitHub link to the header. For more, name the repository inste
 | `edit` | `false` | Ends each page with a link to edit it on GitHub |
 | `stars` | `false` | Shows the repository's star count beside the GitHub link |
 | `branch` | the branch checked out | The branch the edit links open, and the [Python pages'](python.md#links-to-the-source) links to the source |
-| `folder` | the content folder's place in the repository | The content folder's path in the repository, such as `docs`, or `""` for its top |
+| `folder` | the content folder's place in the repository | The content folder's path in the repository, such as `docs-site`, or `""` for its top |
 
 Any other key stops the build.
 

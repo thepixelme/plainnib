@@ -33,7 +33,7 @@ A code is a language in 2 or 3 small letters, then optionally a script and a reg
 With `"parser": "dot"`, the default, a translation sits beside its page, with the language's code before the extension:
 
 ```text
-docs/
+docs-site/
   plainnib.json
   _meta.json
   _meta.vi.json       the top folder, in Vietnamese
@@ -56,7 +56,7 @@ docs/
 With `"parser": "dir"`, each language has a folder at the top of the content folder, and a translation has the same path in its language's folder:
 
 ```text
-docs/
+docs-site/
   plainnib.json
   logo.svg            outside the language folders: at /logo.svg
   en/

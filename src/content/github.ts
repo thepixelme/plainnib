@@ -21,7 +21,7 @@ export async function editLinks(
     warn(
       '"edit" in "github" needs to know where the content folder is in the repository, and git can\'t tell ' +
         '(the folder isn\'t in a git repository, or git isn\'t installed), so pages have no edit links. ' +
-        'Set "folder" in "github", such as "docs", or "" for the top of the repository.',
+        'Set "folder" in "github", such as "docs-site", or "" for the top of the repository.',
     );
     return undefined;
   }

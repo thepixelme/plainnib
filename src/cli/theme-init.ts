@@ -43,7 +43,7 @@ export async function initTheme(folder: string, name = 'brand'): Promise<ThemeIn
     if (error.code !== 'ENOENT') throw error;
     throw new Error(
       `There is no ${CONFIG_FILE} in ${folder === '.' ? 'this folder' : folder}, so it may not be the docs, and theme init changed nothing. ` +
-        `Give the docs folder, as in: npx plainnib theme init ${name} docs. For docs with no settings yet, first make ${CONFIG_FILE} holding {}.`,
+        `Give the content folder, as in: npx plainnib theme init ${name} docs-site. For docs with no settings yet, first make ${CONFIG_FILE} holding {}.`,
     );
   });
   let settings: Record<string, unknown>;

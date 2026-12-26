@@ -52,7 +52,7 @@ test('without the setting, pages use Airy: Inter is served, preloaded and named,
   assert.match(page, /@font-face\{font-family:"Inter";src:url\("\/_plainnib\/fonts\/inter\.woff2"\) format\("woff2"\);font-weight:100 900;font-style:normal;font-display:swap\}/);
   assert.match(page, /@font-face\{font-family:"Inter";src:url\("\/_plainnib\/fonts\/inter-italic\.woff2"\)[^}]*font-style:italic/);
   assert.match(page, /:root\{--font:"Inter", system-ui,/);
-  assert.match(page, /<meta name="theme-color" content="#ffffff" media="\(prefers-color-scheme: light\)">\n<meta name="theme-color" content="#101412" media="\(prefers-color-scheme: dark\)">/);
+  assert.match(page, /<meta name="theme-color" content="#ffffff" media="\(prefers-color-scheme: light\)">\n<meta name="theme-color" content="#131313" media="\(prefers-color-scheme: dark\)">/);
   for (const file of ['inter.woff2', 'inter-italic.woff2', 'inter-OFL.txt']) {
     assert.equal(build.files.get(`_plainnib/fonts/${file}`)?.source, join(ASSETS_DIR, 'fonts', file));
   }
@@ -74,6 +74,11 @@ test("Airy's colours in style.css are the ones the theme system knows, and they 
     assert.ok(contrast(c.accent, mix(c.accent, c.bg, mode === 'light' ? 0.09 : 0.14)) >= 4.5, `${mode}: the accent on its pill`);
     assert.ok(contrast(c.bg, c.accent) >= 4.5, `${mode}: text on accent buttons`);
   }
+});
+
+test("Airy's dark greys are plain, with equal red, green and blue, so they suit any accent", () => {
+  const { accent: _, ...greys } = AIRY_COLOURS.dark;
+  for (const [name, colour] of Object.entries(greys)) assert.match(colour, /^#([\da-f]{2})\1\1$/, `--${name} is ${colour} in dark mode`);
 });
 
 test('"fonts": false serves no fonts and leaves the system fonts in place', async () => {
@@ -247,7 +252,7 @@ test('a theme whose colours are hard to read gets a note, with the colours and t
   assert.deepEqual(build.warnings, []);
   const notes = build.notes.join('\n');
   assert.match(notes, /the theme in pale: in light mode, its muted text #b0b0b0 may be hard to read on the page #ffffff: the contrast is 2\.\d to 1/);
-  assert.match(notes, /in dark mode, its accent #14532d may be hard to read on the page #101412/);
+  assert.match(notes, /in dark mode, its accent #14532d may be hard to read on the page #131313/);
   assert.doesNotMatch(notes, /light mode, its accent/);
 });
 
@@ -272,7 +277,7 @@ test('theme init writes a theme to start from, names it, and refuses a folder th
   // A folder without settings may not be the docs, such as the project above them: nothing is written.
   const bare = await mkdtemp(join(tmpdir(), 'plainnib-themes-'));
   made.push(bare);
-  await assert.rejects(initTheme(bare, 'look'), /There is no plainnib\.json in [^]*theme init changed nothing\. Give the docs folder, as in: npx plainnib theme init look docs/);
+  await assert.rejects(initTheme(bare, 'look'), /There is no plainnib\.json in [^]*theme init changed nothing\. Give the content folder, as in: npx plainnib theme init look docs-site/);
   assert.deepEqual(await readdir(bare), []);
 });
 
@@ -405,9 +410,9 @@ test('theme.mode "light" with a switch of light and dark: light until the reader
   const page = html(await buildSite(dir));
   assert.match(page, /<html [^>]*data-theme="light" data-theme-start="light"/);
   assert.deepEqual(choices(page), ['light', 'dark']);
-  assert.match(page, /<meta name="theme-color" content="#ffffff" data-light="#ffffff" data-dark="#101412">/);
+  assert.match(page, /<meta name="theme-color" content="#ffffff" data-light="#ffffff" data-dark="#131313">/);
   assert.deepEqual(startOf(page, null, true), { theme: 'light', bar: '#ffffff' });
-  assert.deepEqual(startOf(page, 'dark', false), { theme: 'dark', bar: '#101412' });
+  assert.deepEqual(startOf(page, 'dark', false), { theme: 'dark', bar: '#131313' });
   // A reader who chose System before, when the switch offered it, starts in light too.
   assert.deepEqual(startOf(page, 'system', true), { theme: 'light', bar: '#ffffff' });
   assert.deepEqual(startOf(page, 'sepia', true), { theme: 'light', bar: '#ffffff' });
@@ -417,14 +422,14 @@ test('theme.mode "light" alone keeps System, and a saved System follows the comp
   const page = html(await buildSite(await site({ 'plainnib.json': { theme: { mode: 'light' } } })));
   assert.deepEqual(choices(page), ['light', 'system', 'dark']);
   assert.deepEqual(startOf(page, null, true), { theme: 'light', bar: '#ffffff' });
-  assert.deepEqual(startOf(page, 'system', true), { theme: null, bar: '#101412' });
+  assert.deepEqual(startOf(page, 'system', true), { theme: null, bar: '#131313' });
   assert.deepEqual(startOf(page, 'system', false), { theme: null, bar: '#ffffff' });
 });
 
 test('a switch with one mode shows no switch, and a switch without System starts on its first mode', async () => {
   const one = html(await buildSite(await site({ 'plainnib.json': { theme: { switch: ['dark'] } } })));
   assert.doesNotMatch(one, /theme-switch|data-theme-choice/);
-  assert.deepEqual(startOf(one, 'light', false), { theme: 'dark', bar: '#101412' });
+  assert.deepEqual(startOf(one, 'light', false), { theme: 'dark', bar: '#131313' });
   const dir = await site({ 'plainnib.json': { theme: { name: 'airy', switch: ['dark', 'light'] } } });
   assert.deepEqual((await loadConfig(dir)).modes, { start: 'dark', offered: ['light', 'dark'] });
   const page = html(await buildSite(dir));

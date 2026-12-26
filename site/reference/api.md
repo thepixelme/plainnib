@@ -22,7 +22,7 @@ These exports are part of what each release promises: before 1.0, a patch releas
 ```js
 import { buildSite, writeSite } from 'plainnib';
 
-const build = await buildSite('docs');
+const build = await buildSite('docs-site');
 for (const warning of build.warnings) console.warn(`warning: ${warning}`);
 for (const note of build.notes) console.log(`note: ${note}`);
 await writeSite(build, 'dist');
@@ -80,6 +80,8 @@ The MCP and search handlers read the docs through a source:
 `openSource` returns a promise; the other two return a source at once.
 
 To serve MCP over another transport, `docsMcpServerFactory(source)` gives a function that makes a new MCP server for each connection, once the docs are loaded, so the tools can name the site's sections, languages and versions. `createDocsMcpServer(source)` makes one server directly. Each is an `McpServer` from the official MCP SDK, `@modelcontextprotocol/server`, which you connect to the transport you choose.
+
+The server tells clients that its tools never change while they are connected, so none keeps a connection open to hear of it. If you add or remove tools on a connected server, call `server.server.registerCapabilities({ tools: { listChanged: true } })` before you connect it, and clients will listen for the change.
 
 ## Search records
 

@@ -38,10 +38,10 @@ Dark mode wasn't mocked up. It is drawn first, with the other designs that haven
 
 | Colour | Light | Contrast | Dark | Contrast |
 |---|---|---|---|---|
-| Accent | `#047857` | 5.5 to 1 on white, 4.8 on the sidebar's pill | `#8ccaa6` | 9.8 to 1 on `#101412`, 7.6 on the pill |
-| Muted text | `#5b6472` | 6.0 to 1 | `#a0aba5` | 7.8 to 1 |
+| Accent | `#047857` | 5.5 to 1 on white, 4.8 on the sidebar's pill | `#8ccaa6` | 9.8 to 1 on `#131313`, 7.5 on the pill |
+| Muted text | `#5b6472` | 6.0 to 1 | `#a8a8a8` | 7.8 to 1 |
 
-Dark modes follow Wise, found on Mobbin: the page and its greys lean slightly toward green, and the accent is a soft, less saturated green, so it belongs to the page instead of glowing on it. The first, brighter greens (`#34d399` for Airy, `#b8f15a` for Night, on blue-black pages) glared. Every pair in this plan passes 4.5 to 1, the web's accessibility minimum for text. A test checks each theme's pairs, so a theme can't fall below it later.
+Dark modes follow Wise, found on Mobbin: the accent is a soft, less saturated green, so it belongs to the page instead of glowing on it. Airy's dark page and greys are plain, with no tint, so they suit any accent a site sets. Until 0.3.1 they leaned slightly toward green, as Night's still do, to match its lime accent. The first, brighter greens (`#34d399` for Airy, `#b8f15a` for Night, on blue-black pages) glared. Every pair in this plan passes 4.5 to 1, the web's accessibility minimum for text. A test checks each theme's pairs, so a theme can't fall below it later.
 
 **Inter.** Inter is released under the SIL Open Font License 1.1. Its latest release is 4.1, from 2024-11.
 

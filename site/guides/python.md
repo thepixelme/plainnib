@@ -11,7 +11,7 @@ griffe reads a package's source without running it, and `griffe dump` writes wha
 
 ```bash
 pip install griffe
-griffe dump mypackage --full --docstyle google -o docs/api/mypackage.json
+griffe dump mypackage --full --docstyle google -o docs-site/api/mypackage.json
 ```
 
 - `--full` is needed. Without it, the JSON doesn't say which file each object is in, so the pages can't link to the source, and docstrings aren't split into sections. A file made without it builds, with a warning saying so.
@@ -30,8 +30,8 @@ Run griffe in the job that builds the site, before `plainnib build`, and don't c
 
 ```yaml
       - run: npm ci
-      - run: pipx run --spec griffe griffe dump mypackage -s src --full --docstyle google -o docs/api/mypackage.json
-      - run: npx plainnib build docs --strict
+      - run: pipx run --spec griffe griffe dump mypackage -s src --full --docstyle google -o docs-site/api/mypackage.json
+      - run: npx plainnib build docs-site --strict
 ```
 
 The pages then always match the code being published, and the file never reaches the repository. Write the version you use, such as `--spec griffe==2.4.1`, so every build reads the package the same way.
